@@ -29,7 +29,7 @@
 import { TAU, lerp, smoothstep } from '../../core/math.js';
 import { streakTier } from '../../combat/streak.js';
 import { LetterBatch } from '../../world/life/letterBatch.js';
-import { pixelArtOrder } from '../../render/glyphs.js';
+import { pixelArtOrder, ARMORY_ATLAS_CHARS } from '../../render/glyphs.js';
 import { DIM } from './model.js';
 
 const IDS = ['0', 'c'];
@@ -77,6 +77,17 @@ const TIP = '|||/\\:'; // (mostly upright, as the fire field's tips)
 const BODY = '+xvnAszrT';
 const HOT = 'oBA';
 export const MYSTIC_GLYPHS = Object.freeze({ c: TIP + BODY + HOT });
+
+// Armory showcase ASCII flame characters (all in ARMORY_ATLAS_CHARS and CHAR_SOURCE) and Technique palettes.
+const ARMORY_COL = Object.freeze(Object.fromEntries([...ARMORY_ATLAS_CHARS].map((c, i) => [c, i])));
+const ARMORY_TIP = '^~*:.';
+const ARMORY_BODY = '^~*+:';
+const ARMORY_HOT = '^~*#';
+const TECH_PAL = {
+  paperDouble: { cool: [1.15, 0.28, 0.02], body: [1.85, 0.68, 0.1], hot: [2.25, 1.15, 0.32], alpha: [0.58, 0.88] },
+  skybreakCut: { cool: [0.15, 0.55, 1.25], body: [0.42, 1.35, 2.25], hot: [0.95, 1.85, 2.55], alpha: [0.58, 0.88] },
+  veiledWard: { cool: [0.42, 0.2, 1.1], body: [1.05, 0.65, 2.05], hot: [1.55, 1.2, 2.45], alpha: [0.58, 0.88] },
+};
 
 /** Shared: what a frame may draw, how fast a new tier comes up (it drops at once). */
 export const MYSTIC = {
@@ -172,14 +183,18 @@ const cellAt = (I, J, n, ci, cj) => {
 };
 const cmax = (c) => Math.max(c[0], c[1], c[2]);
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const armoryPal = (game) => {
+  if (!game?.armoryPreview?.active) return GREEN;
+  const tid = game.player?.technique?.activeId?.() ?? game.cosmetics?.activeTechnique?.() ?? null;
+  return TECH_PAL[tid] ?? GREEN;
+};
 /** The flame's colour at heat h → C0. */
-const heatCol = (h) => {
-  const G = GREEN;
+const heatCol = (h, G = GREEN) => {
   if (h < G.hot0) {
-    const s = clamp01((h - 0.15) / (G.hot0 - 0.15));
+    const s = clamp01((h - 0.15) / (0.5 - 0.15));
     for (let i = 0; i < 3; i++) C0[i] = G.cool[i] + (G.body[i] - G.cool[i]) * s;
   } else {
-    const s = clamp01((h - G.hot0) / 0.25);
+    const s = clamp01((h - 0.5) / 0.25);
     for (let i = 0; i < 3; i++) C0[i] = G.body[i] + (G.hot[i] - G.body[i]) * s;
   }
   return C0;
@@ -240,8 +255,9 @@ export class SwordMystic {
       return;
     }
     this.t += fdt;
-    // the tier (the hero's own streak; it comes up in ~1/rise s and drops at once)
-    const t = Math.min(5, Math.max(0, streakTier(P.streak | 0)));
+    // the tier (the hero's own streak; it comes up in ~1/rise s and drops at once; Armory showcase lifts to tier 1)
+    const baseT = Math.min(5, Math.max(0, streakTier(P.streak | 0)));
+    const t = g?.armoryPreview?.active ? Math.max(baseT, 1) : baseT;
     if (t < this.tier) this.vis = 0;
     this.tier = t;
     this.vis = Math.min(1, this.vis + fdt * MYSTIC.rise);
@@ -283,9 +299,12 @@ export class SwordMystic {
       const order = pixelArtOrder();
       this._mcol = {};
       for (const k in MICRO) this._mcol[k] = order[MICRO[k]] ?? 0;
-      // (in place of the batch's own: the hero's atlas and cell, followed as the frame size changes)
+      // (in place of the batch's own: follows Armory monospace atlas during Armory showcase, else hero micro atlas)
       lb._sync = () => {
-        const Pl = g?.pipeline, art = Pl?.heroArt, c = Pl?.heroCell, U = lb.uniforms;
+        const Pl = g?.pipeline, U = lb.uniforms;
+        const inArmory = !!g?.armoryPreview?.active && !!Pl?.armoryMode && !!Pl?.armoryArt?.texture;
+        const art = inArmory ? Pl.armoryArt : Pl?.heroArt;
+        const c = inArmory ? Pl.armoryCell : Pl?.heroCell;
         if (c?.x > 0 && c?.y > 0) U.uCell.value.set(c.x, c.y);
         if (art?.texture && U.tArt.value !== art.texture) {
           U.tArt.value = art.texture;
@@ -334,6 +353,7 @@ export class SwordMystic {
   /** Strokes that leave the upper steel and climb (the batch snaps them to his grid: cell by cell),
    *  green cooling as they go: the flame's tongues tearing off. */
   _licks(e, t, fdt) {
+    const g = this.game;
     const K = FLAME.lick, z0 = DIM.forte + 0.1, z1 = (DIM.drawnTip ?? DIM.steelTip) - 0.02;
     this.acc = Math.min(MYSTIC.budget, this.acc + fdt * this._k(K.rate, t));
     if (this.acc < 1) return;
@@ -349,16 +369,19 @@ export class SwordMystic {
       L.vx = w.x * 0.2 + R(-0.05, 0.05);
       L.vy = R(K.rise[0], K.rise[1]);
       L.vz = w.z * 0.2 + R(-0.05, 0.05);
-      L.color = GREEN.body;
-      L.colorEnd = GREEN.cool;
+      const pal = armoryPal(g);
+      L.color = pal.body;
+      L.colorEnd = pal.cool;
       L.alpha = 0.8;
       L.alphaEnd = 0.1;
       L.drag = 0.5;
       L.gravity = 0;
       L.flicker = 0.3;
       if (!Number.isFinite(L.x + L.y + L.z) || L.y < 0.03) continue;
-      const ch = TIP[Math.floor(rnd() * TIP.length)];
-      L.col = this._mcol?.[ch] ?? 0;
+      const inArmory = !!g?.armoryPreview?.active;
+      const tipSet = inArmory ? ARMORY_TIP : TIP;
+      const ch = tipSet[Math.floor(rnd() * tipSet.length)];
+      L.col = (inArmory ? ARMORY_COL[ch] : this._mcol?.[ch]) ?? 0;
       if (!lb.spawn(L)) break;
       this.n++;
       this.total++;
@@ -446,17 +469,20 @@ export class SwordMystic {
     L.vy = vy;
     L.vz = vz;
     L.life = life;
-    // (born at the flame's lit head, cooling to its tips: the spell's marks are the flame's hottest)
-    L.color = GREEN.hot;
-    L.colorEnd = GREEN.cool;
+    const inArmory = !!this.game?.armoryPreview?.active;
+    const pal = armoryPal(this.game);
+    L.color = pal.hot;
+    L.colorEnd = pal.cool;
     L.alpha = Math.min(0.9, alpha);
     L.alphaEnd = 0;
     L.drag = 0.4;
     L.gravity = 0;
     L.flicker = flicker;
     if (!Number.isFinite(L.x + L.y + L.z)) return false;
-    const set = hot ? HOT + BODY : BODY, ch = set[Math.floor(rnd() * set.length)];
-    L.col = this._mcol?.[ch] ?? 0;
+    const bodySet = inArmory ? ARMORY_BODY : BODY;
+    const hotSet = inArmory ? ARMORY_HOT : HOT;
+    const set = hot ? hotSet + bodySet : bodySet, ch = set[Math.floor(rnd() * set.length)];
+    L.col = (inArmory ? ARMORY_COL[ch] : this._mcol?.[ch]) ?? 0;
     if (!this.lb.spawn(L)) return false;
     this.n++;
     this.total++;
@@ -478,7 +504,9 @@ export class SwordMystic {
     const m = cam?.matrixWorldInverse?.elements, pe = cam?.projectionMatrix?.elements, cp = cam?.matrixWorld?.elements;
     const W = pl?.width, H = pl?.height;
     if (!m || !pe || !cp || !(W > 8) || !(H > 8) || !(pe[5] > 0)) return;
-    const cw = pl?.heroCell?.x > 0 ? pl.heroCell.x : 4, chh = pl?.heroCell?.y > 0 ? pl.heroCell.y : 4; // (his own grid)
+    const inArmory = !!g?.armoryPreview?.active && !!pl?.armoryMode;
+    const cw = inArmory && pl?.armoryCell?.x > 0 ? pl.armoryCell.x : (pl?.heroCell?.x > 0 ? pl.heroCell.x : 4);
+    const chh = inArmory && pl?.armoryCell?.y > 0 ? pl.armoryCell.y : (pl?.heroCell?.y > 0 ? pl.heroCell.y : 4);
     const proj = (x, y, z) => {
       const vx = m[0] * x + m[4] * y + m[8] * z + m[12], vy = m[1] * x + m[5] * y + m[9] * z + m[13], vz = -(m[2] * x + m[6] * y + m[10] * z + m[14]);
       if (!(vz > 0.2)) return false;
@@ -546,7 +574,8 @@ export class SwordMystic {
     const sg = this.surge, fr = this.front;
     const heat0 = this._k(S.heat, t) + SPELL.heat * sg, tip = this._k(S.tip, t), cover = Math.max(this._k(S.cover, t), sg);
     const tongue = S.tongue[t] + Math.round(SPELL.tongue * sg), tp = Math.max(this._k(S.tongueP, t), 0.7 * sg), clock = this.t;
-    const G = GREEN, col = this._mcol;
+    const G = armoryPal(g), tipSet = inArmory ? ARMORY_TIP : TIP, bodySet = inArmory ? ARMORY_BODY : BODY, hotSet = inArmory ? ARMORY_HOT : HOT;
+    const col = inArmory ? ARMORY_COL : this._mcol;
     const put = (ci, cj, h) => {
       if (this.w >= MYSTIC.cells) return;
       const ox = ((ci + 0.5) * cw - ax) * mpp, oy = ((cj + 0.5) * chh - ay) * mpp;
@@ -556,9 +585,9 @@ export class SwordMystic {
       // the mark: a stroke at a cool tip, a tiny letter in the body, a dense mark at the hot heart; it
       // re-rolls `boil` times a second on its own beat
       const roll = hash3(ci, cj, Math.floor(clock * S.boil + hash3(cj, ci, 5) * 3));
-      const set = h < G.tip ? TIP : h >= G.hot0 ? HOT : BODY;
+      const set = h < GREEN.tip ? tipSet : h >= GREEN.hot0 ? hotSet : bodySet;
       const ch = set[Math.floor(roll * set.length)];
-      const c = heatCol(h), a = G.alpha[0] + (G.alpha[1] - G.alpha[0]) * clamp01((h - 0.15) / 0.4);
+      const c = heatCol(h, G), a = G.alpha[0] + (G.alpha[1] - G.alpha[0]) * clamp01((h - 0.15) / 0.4);
       lb.put(x, y, z, 0, col?.[ch] ?? 0, 0, c, a);
       this.w++;
       this.heat += h;

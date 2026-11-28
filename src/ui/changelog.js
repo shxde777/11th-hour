@@ -19,6 +19,15 @@ export const RELEASES = [
     entries: [
       {
         date: '2026-11-28',
+        title: '3D ASCII Armory Showcase: monospace character sculpture, studio lighting, and technique blade flames',
+        notes: [
+          'Upgraded the Armory 3D hero viewport into a crisp high-contrast ASCII sculpture with sculpted silhouette strokes, dense metallic highlights, and vivid armor cloth and metal colors.',
+          'Rebuilt the Armory camera framing and lighting so your helm, gauntlets, coat or cuirass, boots, and enchanted blade flame fit clearly head to toe on pure black.',
+          'Synced blade flame glyphs and colors in the Armory to your equipped Technique (Paper Double, Skybreak Cut, or Veiled Shell).',
+        ],
+      },
+      {
+        date: '2026-11-28',
         title: 'Unified Save System, Settings & Save Menu, Independent Volumes, and Screen Shake Control',
         notes: [
           'Added a Settings menu accessible from both the Title Screen and Pause Menu.',

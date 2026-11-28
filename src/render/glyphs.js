@@ -288,3 +288,57 @@ export function createGridAtlas(cellW, cellH) {
   tex.needsUpdate = true;
   return { texture: tex, cols, rows: rowNames.length };
 }
+
+// Monospace ASCII character ramp & contour strokes for the Armory 3D character showcase.
+// Columns 0..rampCount-1 form the sparse-to-dense 3D shading ramp; the trailing stroke slots hold
+// boundary contour characters selected along grazing silhouettes. Every character belongs to CHAR_SOURCE.
+export const ARMORY_RAMP = " .'`:-~=+*^irsxcaeo235hAHSGM9#%&$8B@";
+export const ARMORY_STROKES = '()/\\|-';
+export const ARMORY_ATLAS_CHARS = ARMORY_RAMP + ARMORY_STROKES;
+
+/** Compute rectangular monospace ASCII cell dimensions [px] for canvas W x H so the Armory hero spans ~50 rows. */
+export function armoryAsciiCell(W, H) {
+  const ref = Math.min(Math.max(1, W || 1) * 1.35, Math.max(1, H || 1));
+  const cellH = Math.max(9, Math.min(20, Math.round(ref / 62)));
+  const cellW = Math.max(6, Math.round(cellH * 0.6));
+  return { cellW, cellH };
+}
+
+/** Build single-row crisp monospace ASCII atlas for Armory 3D character showcase (`cellW x cellH` per glyph). */
+export function createArmoryAsciiAtlas(cellW, cellH) {
+  const chars = [...ARMORY_ATLAS_CHARS];
+  const cols = chars.length;
+  const map = new Map(chars.map((c, i) => [c, i]));
+  if (typeof document === 'undefined') {
+    return { texture: null, cols, count: cols, rampCount: ARMORY_RAMP.length, cellW, cellH, map };
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = cols * cellW;
+  canvas.height = cellH;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const fontPx = Math.max(8, Math.round(cellH * 0.96));
+  ctx.font = `700 ${fontPx}px ${FONT_STACK}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffffff';
+  for (let col = 0; col < cols; col++) {
+    const ch = chars[col];
+    if (ch === ' ') continue;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(col * cellW, 0, cellW, cellH);
+    ctx.clip();
+    // Slight double-draw reinforces thin vertical strokes on compact monospace cells
+    ctx.fillText(ch, col * cellW + cellW * 0.5, cellH * 0.5 + 0.5);
+    ctx.fillText(ch, col * cellW + cellW * 0.5, cellH * 0.5 + 0.5);
+    ctx.restore();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.needsUpdate = true;
+  return { texture: tex, cols, count: cols, rampCount: ARMORY_RAMP.length, cellW, cellH, map };
+}

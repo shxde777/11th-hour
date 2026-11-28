@@ -5,6 +5,16 @@ verification, open issues / next steps. Keep entries short; link commits/PRs whe
 
 ---
 
+## 2026-11-28 — 3D ASCII Armory Showcase
+
+**Goal:** fix the dark, wireframe-like Armory 3D hero preview so the hero renders as crisp, high-contrast sculpted 3D ASCII typography with vivid cloth/metal colors, head-to-boots framing, and technique-colored ASCII blade flame while keeping combat rendering untouched.
+
+- **Root Causes Diagnosed:** `PIPELINE._updateHeroLetters` locked close-ups to `4x4` `PIXEL_3X3` block cells, `SG_HERO_SELF` damped dark cloth albedos and tightly gated speculars in night lighting, `brightMat` (`uThreshold = 0.55`) bloom-fogged ASCII midtones, `finalMat` applied an off-center vignette, `ArmoryPreview` framed too close (`dist = 3.1`), and `.ab-title.gm` / `.gm-arm-modal` overlaid dark CSS scrims across the viewport.
+- **Armory ASCII Studio Pipeline:** added `ARMORY_RAMP`, `ARMORY_STROKES`, `armoryAsciiCell`, and `createArmoryAsciiAtlas` (`src/render/glyphs.js`), `U.uArmoryStudio` (`src/render/shaderLib.js`, `src/render/materials.js`), `armoryArtCell` and `pipeline.setArmoryMode(on)` (`src/render/pipeline.js`), transparent CSS staging (`src/ui/titleMenuStyle.js`), full-figure camera framing (`src/ui/armoryPreview.js`), and technique blade-flame `LetterBatch` sync (`src/entities/player/swordMystic.js`, `src/entities/player/player.js`).
+- **Verification:** added Armory ASCII assertions in `tests/integration/records.mjs`, captured and inspected live WebGL2 GPU screenshots across multiple presets, metals, and techniques, and verified full `glyphcheck`, `changelogcheck`, integration tests, and `npm run build`.
+
+---
+
 ## 2026-11-28 — Unified Versioned Save System & Settings Menu
 
 **Goal:** deliver the M2 & S3 save/settings update from `docs/ROADMAP.md` alongside S6 screen shake strength (`gcd.settings.v1`, unified `11th-hour.save` v1 backup/restore, independent Music & SFX buses, and a cross-device Settings menu on Title and Pause).
@@ -6328,28 +6338,4 @@ system and his reward.
 **Owner** (with a phone screenshot): "i can't tell the yellow color in front of his face is his
 hair ... the side angle/view also seems like the character is way too skinny ... something about
 his left clicks is meh to me so lets try to make his attack animations and motions cooler and
-natural looking. i also dont want him to show the same pattern over and over". Answers: locks out of
-the hood, not too long, with three previews to approve first (picked "A"); a fuller cloak; fast and
-flowing; random variants per hit. Branch `player/hair-depth-attack-variety` (session and ADR numbers
-skip 16 / 054: the parallel techniques branch holds them).
-
-**Done:**
-- **Attacks (ADR-055):** `variants` for hits 1–5 (12 looks in all), picked at random, never the same
-  twice in a row; `turn`, `hop`, stab `rise` / `low`, slam `hop`; `FLOW` on every light sweep.
-- **Hair (ADR-056):** three hair prototypes rendered and sent; "A" kept: `HOOD_HAIR` strands, the
-  face and neck in shadow (`shadowsFace`).
-- **Cloak (ADR-057):** back sheets further back and standing off; a deeper mantle.
-- **Tests:** REACH swings every variant at contact, 2 m and 3.5 m; HERO checks the hood's strands
-  and the shadowed face; HEROLIFE waits for a freshly started idle action before cutting it.
-
-**Verification:** `npm test` ALL PASSED, `npm run build` ok. In the Lab: every variant frame by
-frame (solid) and at mid-strike (ASCII); the cloak from both sides and behind, standing and running;
-three hair styles close up and at the phone camera.
-
-**Measured:** cloak depth behind at rest 0.55 m (0.44), running 0.89 m (0.81); width 1.28 m / 1.17 m
-(1.23 / 1.15). Variants: 24 reach trials, no miss. One bot `win` run 167 s (the wyrm changed in #15
-since the last measure).
-
-**Not checked / open:**
-- Not played by a human, not tried on a phone.
 ... [truncated for diff preview]

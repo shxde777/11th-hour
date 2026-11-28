@@ -87,8 +87,9 @@ const CSS = `
 .gm .gm-close { width: auto; margin: 0; min-height: 30px; padding: 4px 10px; font-size: 10px; }
 .gm .gm-dsub { margin: 12px 0 4px; font-size: 10px; letter-spacing: 0.2em; color: var(--ab-dim); }
 .gm .gm-dpanel .ab-legend { justify-content: flex-start; }
+.gm.armory-open { background: transparent; }
 .gm.armory-open > .gm-top, .gm.armory-open > .gm-body, .gm.armory-open > .gm-foot, .gm.armory-open > .gm-credit { opacity: 0; pointer-events: none; }
-.gm .gm-arm-modal { padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); background: rgba(2, 3, 6, 0.25); }
+.gm .gm-arm-modal { padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); background: transparent; }
 .gm .gm-arm-shell { width: min(1240px, 100%); height: min(860px, 100%); display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px; }
 .gm .gm-arm-top { padding: 10px 14px; background: rgba(6, 9, 14, 0.94); border: 1px solid rgba(207, 214, 230, 0.14); clip-path: polygon(var(--gm-cut) 0, 100% 0, 100% calc(100% - var(--gm-cut)), calc(100% - var(--gm-cut)) 100%, 0 100%, 0 var(--gm-cut)); }
 .gm .gm-arm-head { margin-bottom: 8px; flex-wrap: wrap; gap: 8px; }

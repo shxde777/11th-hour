@@ -285,7 +285,7 @@ const SHARED = [
 // shared by surface-glyph materials only (declared in their own shader, not COMMON_GLSL)
 const SURFACE_SHARED = ['uArtSolid', 'uArtHeroEdge', 'uArtHeroKey'];
 // ... and by the hero's ink-line art source only (`heroArt`)
-const HERO_ART_SHARED = ['uCamRight', 'uCamUp', 'uArtHeroLight', 'uArtHeroRim', 'uArtHeroCel', 'uHeroSolid', 'uBossPrint', 'uBossHero'];
+const HERO_ART_SHARED = ['uCamRight', 'uCamUp', 'uArtHeroLight', 'uArtHeroRim', 'uArtHeroCel', 'uHeroSolid', 'uBossPrint', 'uBossHero', 'uArmoryStudio'];
 
 /**
  * Geometry attributes required: position, normal, aCol (vec3 albedo, linear), aFlag (float),
@@ -604,6 +604,7 @@ export function createSurfaceGlyphMaterial(U, o = {}) {
       uniform vec3 uArtHeroRim;
       uniform vec3 uArtHeroCel;
       uniform float uHeroSolid;
+      uniform float uArmoryStudio;
       varying float vPart;
 #endif
 #ifdef SG_HERO_FOLDS
@@ -1055,6 +1056,32 @@ export function createSurfaceGlyphMaterial(U, o = {}) {
         fillC += vec3(pow(max(dot(n, normalize(gd + V)), 0.0), uArtSpec.y) * uArtSpec.x * uArtHeroLight.w * smoothstep(2.0, 7.0, curv));
         fillC += uArtHeroRim * (pow(1.0 - facing, 2.0) * smoothstep(0.05, 0.75, dot(n, -uCamRight)) * uArtRim);
         fillC = fillC * uTint + inkC * uInkGlow * uArtGlowK;
+#ifdef SG_HERO_SELF
+        if (uArmoryStudio > 0.5) {
+          // Armory studio 3-point rig: deep shadow pockets, rich saturated fabrics & alloys, and crisp metallic specular highlights
+          vec3 stKey = normalize(V * 0.72 - uCamRight * 0.52 + uCamUp * 0.44);
+          vec3 stFill = normalize(V * 0.28 + uCamRight * 0.78 - uCamUp * 0.22);
+          float stDiff = pow(smoothstep(-0.02, 0.92, dot(n, stKey)), 1.35);
+          float stBounce = max(dot(n, stFill), 0.0) * 0.1;
+          // Preserve & gently deepen color purity on dyed cloth and metals while keeping shadowed face dark
+          float lum0 = max(max(artFill.r, artFill.g), max(artFill.b, 0.002));
+          vec3 hue = pow(max(artFill / lum0, vec3(0.005)), vec3(1.12));
+          float shadowMask = smoothstep(0.01, 0.032, lum0);
+          float lifted = mix(0.18, 0.84, pow(clamp(lum0 / 0.65, 0.0, 1.0), 0.7)) * shadowMask;
+          vec3 baseCol = hue * lifted;
+          float foldShade = 1.0 - 0.55 * smoothstep(0.45, 0.85, vPart) * step(vPart, 0.95);
+          float isBlade = step(33.5, uArtPart);
+          baseCol = mix(baseCol, max(baseCol * 1.35, vec3(0.36, 0.56, 0.85)), isBlade * 0.6);
+          // Tight metallic specular gleam on armor/trim/blade; cloth keeps rich deep color
+          float spPow = clamp(uArtSpec.y * 1.15, 16.0, 42.0);
+          float spMask = clamp(uArtSpec.x * 2.5, 0.0, 1.2);
+          float spAmt = pow(max(dot(n, normalize(stKey + V)), 0.0), spPow) * (spMask + isBlade * 0.75);
+          float stRim = pow(1.0 - facing, 2.8) * (0.2 + uArtRim * 0.36) * shadowMask;
+          vec3 spCol = mix(vec3(1.0, 0.96, 0.88), max(hue, vec3(0.25)), 0.25);
+          vec3 rimCol = mix(vec3(0.58, 0.7, 0.92), baseCol * 1.2 + 0.1, 0.52);
+          fillC = (baseCol * foldShade * (0.02 + stDiff * 0.96 + stBounce) + spCol * spAmt + rimCol * stRim) * uTint + inkC * (0.24 * isBlade + uInkGlow * uArtGlowK * 1.1);
+        }
+#endif
         col = mix(col, fillC, heroArt);
         if (uHeroSolid > 0.5) {
           // look-dev (Lab model viewer → Solid, U.uHeroSolid): the bare geometry, plain-lit and

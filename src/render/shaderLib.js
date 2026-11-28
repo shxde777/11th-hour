@@ -99,6 +99,7 @@ export function createSharedUniforms() {
     // his geometry, untagged (alpha 0), so the ASCII pass passes it through: compare the same pose
     // with and without the ASCII art to tell geometry problems from renderer problems. 0 in play
     uHeroSolid: { value: 0 },
+    uArmoryStudio: { value: 0 },
     // the art pass's ink lines per hero part (filled from HERO_INK by player/model.js): rgb tint × a
     // gain (> 1 glows under bloom: the cyan blade edges, the violet gem)
     uHeroPartInk: { value: Array.from({ length: HERO_PARTS }, () => new THREE.Vector4(1, 1, 1, 1)) },

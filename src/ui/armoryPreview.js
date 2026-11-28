@@ -6,7 +6,7 @@ import * as THREE from 'three';
 // (LMB/RMB drag), zoom (mouse wheel / pinch), and pan (middle drag / Shift+drag).
 
 const DEG = Math.PI / 180;
-const DEFAULTS = Object.freeze({ yaw: 24, pitch: 10, dist: 3.1, panX: 0, panY: 0.96, spin: false });
+const DEFAULTS = Object.freeze({ yaw: 26, pitch: 10, dist: 5.85, panX: -0.1, panY: 0.94, spin: false });
 const PITCH_MIN = -18;
 const PITCH_MAX = 52;
 const DIST_MIN = 1.35;
@@ -145,10 +145,14 @@ export class ArmoryPreview {
         this._restoreBoss = bossObj.visible;
         bossObj.visible = false;
       }
+      if (g?.U?.uArmoryStudio) g.U.uArmoryStudio.value = 1;
+      g?.pipeline?.setArmoryMode?.(true);
       this.frame();
       if (g && !g.lab?.mv?.active) g.viewOverride = this._ov;
     } else {
       if (g && !g.lab?.mv?.active && g.viewOverride === this._ov) g.viewOverride = null;
+      if (g?.U?.uArmoryStudio) g.U.uArmoryStudio.value = 0;
+      g?.pipeline?.setArmoryMode?.(false);
       if (this._restoreWorld) {
         g?.world?.debug?.setVisible?.(true);
         this._restoreWorld = false;
@@ -224,16 +228,17 @@ export class ArmoryPreview {
     let scaleFit = 1;
     const vw = fin(globalThis.innerWidth, 1280) || 1280;
     const vh = fin(globalThis.innerHeight, 720) || 720;
+    const cam = g.camera;
+    const fov = fin(cam?.fov, 32);
+    const aspect = fin(cam?.aspect, vw / vh) || 16 / 9;
     const rect = this.stageEl?.getBoundingClientRect?.();
     if (rect && rect.width > 20 && rect.height > 20) {
       ndcX = ((rect.left + rect.width * 0.5) / vw) * 2 - 1;
       ndcY = 1 - ((rect.top + rect.height * 0.5) / vh) * 2;
-      scaleFit = Math.max(1, (0.76 * vh) / Math.max(rect.height, 140));
+      const fovMatch = Math.tan((32 * Math.PI) / 360) / Math.max(0.05, Math.tan((fov * Math.PI) / 360));
+      scaleFit = Math.max(0.85, (0.74 * vh) / Math.max(rect.height, 140)) * fovMatch;
     }
 
-    const cam = g.camera;
-    const fov = fin(cam?.fov, 32);
-    const aspect = fin(cam?.aspect, vw / vh) || 16 / 9;
     const d = this.dist * scaleFit;
     const hHalf = d * Math.tan((fov * Math.PI) / 360);
     const wHalf = hHalf * aspect;

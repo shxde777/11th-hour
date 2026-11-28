@@ -4291,8 +4291,9 @@ export class Player {
     // wide and its seams are sub-pixel, so the flats self-light more with distance: the sword stays
     // the brightest thing on the hero there, while close-ups keep dark steel with glowing edges.
     // (lean reference match: 2.3 → 1.25 × far: the self-lit blade bloomed into a halo that hid his body)
-    const restInk = 0.6 + 1.0 * far;
-    let ink = restInk + 0.08 * Math.sin(this.time * 2.6), glow = 1.45 + 0.15 * Math.sin(this.time * 3.7);
+    const armory = !!this.game.armoryPreview?.active;
+    const restInk = armory ? 1.15 : 0.6 + 1.0 * far;
+    let ink = restInk + 0.08 * Math.sin(this.time * 2.6), glow = (armory ? 1.6 : 1.45) + 0.15 * Math.sin(this.time * 3.7);
     const a = this.atk, st = this.state;
     if (st === 'charge') {
       const k = this.chargeK;
@@ -4379,7 +4380,7 @@ export class Player {
         // the streak (player/streakFx.js `bladeLine`, the aura piece): the steel's ink and rim lines held
         // a little lit at rest, more at each tier; its flats stay dark (0 = today, exactly)
         const sl = this.game.fx?.streak?.bladeLine, sk = sl > 0 && Number.isFinite(sl) ? 1 + sl / Math.max(1, g) : 1;
-        const U = this.game.U, BL = TUNE.bladeLook, lk = (1 + F.line * (g - 1)) * BL.line * sk, rl = B.rimLine ?? B.line;
+        const U = this.game.U, BL = this.game.armoryPreview?.active ? { line: 1.0, fill: 1.25, far: 1.0 } : TUNE.bladeLook, lk = (1 + F.line * (g - 1)) * BL.line * sk, rl = B.rimLine ?? B.line;
         const pf = U?.uSelfPartFill?.value?.[P], pi = U?.uSelfPartInk?.value?.[P], pr = U?.uSelfPartRim?.value?.[P];
         if (pf) {
           pf.x = (B.fillGain ?? 1) * g * BL.fill;

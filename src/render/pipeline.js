@@ -2,7 +2,15 @@ import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
 import { FS_VERT, HERO_PARTS, LAYER_CASTER, LAYER_CASTER_RIGID, RIGID_VERT_GLSL } from './shaderLib.js';
 import { rigidBones } from './rigidBatch.js';
-import { createGridAtlas, createPixelArtAtlas, pixelArtCell, GRID_COLS, GRID_ROW } from './glyphs.js';
+import {
+  createGridAtlas,
+  createPixelArtAtlas,
+  pixelArtCell,
+  GRID_COLS,
+  GRID_ROW,
+  armoryAsciiCell,
+  createArmoryAsciiAtlas,
+} from './glyphs.js';
 import { createWyrmArtAtlas, wyrmArtLadder, zoomArtStep } from './wyrmGlyphs.js';
 import { HERO_ART } from './materials.js';
 import { LET_GO_GLSL, letGoUniforms } from './letGo.js';
@@ -249,6 +257,9 @@ export class Pipeline {
         uSelfCell: { value: this.selfCell },
         uSelfPx: { value: 1 },
         uSelfBox: { value: new THREE.Vector4(0, 0, 0, 0) },
+        uArmoryAscii: { value: 0 },
+        uArmoryCols: { value: 42 },
+        uArmoryRampCount: { value: 36 },
         uHeroCount: { value: 29 }, // glyphs in the hero atlas (sparse → dense), set in setSize
         uHeroCols: { value: 29 }, // hero atlas columns
         // The hero as INK-LINE ART on a DOT MATRIX (the owner's reference): thin ink lines where his
@@ -472,6 +483,9 @@ export class Pipeline {
         uniform vec2 uSelfCell;
         uniform float uSelfPx;
         uniform vec4 uSelfBox;
+        uniform float uArmoryAscii;
+        uniform float uArmoryCols;
+        uniform float uArmoryRampCount;
         uniform float uHeroCount;
         uniform float uHeroCols;
         uniform vec4 uHeroInk;
@@ -881,6 +895,63 @@ export class Pipeline {
           return vec2(pc != pn ? 0.6 : near ? 0.4 : 0.0, 0.0);
         }
 
+        // Armory 3D ASCII showcase: renders the hero in crisp, bold monospace characters over pure
+        // black gaps with contour-following silhouette glyphs and high-contrast studio shading.
+        bool armoryArtCell(vec2 px) {
+          vec2 anchor = uSelfBox.w > 0.5 ? floor(uSelfBox.xy + 0.5) : vec2(0.0);
+          vec2 cell = floor((px - anchor) / uSelfCell);
+          vec2 base = anchor + cell * uSelfCell;
+          vec2 local = clamp((px - base) / uSelfCell, 0.0, 1.0);
+          vec3 sumCol = vec3(0.0);
+          vec3 maxCol = vec3(0.0);
+          float hits = 0.0, hx = 0.0, hy = 0.0;
+          float aMin = 1.0, aMax = 0.0;
+          for (int j = 0; j < 4; j++) {
+            for (int i = 0; i < 4; i++) {
+              vec2 uv = clamp((base + (vec2(float(i), float(j)) + 0.5) * 0.25 * uSelfCell) / uRes, vec2(0.0005), vec2(0.9995));
+              vec4 s = texture2D(tScene, uv);
+              if (s.a > 0.42 && s.a < 0.45) {
+                hits += 1.0;
+                sumCol += s.rgb;
+                maxCol = max(maxCol, s.rgb);
+                hx += float(i) - 1.5;
+                hy += float(j) - 1.5;
+                aMin = min(aMin, s.a);
+                aMax = max(aMax, s.a);
+              }
+            }
+          }
+          if (hits < 1.5) return false;
+          vec3 avgCol = sumCol / hits;
+          vec3 toneCol = mix(avgCol, maxCol, 0.28);
+          float cellLum = luma(toneCol);
+          if (cellLum < 0.024) {
+            gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+            return true;
+          }
+          float v = pow(clamp(cellLum * 1.32, 0.0, 1.0), 0.74);
+          float h = hash12(cell + 17.3);
+          float idx = clamp(floor(v * (uArmoryRampCount - 1.0) + (h - 0.5) * 1.4 + 0.5), 1.0, uArmoryRampCount - 1.0);
+          if (hits <= 10.5 && luma(maxCol) < 0.78 && cellLum > 0.04) {
+            float ax = abs(hx), ay = abs(hy);
+            if (ax > ay * 2.1) idx = hx > 0.0 ? uArmoryRampCount : uArmoryRampCount + 1.0;
+            else if (ay > ax * 2.1) idx = uArmoryRampCount + 5.0;
+            else if (hx * hy < 0.0) idx = uArmoryRampCount + 2.0;
+            else idx = uArmoryRampCount + 3.0;
+          }
+          vec2 guv = vec2((idx + local.x) / uArmoryCols, local.y);
+          float gMask = smoothstep(0.05, 0.45, texture2D(tSelfArt, guv).a);
+          vec4 pix = texture2D(tScene, clamp(px / uRes, vec2(0.0005), vec2(0.9995)));
+          vec3 pixCol = (pix.a > 0.42 && pix.a < 0.45) ? pix.rgb : toneCol;
+          vec3 rawCol = mix(toneCol, pixCol, 0.35);
+          float peakC = max(rawCol.r, max(rawCol.g, rawCol.b));
+          vec3 outCol = rawCol * mix(1.42, 1.0, smoothstep(0.25, 0.9, peakC));
+          float seam = (aMax - aMin > 0.0004) ? 0.78 : 1.0;
+          outCol = min(outCol * seam, vec3(1.28));
+          gl_FragColor = vec4(outCol * gMask, 1.0);
+          return true;
+        }
+
         // One fighter of the hero-art pass at this pixel: the player (gSelf) or a human boss, on
         // the grid gCell. True when it drew the pixel.
         bool heroArtCell(vec2 px) {
@@ -1081,7 +1152,9 @@ export class Pipeline {
           // that follows his size (only the box round him is searched), then the human bosses on theirs
           vec2 dS = abs(px - uSelfBox.xy);
           gSelf = true; gCell = uSelfCell; gLine = uSelfPx;
-          if ((uSelfBox.w < 0.5 || max(dS.x, dS.y) < uSelfBox.z) && heroArtCell(px)) return;
+          if (uArmoryAscii > 0.5) {
+            if ((uSelfBox.w < 0.5 || max(dS.x, dS.y) < uSelfBox.z) && armoryArtCell(px)) return;
+          } else if ((uSelfBox.w < 0.5 || max(dS.x, dS.y) < uSelfBox.z) && heroArtCell(px)) return;
           // (a boss outlined like the hero, ADR-220, uBossLike.z: his ink lines at the hero's line width, his
           // letters on his own cell)
           gSelf = false; gCell = uHeroCell; gLine = uBossLike.z > 0.5 ? max(uHeroPx.x, uSelfPx) : uHeroPx.x;
@@ -1493,6 +1566,7 @@ export class Pipeline {
         uWarm: { value: 0 }, // boss-fight warm grade 0..1
         uMatrix: { value: 0 }, // the deathblow's code view 0..1 (game/grade.js matrixSet): green on black
         uMatrixFlash: { value: 0 }, // its finisher's brighter beat 0..1
+        uArmoryMode: { value: 0 }, // 1 inside Armory preview: disables off-center vignette dimming
       },
       vertexShader: FS_VERT,
       fragmentShader: /* glsl */ `
@@ -1509,6 +1583,7 @@ export class Pipeline {
         uniform float uWarm;
         uniform float uMatrix;
         uniform float uMatrixFlash;
+        uniform float uArmoryMode;
         varying vec2 vUv;
         vec3 aces(vec3 x) {
           return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
@@ -1542,10 +1617,10 @@ export class Pipeline {
           }
           vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0);
           float r = length(q);
-          col *= mix(0.45, 1.0, smoothstep(0.95, 0.25, r));
+          col *= mix(mix(0.45, 1.0, smoothstep(0.95, 0.25, r)), 1.0, uArmoryMode);
           float edge = smoothstep(0.35, 0.95, r);
           col = mix(col, vec3(0.55, 0.02, 0.01), uHurt * edge * 0.75);
-          col *= 1.0 - uFade;
+          col *= 1.0 - uFade * (1.0 - uArmoryMode);
           col = pow(max(col, 0.0), vec3(1.0 / 2.2));
           col += (hash12(gl_FragCoord.xy + fract(uTime * 7.3) * 113.0) - 0.5) * 0.018;
           gl_FragColor = vec4(col, 1.0);
@@ -1571,11 +1646,63 @@ export class Pipeline {
    * below the bosses' cell. Also the box that holds him (uSelfBox). No allocation once a
    * cell's atlas exists.
    */
+  /** Toggle bold monospace 3D ASCII showcase mode for the Armory hero preview (restored on exit). */
+  setArmoryMode(on) {
+    const next = !!on;
+    this.armoryMode = next;
+    const u = this.asciiMat?.uniforms;
+    if (u?.uArmoryAscii) u.uArmoryAscii.value = next ? 1 : 0;
+    if (this.brightMat?.uniforms?.uThreshold) {
+      // Raise bloom threshold in Armory so armor/cloth letters stay razor sharp on pure black while blade flames glow
+      this.brightMat.uniforms.uThreshold.value = next ? 0.96 : CONFIG.render.bloomThreshold;
+    }
+    if (this.finalMat?.uniforms?.uArmoryMode) this.finalMat.uniforms.uArmoryMode.value = next ? 1 : 0;
+    if (next) {
+      this._syncArmoryArt();
+    } else {
+      this._armoryArtSynced = false;
+      this._updateHeroLetters(null);
+    }
+  }
+
+  _syncArmoryArt() {
+    const u = this.asciiMat?.uniforms;
+    if (!u) return;
+    if (!this._armoryArt) this._armoryArt = new Map();
+    if (!this.armoryCell) this.armoryCell = new THREE.Vector2(8, 13);
+    const { cellW, cellH } = armoryAsciiCell(this.width || 1280, this.height || 720);
+    const key = `${cellW}x${cellH}`;
+    let art = this._armoryArt.get(key);
+    if (!art) {
+      art = createArmoryAsciiAtlas(cellW, cellH);
+      this._armoryArt.set(key, art);
+    }
+    this.armoryArt = art;
+    this.armoryCell.set(cellW, cellH);
+    this.selfCell.set(cellW, cellH);
+    u.tSelfArt.value = art.texture;
+    u.uArmoryCols.value = art.cols;
+    u.uArmoryRampCount.value = art.rampCount;
+    u.uSelfPx.value = Math.max(1, Math.round(cellH / 8));
+    this._armoryArtSynced = true;
+  }
+
   _updateHeroLetters(ps) {
     const u = this.asciiMat.uniforms, L = CONFIG.render.heroLetters ?? {};
     const ok = ps && Number.isFinite(ps.x + ps.y + ps.z) && ps.z > 0.5;
+    if (this.armoryMode) {
+      this._syncArmoryArt();
+      const b = u.uSelfBox.value;
+      if (ok) {
+        const rPx = (HERO_BOX_R * 0.5 * this.height * this.camera.projectionMatrix.elements[5]) / ps.z;
+        b.set(ps.x * this.width, ps.y * this.height, rPx + 2 * (this.armoryCell?.y || 13), 1);
+      } else b.w = 0;
+      return;
+    }
     const cell = ok ? this._letterCell(ps.z, this.selfCell.x) : this.heroCell.x;
-    if (cell !== this.selfCell.x || !u.tSelfArt.value) {
+    const stale = this._armoryArtSynced || u.tSelfArt.value === this.armoryArt?.texture;
+    if (cell !== this.selfCell.x || stale || !u.tSelfArt.value) {
+      this._armoryArtSynced = false;
       let art = this._selfArt.get(cell);
       if (!art) this._selfArt.set(cell, (art = createPixelArtAtlas(cell / 4)));
       this.selfCell.set(cell, cell);

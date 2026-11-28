@@ -807,13 +807,22 @@ SCENARIOS.armory = async () => {
   T.menu.drawer(false);
   assert(!T.menu.armoryOn && !T.holdsStart() && !T.menu.root.classList.contains('armory-open'), 'drawer(false) closes ARMORY cleanly for controller B/Menu');
 
-  // real ArmoryPreview camera math, world/dragon isolation, pinAim, and restore
+  // Armory monospace ASCII cell sizing + atlas metadata (render/glyphs.js)
+  const { ARMORY_RAMP, ARMORY_STROKES, armoryAsciiCell } = await imp('src/render/glyphs.js');
+  const d720 = armoryAsciiCell(1280, 720);
+  const d1080 = armoryAsciiCell(1920, 1080);
+  const phone = armoryAsciiCell(393, 852);
+  assert(typeof ARMORY_RAMP === 'string' && ARMORY_RAMP.length >= 20 && typeof ARMORY_STROKES === 'string' && ARMORY_STROKES.length >= 6, 'Armory ASCII ramp and contour strokes are defined');
+  assert(d720.cellW < d720.cellH && d720.cellH >= 9 && d1080.cellH >= d720.cellH && phone.cellW < phone.cellH && phone.cellH >= 8, `armoryAsciiCell computes rectangular monospace cells (${d720.cellW}x${d720.cellH}, ${d1080.cellW}x${d1080.cellH}, phone ${phone.cellW}x${phone.cellH})`);
+
+  // real ArmoryPreview camera math, world/dragon isolation, studio ASCII toggle, pinAim, and restore
   const { ArmoryPreview } = await imp('src/ui/armoryPreview.js');
   const vec3 = () => {
     const v = { x: 0, y: 0, z: 0, set(x, y, z) { v.x = x; v.y = y; v.z = z; return v; } };
     return v;
   };
   let worldVis = true;
+  const armoryCalls = [];
   const fakeGame = {
     realDt: 1 / 60,
     camera: { fov: 32, aspect: 16 / 9 },
@@ -821,6 +830,8 @@ SCENARIOS.armory = async () => {
     mouseGround: vec3(),
     world: { debug: { get visible() { return worldVis; }, setVisible(v) { worldVis = v; } } },
     dragon: { object3d: { visible: true } },
+    U: { uArmoryStudio: { value: 0 } },
+    pipeline: { setArmoryMode: (on) => armoryCalls.push(Boolean(on)) },
     viewOverride: null,
   };
   const ap = new ArmoryPreview(fakeGame);
@@ -832,8 +843,10 @@ SCENARIOS.armory = async () => {
   ap.frame();
   const ov = fakeGame.viewOverride;
   assert(worldVis === false && fakeGame.dragon.object3d.visible === false && !!ov && Number.isFinite(ov.pos.x + ov.pos.y + ov.pos.z + ov.target.x + ov.focus.z), 'ArmoryPreview hides world/boss and computes finite centered viewOverride');
+  assert(fakeGame.U.uArmoryStudio.value === 1 && armoryCalls.at(-1) === true, 'entering ArmoryPreview activates studio ASCII mode on pipeline and U.uArmoryStudio');
   ap.setActive(false);
   assert(worldVis === true && fakeGame.dragon.object3d.visible === true && fakeGame.viewOverride === null, 'exiting ArmoryPreview restores world, boss visibility, and clears viewOverride');
+  assert(fakeGame.U.uArmoryStudio.value === 0 && armoryCalls.at(-1) === false, 'exiting ArmoryPreview restores gameplay ASCII mode cleanly');
   setLook('menu', null);
 };
 

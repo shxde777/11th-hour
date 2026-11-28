@@ -4,4 +4,6 @@ dist/
 .env*
 __pycache__/
 .perf/
+assets/weapons/
+assets/costumes/
 

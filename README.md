@@ -11,6 +11,8 @@ each technique works. Combat reads tells instead of managing stamina — see
 
 ## Play it
 
+**Online (GitHub Pages):** https://shxde777.github.io/11th-hour/ (published automatically from `main` via `.github/workflows/pages.yml` once Pages is set to **GitHub Actions** in repo settings).
+
 **From source (live reload while tweaking):**
 ```bash
 git clone https://github.com/shxde777/11th-hour.git
@@ -24,6 +26,10 @@ npm run build      # rebuilds dist/index.html
 **Offline:** after running `npm run build`, open `dist/index.html` in Chrome or Edge (one
 self-contained HTML file; recorded audio files sit in `dist/assets/audio/` when served over HTTP,
 and `file://` falls back to procedural WebAudio).
+
+**Armory (Outfits & Blades):** open **ARMORY** on the title screen to switch outfits and sword
+styles unlocked by clearing bosses, earning Rank A/S grades, or beating Boss Rush (saved locally in
+your browser).
 
 ## Controls
 | | |

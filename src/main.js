@@ -22,7 +22,9 @@ import { LEVELS, getLevel, levelFromSearch, applyLevel, levelUrl, withStage } fr
 import { Rush } from './game/rush.js';
 import { Records } from './game/records.js';
 import { Eligibility } from './game/eligibility.js';
-import { HERO_LOOKS, LOOK_IDS, heroLookFromSearch, heroLookUrl } from './entities/player/gear/looks.js';
+import { HERO_LOOKS, LOOK_IDS, heroLookUrl } from './entities/player/gear/looks.js';
+import { SWORD_PARAM } from './entities/player/gear/index.js';
+import { Cosmetics } from './game/cosmetics.js';
 import { Hud } from './ui/hud.js';
 import { TouchControls } from './ui/touch.js';
 import { GamepadControls } from './ui/gamepad.js';
@@ -65,8 +67,22 @@ async function boot() {
   const rush = new Rush(ss, location.search);
   const level = withStage((rush.active && getLevel(rush.level)) || levelFromSearch(location.search), location.search);
   applyLevel(level);
-  // the hero's outfit option (`?heroLook=robe`; gear/looks.js: kept for later use, today's look is the default)
-  const heroLook = heroLookFromSearch(location.search);
+  let ls = null;
+  try {
+    ls = globalThis.localStorage ?? null;
+  } catch {
+    ls = null;
+  }
+  let records;
+  try {
+    records = new Records(ls);
+  } catch {
+    records = new Records(null);
+  }
+  const cosmetics = new Cosmetics(ls, records, location.search);
+  // the hero's outfit & blade (`?heroLook=`, `?sword=`, or saved Armory picks)
+  const heroLook = cosmetics.activeLook();
+  const swordLook = cosmetics.activeSword();
 
   const canvas = document.getElementById('game');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -94,24 +110,51 @@ async function boot() {
     },
     // saved records, whether this page's run counts, the boss rush (game/records.js, eligibility.js,
     // rush.js; ADR-179): the flow's recorder reads them, the title shows the bests
-    records: null,
+    records,
+    cosmetics,
     eligibility: new Eligibility(location.search),
     rush,
     startRush() {
       return this.flow?.recorder?.startRush?.() ?? false;
     },
     heroLook,
-    // the outfit options (gear/looks.js; `?heroLook=`, kept by pickLevel): the Lab's OUTFIT row; live
-    // (the rig is rebuilt)
+    swordLook,
+    // the outfit & sword options (gear/looks.js, gear/moonblade.js): live Armory & Lab switching
     heroLooks: LOOK_IDS.map((id) => ({ id, name: HERO_LOOKS[id].name })),
-    pickHeroLook(id) {
+    pickHeroLook(id, opts = {}) {
+      if (opts?.fromArmory && !this.cosmetics?.selectLook?.(id)) return false;
       this.player.setLook(id);
       this.heroLook = this.player.look;
       try {
-        history.replaceState(history.state, '', heroLookUrl(this.heroLook, location.href));
+        if (opts?.fromArmory) {
+          const u = new URL(location.href);
+          u.searchParams.delete('heroLook');
+          u.searchParams.delete('herolook');
+          history.replaceState(history.state, '', u.toString());
+        } else {
+          history.replaceState(history.state, '', heroLookUrl(this.heroLook, location.href));
+        }
       } catch {
         /* no history */
       }
+      return true;
+    },
+    pickSword(id, opts = {}) {
+      if (opts?.fromArmory && !this.cosmetics?.selectSword?.(id)) return false;
+      const itemId = SWORD_PARAM[id];
+      if (!itemId) return false;
+      this.player.equip('weapon', itemId);
+      this.swordLook = id;
+      try {
+        if (opts?.fromArmory) {
+          const u = new URL(location.href);
+          u.searchParams.delete('sword');
+          history.replaceState(history.state, '', u.toString());
+        }
+      } catch {
+        /* no history */
+      }
+      return true;
     },
     renderer,
     scene,
@@ -165,11 +208,6 @@ async function boot() {
   game.fx.stamp = { clear: () => stampClear(game) }; // the hit printed at the contact (impactStamp.js)
 
   await step('world');
-  try {
-    game.records = new Records(globalThis.localStorage ?? null);
-  } catch {
-    game.records = new Records(null);
-  }
   game.world = new World(game);
   await step('hero');
   // what the hero has learned (ADR-146: One Breath, the Sheathed's reward; ?tech=draw|none)

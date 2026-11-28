@@ -578,6 +578,139 @@ SCENARIOS.menus = async () => {
   assert(T1.menuLook === 'c' && T1.menu, "with no parameter the title is the sword's path (c, the owner's pick)");
 };
 
+// ---------------------------------------------------------------- cosmetics unlock rules & store
+SCENARIOS.cosmetics = async () => {
+  out('\n== scenario COSMETICS (cosmetics.js: progression unlocks, persistence, URL override, blocked/corrupt storage) ==');
+  const { Cosmetics, COSMETICS_KEY } = await imp('src/game/cosmetics.js');
+  const rec = (o) => buildRecord({ kind: 'boss', maxHp: 160, gameVersion: 't', ...o });
+  const S = store();
+  const R = new Records(S);
+  const C0 = new Cosmetics(S, R, '');
+  assert(C0.activeLook() === 'shroud' && C0.activeSword() === 'today', 'fresh records default to Wanderer + default longsword');
+  assert(C0.isLookUnlocked('shroud') && !C0.isLookUnlocked('robe') && !C0.isLookUnlocked('swallow') && !C0.isLookUnlocked('warden'), 'only Wanderer outfit is unlocked initially');
+  assert(C0.isSwordUnlocked('today') && !C0.isSwordUnlocked('sheet') && !C0.isSwordUnlocked('ribbon') && !C0.isSwordUnlocked('crescent'), 'only default sword is unlocked initially');
+  assert(C0.selectLook('robe') === false && C0.selectSword('crescent') === false && C0.activeLook() === 'shroud', 'locked cosmetics cannot be equipped via Armory');
+
+  // beating Cinderwood (grade C) unlocks Moonlit Robe + shaded twin, not Ribbon or Sheet yet
+  R.add(rec({ level: 'cinderwood', timeMs: 95000, deaths: 5 }));
+  assert(C0.isLookUnlocked('robe') && C0.isLookUnlocked('robe-shade') && !C0.isSwordUnlocked('ribbon') && !C0.isSwordUnlocked('sheet'), 'Cinderwood C-rank clear unlocks Moonlit Robe only');
+  assert(C0.selectLook('robe-shade') === true && C0.activeLook() === 'robe-shade', 'unlocked outfit selects and updates activeLook');
+
+  // beating Fox + Ash (3 distinct clears total, with Rank A on Ash) unlocks Swallow, Sheet (3 clears), and Ribbon (Rank A)
+  R.add(rec({ level: 'fox', timeMs: 80000, deaths: 3 }));
+  R.add(rec({ level: 'ash', timeMs: 60000, deaths: 1 }));
+  assert(C0.isLookUnlocked('swallow') && C0.isLookUnlocked('swallow-shade') && C0.isSwordUnlocked('sheet') && C0.isSwordUnlocked('ribbon') && !C0.isSwordUnlocked('crescent'), '3 clears + Rank A unlocks Swallow, Sheet, and Ribbon');
+  assert(C0.selectSword('ribbon') === true && C0.activeSword() === 'ribbon', 'unlocked blade selects and persists');
+
+  // persistence across reload
+  const C1 = new Cosmetics(S, R, '');
+  assert(C1.activeLook() === 'robe-shade' && C1.activeSword() === 'ribbon', 'saved outfit and sword persist across reloads');
+
+  // clearing Starless Lord with Rank S unlocks Moon Warden and Crescent
+  R.add(rec({ level: 'starless', timeMs: 45000, deaths: 0 }));
+  assert(C1.isLookUnlocked('warden') && C1.isLookUnlocked('warden-shade') && C1.isSwordUnlocked('crescent'), 'Starless S-rank unlocks Moon Warden and Crescent Moonblade');
+
+  // Boss Rush clear alone also unlocks Crescent
+  const Rrush = new Records(store());
+  Rrush.add(buildRecord({ kind: 'rush', level: ['cinderwood'], timeMs: 300000, deaths: 6, damageTaken: 800, maxHp: 1280, flasksUsed: 4, gameVersion: 't' }));
+  const Crush = new Cosmetics(store(), Rrush, '');
+  assert(Crush.isSwordUnlocked('crescent'), 'clearing Boss Rush unlocks Crescent Moonblade');
+
+  // explicit URL params override saved picks for that page load without overwriting saved storage
+  const Curl = new Cosmetics(S, R, '?heroLook=swallow&sword=crescent');
+  assert(Curl.activeLook() === 'swallow' && Curl.activeSword() === 'crescent', 'explicit ?heroLook= and ?sword= override saved defaults');
+  assert(JSON.parse(S.getItem(COSMETICS_KEY)).look === 'robe-shade', 'URL override does not clobber stored preference');
+
+  // corrupt / blocked / full storage never throw
+  const bad = store();
+  bad.setItem(COSMETICS_KEY, '{ bad json');
+  const Cbad = new Cosmetics(bad, R, '');
+  assert(Cbad.activeLook() === 'shroud' && Cbad.activeSword() === 'today', 'corrupt cosmetics storage falls back to defaults');
+  const Cblk = new Cosmetics(store({ blocked: true }), R, '');
+  assert(Cblk.selectLook('robe') === true && Cblk.activeLook() === 'robe', 'blocked storage still updates in-memory selection');
+  const Cfull = new Cosmetics(store({ full: true }), R, '');
+  assert(Cfull.selectSword('sheet') === true && Cfull.activeSword() === 'sheet', 'full storage still updates in-memory selection');
+
+  // cosmetic URL switches do not void Eligibility
+  assert(new Eligibility('?heroLook=warden&sword=crescent').eligible, 'cosmetic switches never void run eligibility');
+};
+
+// ---------------------------------------------------------------- TitleMenu Armory drawer
+SCENARIOS.armory = async () => {
+  out('\n== scenario ARMORY (TitleMenu Armory drawer: locked hints, live outfit/blade selection, Esc & mutual exclusion) ==');
+  const { fireWin } = await import('./shim.mjs');
+  const { Cosmetics } = await imp('src/game/cosmetics.js');
+  const { setLook } = globalThis.__lookMod;
+  const text = (n) => n.textContent;
+  const levels = LEVELS.map((L) => ({ id: L.id, name: L.name, sub: L.sub, boss: L.boss }));
+  const S = store();
+  const R = new Records(S);
+  const C = new Cosmetics(S, R, '');
+  const picks = { looks: [], swords: [] };
+  const gear = {
+    snapshot: () => C.snapshot(),
+    pickLook: (id) => { if (!C.selectLook(id)) return false; picks.looks.push(id); return true; },
+    pickSword: (id) => { if (!C.selectSword(id)) return false; picks.swords.push(id); return true; },
+  };
+  const stage = { levels, current: 'cinderwood', pick() {}, begin() {} };
+  const news = { open() {}, unseenCount: () => 0, onChange() {}, on: false };
+
+  ui.children.length = 0;
+  resetWindow();
+  setLook('menu', 'c');
+  const T = new TitleScreen(ui, true, stage, news, { bestFor: () => null, startRush() {} }, gear);
+  const gearBtn = T.navButtons.find((b) => b.dataset.level === 'gear');
+  assert(!!gearBtn && T.navButtons.length === LEVELS.length + 4, 'ARMORY button is mounted in TitleMenu corner and navButtons');
+
+  gearBtn.click();
+  assert(T.menu.armoryOn && T.holdsStart(), 'clicking ARMORY opens the drawer and holds game start');
+  assert(text(T.menu.armoryEl).includes('OUTFITS') && text(T.menu.armoryEl).includes('BLADES'), 'Armory lists both Outfits and Blades');
+
+  // locked robe button is disabled and shows unlock requirement
+  const armButtons = T.menu.armoryEl.findAll ? null : [];
+  const collectBtns = (node, list = []) => {
+    for (const ch of node?.children ?? []) {
+      if (ch.tagName === 'BUTTON') list.push(ch);
+      collectBtns(ch, list);
+    }
+    return list;
+  };
+  const btns0 = collectBtns(T.menu.armoryEl);
+  const robeBtn0 = btns0.find((b) => b.dataset?.cosmetic === 'look:robe');
+  assert(robeBtn0 && robeBtn0.disabled === true && text(robeBtn0).includes('Clear Cinderwood Hollow'), 'locked outfit is disabled and shows unlock hint');
+  robeBtn0.click();
+  assert(picks.looks.length === 0 && C.activeLook() === 'shroud', 'clicking locked outfit does nothing');
+
+  // unlock Moonlit Robe + Sheet + Ribbon + Crescent via records, then refresh Armory
+  const rec = (o) => buildRecord({ kind: 'boss', maxHp: 160, gameVersion: 't', ...o });
+  R.add(rec({ level: 'cinderwood', timeMs: 50000, deaths: 0 }));
+  R.add(rec({ level: 'ash', timeMs: 60000, deaths: 1 }));
+  R.add(rec({ level: 'fox', timeMs: 70000, deaths: 2 }));
+  T.refreshRecords();
+  const btns1 = collectBtns(T.menu.armoryEl);
+  const robeBtn1 = btns1.find((b) => b.dataset?.cosmetic === 'look:robe');
+  const ribBtn1 = btns1.find((b) => b.dataset?.cosmetic === 'sword:ribbon');
+  assert(robeBtn1 && !robeBtn1.disabled && ribBtn1 && !ribBtn1.disabled, 'earned clears unlock Moonlit Robe and Ribbon Blade in Armory');
+  robeBtn1.click();
+  ribBtn1.click();
+  assert(picks.looks[0] === 'robe' && picks.swords[0] === 'ribbon' && C.activeLook() === 'robe' && C.activeSword() === 'ribbon', 'clicking unlocked outfit and sword equips and saves them');
+  const btns2 = collectBtns(T.menu.armoryEl);
+  assert(btns2.find((b) => b.dataset?.cosmetic === 'look:robe')?.classList.contains('on'), 'equipped outfit gets active .on highlight');
+  assert(btns2.find((b) => b.dataset?.cosmetic === 'sword:ribbon')?.classList.contains('on'), 'equipped blade gets active .on highlight');
+
+  // opening CONTROLS closes ARMORY; closing via drawer(false) or Escape closes ARMORY cleanly
+  T.menu.drawer(true);
+  assert(T.menu.drawerOn && !T.menu.armoryOn, 'opening CONTROLS closes ARMORY');
+  T.menu.armory(true);
+  assert(T.menu.armoryOn && !T.menu.drawerOn, 'opening ARMORY closes CONTROLS');
+  fireWin('keydown', { code: 'Escape' });
+  assert(!T.menu.armoryOn && !T.holdsStart() && T.eatsKey('Escape'), 'Escape closes ARMORY and releases holdsStart');
+  T.menu.armory(true);
+  T.menu.drawer(false);
+  assert(!T.menu.armoryOn && !T.holdsStart(), 'drawer(false) closes ARMORY for controller B/Menu');
+  setLook('menu', null);
+};
+
 globalThis.__lookMod = await imp('src/entities/enemies/duelist/lookSwitch.js');
 const WANT = SCEN === 'all' ? Object.keys(SCENARIOS) : SCEN.split(',');
 for (const name of WANT) {

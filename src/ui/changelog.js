@@ -19,6 +19,14 @@ export const RELEASES = [
     entries: [
       {
         date: '2026-11-28',
+        title: 'Armory: unlockable outfits and blades on the title screen',
+        notes: [
+          'Added the ARMORY menu on the title screen where you can view and equip alternate outfits and sword styles.',
+          'Unlock outfits and blades by defeating bosses, earning Rank A or S grades, or clearing Boss Rush; your equipped gear persists across sessions.',
+        ],
+      },
+      {
+        date: '2026-11-28',
         title: '11th hour: new name and MIT open-source release',
         notes: [
           'The game is now called 11th hour across the browser tab, loading screen, title screen and documentation.',

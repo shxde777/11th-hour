@@ -2844,10 +2844,12 @@ the title before (`TitleScreen` builds it as it was). The picker reads each leve
 `boss` (levels/*.js: the boss's full name, "NAME, THE EPITHET") from `game.levels`. One selection serves
 every device: hover, the arrow keys, the pad's focus select; a click, a tap, Enter or A acts at once (travel: `stage.pick(id)`, a page load; begin: `stage.begin()` → `flow.beginFromTitle()`).
 `TitleScreen.eatsKey(code)` (a key the menu used this frame: the flow's "press any key" skips it),
-`holdsStart()` (the CONTROLS panel is open: neither the flow nor the pad starts), `navigate(el, dx, dy)`
+`holdsStart()` (the CONTROLS or ARMORY panel is open: neither the flow nor the pad starts), `navigate(el, dx, dy)`
 (the pad's 2D walk: the nearest entry by its place on screen, `ui/gamepad.js`). CONTROLS opens the full
-keyboard / pad / touch grids and the tell legend. The title's shimmer and its pinned `Math.random` draws
-(`STREAM_COLS`, ADR-195) run for every layout.
+keyboard / pad / touch grids and the tell legend. ARMORY (`game/cosmetics.js`, `localStorage` `gcd.cosmetics.v1`)
+evaluates progression unlocks from `game.records` and lets players equip unlocked outfits (`HERO_LOOKS`, `game.pickHeroLook`)
+and swords (`SWORD_PARAM`, `game.pickSword`) live on the title screen while preserving `?heroLook=` / `?sword=` overrides.
+The title's shimmer and its pinned `Math.random` draws (`STREAM_COLS`, ADR-195) run for every layout.
 
 **The hero's name**: the tag over his head (`ui/nameTags.js`) reads `player.name` ('wanderer') and rides his
 head bone (`HERO_TAG`: `over` m above it, eased at `follow` /s; `fallback` m over his feet without a rig).

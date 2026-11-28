@@ -54,7 +54,7 @@ export class TitleScreen {
    *  it and carries its unread badge. */
   /** records (optional): { bestFor(id) → { grade, marks, timeMs, clears } | null, startRush() } — each
    *  level's best under its button and the BOSS RUSH entry (ADR-179; ?recLook=, ui/recordLooks.js). */
-  constructor(parent, visible, stage = null, news = null, records = null) {
+  constructor(parent, visible, stage = null, news = null, records = null, gear = null) {
     // ?menu=a|b|c: one of the new layouts (ui/titleMenu.js); none: the title as before
     this.menuLook = stage?.levels?.length > 1 ? menuNow() : null;
     if (this.menuLook) {
@@ -63,7 +63,7 @@ export class TitleScreen {
       this.records = records;
       this.newsButton = null;
       this.current = stage.current;
-      this.menu = new TitleMenu(this, this.root, this.menuLook, stage, news, records);
+      this.menu = new TitleMenu(this, this.root, this.menuLook, stage, news, records, gear);
       this.logo = this.menu.logo;
       this._shimmerInit(GCD_LOGO);
       this._visibleInit(visible);
@@ -169,9 +169,9 @@ export class TitleScreen {
     return !!this.menu?.eats?.(code);
   }
 
-  /** The new layouts: the CONTROLS panel is open (a key or a click closes it, not starts the game). */
+  /** The new layouts: the CONTROLS or ARMORY panel is open (a key or a click closes it, not starts the game). */
   holdsStart() {
-    return !!this.menu?.drawerOn;
+    return !!(this.menu?.drawerOn || this.menu?.armoryOn);
   }
 
   /** The new layouts: the entry from `el` in direction (dx, dy) (ui/gamepad.js); null: none. */
@@ -183,6 +183,7 @@ export class TitleScreen {
   refreshRecords() {
     if (this.menu) {
       this.menu.refresh();
+      this.menu.refreshGear?.();
       return;
     }
     const R = this.records;

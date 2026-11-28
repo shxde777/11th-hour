@@ -100,7 +100,12 @@ export class Hud {
     const records = { bestFor: bestOf, startRush: () => game.startRush?.() ?? game.flow?.recorder?.startRush?.() };
     // (a boss rush page skips the title: game/rush.js)
     const titleOn = (game.state || 'title') === 'title' && !game.rush?.active;
-    this.titleUi = new TitleScreen(this.root, titleOn, stage, this.newsUi, records);
+    const gear = game.cosmetics ? {
+      snapshot: () => game.cosmetics.snapshot(),
+      pickLook: (id) => game.pickHeroLook?.(id, { fromArmory: true }),
+      pickSword: (id) => game.pickSword?.(id, { fromArmory: true }),
+    } : null;
+    this.titleUi = new TitleScreen(this.root, titleOn, stage, this.newsUi, records, gear);
     this.pauseUi = new PauseMenu(game, this.root, this.newsUi);
     this.remapUi = new RemapPanel(game, this.root);
     this.feed = new CombatFeed(game, this);

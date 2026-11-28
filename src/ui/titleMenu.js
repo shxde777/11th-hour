@@ -46,12 +46,13 @@ export class TitleMenu {
   /** screen: the TitleScreen (its `stageButtons` / `navButtons` / `newsButton` are filled here).
    *  stage: { levels: [{ id, name, sub, boss }], current, pick(id), begin() }; news: the WHAT'S NEW
    *  panel; records: { bestFor(id), startRush() }. */
-  constructor(screen, root, look, stage, news, records) {
+  constructor(screen, root, look, stage, news, records, gear = null) {
     this.screen = screen;
     this.root = root;
     this.look = look;
     this.stage = stage;
     this.records = records;
+    this.gear = gear;
     this.current = stage?.current ?? null;
     this.worlds = (stage?.levels ?? []).map((L, i) => ({ ...L, n: i + 1, names: bossNames(L.boss) }));
     this.entries = []; // { id, kind: 'world' | 'rush' | 'news' | 'ctrl', btn, ... }
@@ -203,9 +204,14 @@ export class TitleMenu {
     const C = this._entry(host, 'ctrl', 'ctrl', 'gm-x gm-small', () => this.drawer(!this.drawerOn));
     el('span', 'gm-name', 'CONTROLS', C.btn);
     this.ctrlButton = C.btn;
+    if (this.gear) {
+      const G = this._entry(host, 'gear', 'gear', 'gm-x gm-small', () => this.armory(!this.armoryOn));
+      el('span', 'gm-name', 'ARMORY', G.btn);
+      this.gearButton = G.btn;
+    }
   }
 
-  /** CONTROLS: every device's controls and the tell legend (the lists the old title showed, in full). */
+  /** CONTROLS and ARMORY drawers. */
   _buildDrawer() {
     const D = el('div', 'gm-drawer', null, this.root);
     D.addEventListener('click', (e) => {
@@ -223,11 +229,68 @@ export class TitleMenu {
     tellLegend(P);
     this.drawerEl = D;
     this.drawerOn = false;
+    this.armoryEl = null;
+    this.armoryOn = false;
+    if (this.gear) this._buildArmory();
+  }
+
+  _buildArmory() {
+    const D = el('div', 'gm-drawer', null, this.root);
+    D.addEventListener('click', (e) => {
+      if (e.target === D) this.armory(false);
+    });
+    const P = el('div', 'gm-dpanel ab-panel gm-scroll', null, D);
+    const head = el('div', 'gm-dhead', null, P);
+    el('span', '', 'ARMORY', head);
+    const close = button(head, 'gm-close', () => this.armory(false));
+    el('span', '', 'CLOSE', close);
+    el('div', 'gm-dsub', 'OUTFITS', P);
+    this.armoryOutfitsEl = el('div', 'gm-arm-grid', null, P);
+    el('div', 'gm-dsub', 'BLADES', P);
+    this.armorySwordsEl = el('div', 'gm-arm-grid', null, P);
+    this.armoryEl = D;
+    this.refreshGear();
+  }
+
+  refreshGear() {
+    if (!this.gear || !this.armoryEl) return;
+    const snap = this.gear.snapshot?.();
+    if (!snap) return;
+    const fill = (host, list, kind, onPick) => {
+      host.textContent = '';
+      for (const item of list ?? []) {
+        const cls = `gm-arm${item.active ? ' on' : ''}${item.unlocked ? '' : ' locked'}`;
+        const b = button(host, cls, () => {
+          if (!item.unlocked) return;
+          if (onPick?.(item.id) !== false) this.refreshGear();
+        });
+        b.dataset.cosmetic = `${kind}:${item.id}`;
+        b.disabled = !item.unlocked;
+        el('span', 'gm-arm-name', item.name, b);
+        el('span', 'gm-arm-sub', item.unlocked ? (item.active ? 'EQUIPPED' : 'EQUIP') : item.hint, b);
+      }
+    };
+    fill(this.armoryOutfitsEl, snap.outfits, 'look', (id) => this.gear.pickLook?.(id));
+    fill(this.armorySwordsEl, snap.swords, 'sword', (id) => this.gear.pickSword?.(id));
   }
 
   drawer(on) {
     this.drawerOn = !!on;
     this.drawerEl.classList.toggle('on', this.drawerOn);
+    if (this.armoryOn) this.armory(false);
+  }
+
+  armory(on) {
+    if (!this.armoryEl) return;
+    this.armoryOn = !!on;
+    if (this.armoryOn) {
+      if (this.drawerOn) {
+        this.drawerOn = false;
+        this.drawerEl.classList.remove('on');
+      }
+      this.refreshGear();
+    }
+    this.armoryEl.classList.toggle('on', this.armoryOn);
   }
 
   // ------------------------------------------------------------------ records
@@ -250,6 +313,7 @@ export class TitleMenu {
       if (E.time) E.time.textContent = b ? formatTime(b.timeMs) : '';
     }
     this._detail(true);
+    this.refreshGear();
   }
 
   // ------------------------------------------------------------------ selection
@@ -262,9 +326,9 @@ export class TitleMenu {
     this._detail(false);
   }
 
-  /** The detail of the selection (the last world or the rush shown, if a news / controls entry is it). */
+  /** The detail of the selection (the last world or the rush shown, if a news / controls / armory entry is it). */
   _detail(force) {
-    const id = this.sel === 'news' || this.sel === 'ctrl' ? this._shown ?? this.current : this.sel ?? this.current;
+    const id = this.sel === 'news' || this.sel === 'ctrl' || this.sel === 'gear' ? this._shown ?? this.current : this.sel ?? this.current;
     if (id === this._shown && !force) return;
     this._shown = id;
     const D = this.infoEl ?? this.detail;
@@ -391,9 +455,10 @@ export class TitleMenu {
     if (!e || !this.screen.visible) return;
     const code = e.code;
     if (this.news?.on) return;
-    if (this.drawerOn) {
+    if (this.drawerOn || this.armoryOn) {
       if (code === 'Escape' || code === 'Enter' || code === 'Backspace') {
         this.drawer(false);
+        this.armory(false);
         this._ate.add(code);
       }
       return;

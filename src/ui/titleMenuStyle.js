@@ -87,6 +87,15 @@ const CSS = `
 .gm .gm-close { width: auto; margin: 0; min-height: 30px; padding: 4px 10px; font-size: 10px; }
 .gm .gm-dsub { margin: 12px 0 4px; font-size: 10px; letter-spacing: 0.2em; color: var(--ab-dim); }
 .gm .gm-dpanel .ab-legend { justify-content: flex-start; }
+.gm .gm-arm-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 6px; }
+.gm .gm-arm { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; margin: 0; padding: 8px 10px; text-align: left; }
+.gm .gm-arm-name { font-size: 11px; letter-spacing: 0.1em; color: #dfe5f2; }
+.gm .gm-arm-sub { font-size: 9px; letter-spacing: 0.06em; color: var(--ab-dim); line-height: 1.3; }
+.gm .gm-arm.on { border-color: transparent; background: linear-gradient(90deg, rgba(255, 138, 61, 0.2), rgba(255, 138, 61, 0.05) 70%); box-shadow: inset 0 0 0 1px rgba(255, 138, 61, 0.75), inset 3px 0 0 var(--ab-ember); }
+.gm .gm-arm.on .gm-arm-name { color: #fff; }
+.gm .gm-arm.on .gm-arm-sub { color: var(--ab-ember); }
+.gm .gm-arm.locked { opacity: 0.56; cursor: not-allowed; }
+.gm .gm-arm.locked:hover { color: var(--ab-ink); background: linear-gradient(90deg, rgba(207, 214, 230, 0.05), rgba(207, 214, 230, 0.02)); box-shadow: inset 0 0 0 1px rgba(207, 214, 230, 0.16); }
 
 /* ---------- a: the world list ---------- */
 .gm-a .gm-head { margin-left: 2px; }
@@ -251,6 +260,7 @@ const CSS = `
   .gm-c .gm-open { margin-top: 8px; padding: 10px 14px 12px; }
   .gm-c .gm-open .gm-act { margin-top: 10px; }
   .gm-c .gm-xlist { margin-top: 6px; }
+  .gm .gm-arm-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ================= the finish (ADR-270): game-menu buttons and panels =================

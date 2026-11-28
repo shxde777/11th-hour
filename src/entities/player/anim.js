@@ -395,7 +395,8 @@ export function stand(p, A) {
     to3(p, P.lD, REST_LD[0], REST_LD[1], REST_LD[2], mv);
     to3(p, P.lN, REST_LN[0], REST_LN[1], REST_LN[2], mv);
   }
-  if (A.weaponCategory && A.weaponCategory !== 'sword') applyWeaponCategoryStance(p, P, A, A.weaponCategory);
+  if (A.weaponStyle && A.weaponStyle !== 'sword') applyWeaponCategoryStance(p, P, A, A.weaponStyle);
+  else if (A.weaponCategory && A.weaponCategory !== 'sword') applyWeaponCategoryStance(p, P, A, A.weaponCategory);
 }
 
 /** The hero's blade (and, `arm`, the sword hand and its elbow) leaves where it was as this clip
@@ -3467,6 +3468,7 @@ export class HeroAnimator {
       const fight = typeof force === 'boolean' ? force : !!pl.lockOn || FIGHT_STATES.has(pl.game?.state);
       this.fightW = damp(fin(this.fightW), fight ? 1 : 0, FIGHT_EASE[fight ? 0 : 1], dt);
       this.weaponCategory = pl.weaponFx?._stats?.category ?? 'sword';
+      this.weaponStyle = pl.weaponFx?._stats?.style ?? this.weaponCategory;
       this.mounted = !!pl.mounted;
     }
     this._idleLife(dt, sp);

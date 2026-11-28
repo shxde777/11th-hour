@@ -158,74 +158,186 @@ export function fencerGuard(p, P, A) {
 }
 
 /**
- * Per-weapon ready stance override applied cleanly ONLY when category !== 'sword',
+ * Per-weapon ready stance override applied cleanly ONLY when style !== 'sword',
  * leaving the Wanderer's classic atEase & fencerGuard poses untouched.
  */
-export function applyWeaponCategoryStance(p, P, A, category) {
-  if (!category || category === 'sword') return;
+export function applyWeaponCategoryStance(p, P, A, style) {
+  if (!style || style === 'sword') return;
   const fighting = (A?.fightW ?? 0) > 0.5;
-  if (category === 'greatsword') {
+  const m = oscillate(A?.time ?? 0, STAND_LIFE.breath[fighting ? 1 : 0]);
+  if (style === 'greatsword') {
     // Classic Soulslike Ultra-Greatsword rested over right shoulder
     if (fighting) {
-      set3(p, P.rH, -0.14, 0.14, 0.08);
+      set3(p, P.rH, -0.14, 0.14 + 0.01 * m.br, 0.08);
       set3(p, P.rP, -0.65, -0.45, -0.35);
-      dir(p, P.swD, -138, 38);
+      dir(p, P.swD, -138 + 2 * m.tipA, 38 + 1.5 * m.tipB);
       set3(p, P.swF, 0.5, 0.7, 0.2);
       p[P.twoHand] = 0.35;
     } else {
-      set3(p, P.rH, -0.18, 0.22, 0.02);
+      set3(p, P.rH, -0.18, 0.22 + 0.01 * m.br, 0.02);
       set3(p, P.rP, -0.7, -0.35, -0.4);
-      dir(p, P.swD, -150, 32);
+      dir(p, P.swD, -150 + 2 * m.tipA, 32 + 1.5 * m.tipB);
       set3(p, P.swF, 0.6, 0.65, 0.2);
     }
     return;
   }
-  if (category === 'spear') {
+  if (style === 'spear') {
     // Two-handed low polearm guard: left hand braced ahead on the haft
-    set3(p, P.rH, -0.14, -0.22, 0.16);
+    set3(p, P.rH, -0.14, -0.22 + 0.01 * m.br, 0.16);
     set3(p, P.rP, -0.6, -0.4, -0.5);
-    dir(p, P.swD, 5, fighting ? 16 : 25);
+    dir(p, P.swD, 5 + 1.8 * m.tipA, (fighting ? 16 : 25) + 1.5 * m.tipB);
     set3(p, P.swF, 0.2, 0.9, -0.2);
     p[P.twoHand] = fighting ? 0.92 : 0.78;
     return;
   }
-  if (category === 'dual' || category === 'dagger') {
-    // Agile low assassin crouch with twin blades flared out-wide
-    p[P.bodyY] = (p[P.bodyY] ?? 0) - 0.07;
-    p[P.spX] = (p[P.spX] ?? 0) + 0.14;
-    set3(p, P.rH, -0.22, -0.20, 0.24);
-    set3(p, P.rP, -0.75, -0.4, -0.35);
-    dir(p, P.swD, -34, -12);
-    set3(p, P.lH, 0.28, -0.18, 0.26);
-    set3(p, P.lP, 0.72, -0.45, -0.32);
-    dir(p, P.lD, 34, -10);
-    p[P.lk] = 0.92;
+  if (style === 'swordDagger') {
+    // Duelist Fencer + Left Main-Gauche parrying dagger across ribs
+    p[P.pelvY] = 0.28;
+    p[P.spY] = 0.24;
+    set3(p, P.rH, -0.08, -0.18 + 0.01 * m.br, 0.36);
+    set3(p, P.rP, 0.15, -0.82, -0.45);
+    dir(p, P.swD, -12 + 2 * m.tipA, fighting ? 12 : -8);
+    set3(p, P.lH, 0.14, -0.16 + 0.01 * m.brL, 0.28);
+    set3(p, P.lP, 0.55, -0.6, -0.35);
+    dir(p, P.lD, -38, fighting ? 28 : 10);
+    p[P.lk] = 0.88;
     return;
   }
-  if (category === 'katana') {
-    // Eastern Chudan / Iai ready poise
+  if (style === 'twinDaggers' || style === 'dual' || style === 'dagger') {
+    // Low reverse-grip assassin crouch with twin blades flared wide
+    p[P.bodyY] = (p[P.bodyY] ?? 0) - 0.09;
+    p[P.spX] = (p[P.spX] ?? 0) + 0.18;
+    set3(p, P.rH, -0.24, -0.22 + 0.01 * m.br, 0.22);
+    set3(p, P.rP, -0.8, -0.35, -0.35);
+    dir(p, P.swD, -38 + 2.5 * m.tipA, -16);
+    set3(p, P.lH, 0.28, -0.20 + 0.01 * m.brL, 0.24);
+    set3(p, P.lP, 0.76, -0.40, -0.35);
+    dir(p, P.lD, 38 - 2.5 * m.tipA, -14);
+    p[P.lk] = 0.94;
+    return;
+  }
+  if (style === 'poison') {
+    // Low serpentine Viper crouch: jagged blade held low & outward, offhand clawed back
+    p[P.bodyY] = (p[P.bodyY] ?? 0) - 0.06;
+    p[P.pelvY] = -0.34;
+    p[P.spY] = 0.26;
+    p[P.spX] = (p[P.spX] ?? 0) + 0.12;
+    set3(p, P.rH, -0.22, -0.32 + 0.01 * m.br, 0.20);
+    set3(p, P.rP, 0.45, -0.3, -0.75);
+    dir(p, P.swD, -44 + 2.2 * m.tipA, fighting ? 6 : -22);
+    set3(p, P.lH, 0.26, -0.28, -0.14);
+    set3(p, P.lP, 0.65, -0.25, -0.65);
+    dir(p, P.lD, 130, -35);
+    p[P.lk] = 0.78;
+    return;
+  }
+  if (style === 'blood') {
+    // Predatory Crimson berserker stoop: bloody blade hung aggressively low right
+    p[P.bodyY] = (p[P.bodyY] ?? 0) - 0.05;
+    p[P.spX] = (p[P.spX] ?? 0) + 0.10;
+    p[P.pelvY] = -0.28;
+    set3(p, P.rH, -0.26, -0.36 + 0.01 * m.br, 0.12);
+    set3(p, P.rP, 0.65, -0.15, -0.72);
+    dir(p, P.swD, -68 + 3 * m.tipA, -36 + 2 * m.tipB);
+    set3(p, P.lH, 0.20, -0.26, 0.22);
+    set3(p, P.lP, 0.60, -0.5, -0.3);
+    dir(p, P.lD, -22, -18);
+    p[P.lk] = 0.72;
+    return;
+  }
+  if (style === 'bloodSaber') {
+    // Starless Lord high saber guard: crimson saber raised off right shoulder, free fingers poised
+    p[P.pelvY] = 0.30;
+    p[P.spY] = 0.28;
+    set3(p, P.rH, -0.10, 0.06 + 0.01 * m.br, 0.22);
+    set3(p, P.rP, -0.55, -0.65, -0.35);
+    dir(p, P.swD, fighting ? -28 : -44, fighting ? 42 : 52);
+    set3(p, P.lH, 0.14, -0.06 + 0.01 * m.brL, 0.32);
+    set3(p, P.lP, 0.55, -0.75, -0.2);
+    dir(p, P.lD, -14, 48);
+    p[P.lk] = 0.65;
+    return;
+  }
+  if (style === 'jian') {
+    // Wuxia Floating Cloud Jian: blade swept diagonally low-back/ahead, left two-finger sword mudra extended
+    p[P.pelvY] = -0.32;
+    p[P.spY] = 0.24;
+    p[P.hdY] = 0.08;
+    set3(p, P.rH, -0.24, -0.32 + 0.01 * m.br, -0.08);
+    set3(p, P.rP, 0.52, -0.35, -0.78);
+    dir(p, P.swD, -128 + 2.5 * m.tipA, -26 + 2 * m.tipB);
+    set3(p, P.lH, 0.04, -0.04 + 0.01 * m.brL, 0.38);
+    set3(p, P.lP, 0.35, -0.82, -0.2);
+    dir(p, P.lD, -6, 16);
+    set3(p, P.lN, -1, 0, 0);
+    p[P.lk] = 0.85;
+    return;
+  }
+  if (style === 'moonKatana') {
+    // Tranquil Moonveil Iaijutsu Sheath Stance: blade resting low left across waist with left sheath-hand gripping forte
+    p[P.bodyY] = (p[P.bodyY] ?? 0) - 0.05;
+    p[P.pelvY] = 0.36;
+    p[P.spY] = 0.16;
+    set3(p, P.rH, 0.04, -0.28 + 0.008 * m.br, 0.16);
+    set3(p, P.rP, -0.45, -0.45, -0.6);
+    dir(p, P.swD, 36 + 1.5 * m.tipA, -18 + 1.5 * m.tipB);
+    set3(p, P.lH, 0.12, -0.28 + 0.008 * m.brL, 0.20);
+    set3(p, P.lP, 0.45, -0.55, -0.45);
+    dir(p, P.lD, 28, -22);
+    p[P.lk] = 0.85;
+    return;
+  }
+  if (style === 'odachi' || style === 'katana') {
+    // Eastern Chudan / Odachi two-handed guard
     if (fighting) {
-      set3(p, P.rH, -0.06, -0.14, 0.24);
+      set3(p, P.rH, -0.06, -0.14 + 0.01 * m.br, 0.24);
       set3(p, P.rP, -0.55, -0.55, -0.45);
-      dir(p, P.swD, 11, 13);
+      dir(p, P.swD, 11 + 1.6 * m.tipA, 13 + 1.6 * m.tipB);
       p[P.twoHand] = 0.88;
     } else {
-      set3(p, P.rH, 0.12, -0.24, 0.16);
+      set3(p, P.rH, 0.12, -0.24 + 0.01 * m.br, 0.16);
       set3(p, P.rP, -0.45, -0.6, -0.55);
-      dir(p, P.swD, 29, -7);
+      dir(p, P.swD, 29 + 1.6 * m.tipA, -7 + 1.6 * m.tipB);
       set3(p, P.lH, 0.20, -0.22, 0.18);
       p[P.lk] = 0.65;
     }
     return;
   }
-  if (category === 'mage' || category === 'faith') {
-    // Elevated Scholarly Wand / Sacred Seal caster poise
-    set3(p, P.rH, 0.06, -0.06, 0.30);
-    set3(p, P.rP, -0.45, -0.65, -0.45);
-    dir(p, P.swD, 8, fighting ? 22 : 32);
-    set3(p, P.lH, 0.22, -0.10, 0.24);
-    set3(p, P.lP, 0.55, -0.55, -0.4);
-    dir(p, P.lD, 8, 20);
-    p[P.lk] = 0.72;
+  if (style === 'wand') {
+    // Carian Nimble Wand Spellsword: right wand cocked light at chest/eye, left hand channeling arcane sigil
+    p[P.pelvY] = -0.18;
+    p[P.spY] = 0.16;
+    set3(p, P.rH, -0.06, -0.02 + 0.01 * m.br, 0.34);
+    set3(p, P.rP, -0.4, -0.75, -0.4);
+    dir(p, P.swD, -6 + 2 * m.tipA, fighting ? 18 : 28);
+    set3(p, P.lH, 0.24, -0.08 + 0.015 * m.brL, 0.28);
+    set3(p, P.lP, 0.65, -0.45, -0.35);
+    dir(p, P.lD, 20, 28);
+    p[P.lk] = 0.82;
+    return;
+  }
+  if (style === 'staff' || style === 'mage') {
+    // Towering Archmage Greatstaff planted upright ahead
+    p[P.pelvY] = -0.12;
+    p[P.spY] = 0.08;
+    set3(p, P.rH, -0.14, 0.04 + 0.01 * m.br, 0.28);
+    set3(p, P.rP, -0.5, -0.55, -0.4);
+    dir(p, P.swD, 4 + 1.2 * m.tipA, fighting ? 48 : 66);
+    set3(p, P.lH, 0.12, -0.16 + 0.01 * m.brL, 0.28);
+    set3(p, P.lP, 0.45, -0.65, -0.35);
+    p[P.twoHand] = fighting ? 0.72 : 0.55;
+    return;
+  }
+  if (style === 'faith') {
+    // Cleric Golden Order Seal Prayer & Benediction Stance
+    p[P.pelvY] = 0.08;
+    p[P.spY] = -0.06;
+    set3(p, P.rH, 0.04, 0.04 + 0.012 * m.br, 0.30);
+    set3(p, P.rP, -0.35, -0.75, -0.35);
+    dir(p, P.swD, 12, fighting ? 34 : 50);
+    set3(p, P.lH, 0.20, 0.02 + 0.012 * m.brL, 0.28);
+    set3(p, P.lP, 0.5, -0.65, -0.3);
+    dir(p, P.lD, -8, 42);
+    p[P.lk] = 0.84;
   }
 }

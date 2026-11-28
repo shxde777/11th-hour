@@ -1979,6 +1979,142 @@ SCENARIOS.eldenRpg = async () => {
   P.dispose();
 };
 
+// ========================================================================= weaponStyles
+// Verifies all 13 Arsenal weapons have distinct styles, stances, valid SWINGS clips,
+// custom SlashFx/PlayerFx trails, and signature per-swing abilities (Discus, Honed Bolt, Gravity Well, Twin Flick).
+SCENARIOS.weaponStyles = async () => {
+  resetWindow();
+  const [
+    THREE,
+    { Player },
+    { TestingDirector },
+    { TESTING },
+    { CONFIG },
+    { Events },
+    { CameraRig },
+    { createSharedUniforms },
+    { LightPool },
+    { GlyphParticles },
+    { Colliders },
+    { resolveOn },
+    { SWINGS },
+    { resolveWeaponMoveset },
+  ] = await Promise.all([
+    import('three'),
+    imp('src/entities/player/player.js'),
+    imp('src/levels/testingDirector.js'),
+    imp('src/levels/testing.js'),
+    imp('src/core/config.js'),
+    imp('src/core/events.js'),
+    imp('src/core/cameraRig.js'),
+    imp('src/render/shaderLib.js'),
+    imp('src/render/lights.js'),
+    imp('src/render/particles.js'),
+    imp('src/world/colliders.js'),
+    imp('src/world/edge.js'),
+    imp('src/entities/player/swings.js'),
+    imp('src/entities/player/weaponAbilities.js'),
+  ]);
+
+  const U = createSharedUniforms();
+  const col = new Colliders();
+  const fxAlpha = new GlyphParticles(U, { max: 32 });
+  const fxAdd = new GlyphParticles(U, { max: 128, additive: true });
+  const director = new TestingDirector(null);
+  const events = new Events();
+  const game = {
+    THREE, CONFIG: { ...CONFIG, world: { ...TESTING.world } }, level: TESTING,
+    renderer: null, scene: new THREE.Scene(), fxScene: new THREE.Scene(),
+    camera: new THREE.PerspectiveCamera(CONFIG.camera.fov, 16 / 9, CONFIG.camera.near, CONFIG.camera.far),
+    pipeline: { finalMat: { uniforms: { uHurt: { value: 0 } } } }, U, events,
+    input: {
+      enabled: true, anyPressed: false, wheel: 0, mouse: { ndcX: 0, ndcY: 0 },
+      down: () => false, pressed: () => false, released: () => false,
+      mouseDown: () => false, mousePressed: () => false, mouseReleased: () => false,
+      moveAxis: () => ({ x: 0, y: 0 }), act: () => false, actPressed: () => false, actReleased: () => false,
+    },
+    cameraRig: new CameraRig(new THREE.PerspectiveCamera(CONFIG.camera.fov, 16 / 9, CONFIG.camera.near, CONFIG.camera.far)),
+    lights: new LightPool(U),
+    fx: { alpha: fxAlpha, add: fxAdd },
+    world: { colliders: col, life: {}, resolve: (p, r, b, s, w) => resolveOn(col, null, p, r, b, s, w), setPusher() {}, clearPushers() {}, gust() {}, scorch: { burnCircle() {}, reset() {} } },
+    dragon: director, boss: director, state: 'explore', time: 0, realTime: 0, timeScale: 1, debugTimeScale: 1,
+    hitstop() {}, shake() {}, punch() {}, kick() {}, applyQuality() {}, settings: { quality: CONFIG.defaultQuality },
+    mouseGround: new THREE.Vector3(0, 0, -4),
+    hud: { bossOn: false, bossName: { textContent: '' }, showBossBar() {}, hideBossBar() {}, prompt() {}, banner() {}, bannerHint() {}, bannerRecap() {}, clearBanner() {}, showStats() {} },
+    player: null,
+  };
+  director.game = game;
+  const P = new Player(game);
+  P.position.set(0, 0, 4);
+  P.yaw = Math.PI;
+  game.player = P;
+
+  const ARSENAL_IDS = [
+    'arsenal.swordDagger', 'arsenal.twinDaggers', 'arsenal.poisonSword', 'arsenal.bloodSucker',
+    'arsenal.bloodSaber', 'arsenal.greatsword', 'arsenal.spear', 'arsenal.katana',
+    'arsenal.ashJian', 'arsenal.moonKatana', 'arsenal.wand', 'arsenal.staff', 'arsenal.sacredSeal',
+  ];
+  const seenStyles = new Set();
+  const seenLightNames = new Set();
+  const seenHeavyNames = new Set();
+
+  for (const wid of ARSENAL_IDS) {
+    P.equip('weapon', wid);
+    P.update(1 / 60);
+    const st = P.weaponFx._stats;
+    assert(st.style && !seenStyles.has(st.style), `${wid} has unique style '${st.style}'`);
+    seenStyles.add(st.style);
+    assert(P.anim.weaponStyle === st.style, `PlayerAnimator synced weaponStyle '${st.style}' for ${wid}`);
+    const mv = resolveWeaponMoveset(st);
+    assert(mv && mv.light.length >= 4 && mv.heavy && mv.cleave && mv.sprint && mv.roll, `${wid} resolves complete distinct moveset`);
+    assert(!seenLightNames.has(mv.light[0].name), `${wid} light-1 '${mv.light[0].name}' is unique`);
+    seenLightNames.add(mv.light[0].name);
+    assert(!seenHeavyNames.has(mv.heavy.name), `${wid} heavy '${mv.heavy.name}' is unique`);
+    seenHeavyNames.add(mv.heavy.name);
+    for (const def of [...mv.light, mv.heavy, mv.cleave, mv.sprint, mv.roll]) {
+      const clip = def?.anim?.clip;
+      if (clip) assert(!!SWINGS[clip], `${wid} swing clip '${clip}' exists in SWINGS`);
+    }
+    assert(!!P.fx.weaponTrail?.core && !!P.fx.weaponTrail?.end, `${wid} syncs custom PlayerFx/SlashFx weaponTrail palette`);
+    P._swingStarted(mv.light[0], 0);
+    P.slashFx._draw(0, 1.0, 2.0, 1.0, 1.3, 2.0, false, false, 0, 1);
+  }
+  assert(seenStyles.size === 13 && seenLightNames.size === 13 && seenHeavyNames.size === 13, 'All 13 Arsenal weapons have distinct combat styles & movesets');
+
+  // Verify default Wanderer Longsword keeps baseline null moveset and null custom weaponTrail
+  P.equip('weapon', 'wanderer.sword');
+  P.update(1 / 60);
+  assert(resolveWeaponMoveset(P.weaponFx._stats) === null && P.fx.weaponTrail === null, 'Baseline wanderer.sword preserves vanilla moveset and trail');
+
+  // Verify special signature moves across Faith (Discus + Honed Sky Bolt), Staff (Gravity Pulse), Wand (Glint Twin)
+  const [champ] = director.summon({ variant: 'champion', level: 4, count: 1 });
+  P.yaw = Math.atan2(champ.position.x - P.position.x, champ.position.z - P.position.z);
+
+  P.equip('weapon', 'arsenal.sacredSeal');
+  const faithMv = resolveWeaponMoveset(P.weaponFx._stats);
+  P.weaponFx._proj.forEach((pr) => { pr.active = false; });
+  P._swingStarted(faithMv.light[1], 0); // Discus of Light
+  assert(P.weaponFx._proj.some((pr) => pr.active && pr.kind === 'faith'), 'Sacred Seal Hit 2 spawns piercing Discus of Light');
+  const hpBeforeHoned = champ.hp;
+  P._swingStarted(faithMv.light[2], 0); // Honed Sky Bolt vertical strike
+  assert(champ.hp < hpBeforeHoned, `Sacred Seal Hit 3 Honed Sky Bolt strikes target from above (${champ.hp} < ${hpBeforeHoned})`);
+
+  P.equip('weapon', 'arsenal.wand');
+  const wandMv = resolveWeaponMoveset(P.weaponFx._stats);
+  P.weaponFx._proj.forEach((pr) => { pr.active = false; });
+  P._swingStarted(wandMv.light[1], 0); // Glintblade Twin Flick
+  assert(P.weaponFx._proj.filter((pr) => pr.active).length >= 2, 'Wand Hit 2 Glintblade Twin Flick fires twin glintstone bolts');
+
+  P.equip('weapon', 'arsenal.staff');
+  const staffMv = resolveWeaponMoveset(P.weaponFx._stats);
+  const hpBeforeGrav = champ.hp;
+  P._swingStarted(staffMv.light[1], 0); // Gravity Well Pulse + Orb
+  assert(champ.hp < hpBeforeGrav, `Astral Greatstaff Hit 2 Gravity Well Pulse damages nearby Champion (${champ.hp} < ${hpBeforeGrav})`);
+
+  director.clearAll();
+  P.dispose();
+};
+
 globalThis.__lookMod = await imp('src/entities/enemies/duelist/lookSwitch.js');
 const WANT = SCEN === 'all' ? Object.keys(SCENARIOS) : SCEN.split(',');
 for (const name of WANT) {

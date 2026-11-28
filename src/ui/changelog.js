@@ -19,6 +19,15 @@ export const RELEASES = [
     entries: [
       {
         date: '2026-11-29',
+        title: 'Unique Combat Movesets, Stances, Procedural Animations & Signature VFX for Every Arsenal Weapon',
+        notes: [
+          'Gave every Arsenal weapon its own distinct combat stance, procedural swing animations, and combo flow: Wuxia sword-finger Ashen Jian, low-sheath Iaijutsu Moonveil, serpentine Venomfang Viper Sword, savage Crimson Leech, regal Blade of Red Light, Fencing Sword and Main-Gauche Dagger, 5-hit Shadow Twin Daggers, two-handed Ashwind Odachi, Repeating Moonpiercer Spear, Colossus Greatsword, nimble Starcaller Wand, towering Astral Greatstaff, and prayer-cast Golden Order Seal.',
+          'Added per-weapon slash line colors, weapon flames, and swing particle bursts so every attack paints its own elemental trail instead of sharing default sword blue.',
+          'Added new signature abilities inside weapon combos including Sacred Seal Discus of Light and vertical sky-striking Honed Bolt, Wand Glintblade Twin Flick, and Astral Greatstaff Gravity Well Pulse.',
+        ],
+      },
+      {
+        date: '2026-11-29',
         title: 'Elden-Inspired RPG Expansion: Weapon Stances & Abilities, 6-Stat Leveling & 3-Branch Skill Tree, Spectral Warhorse Mount, 4 Armor Sets & Boss Summoner',
         notes: [
           'Gave each weapon class its own combat stance, attack swings, and active abilities: Poison Sword Venom Miasma cloud, Blood Sucker Bloodflame wave, Moonveil Katana crescent waves, Greatsword Earthshatter slam nova, Spear Moonlight Lance, and Mage 3-bolt Wand salvos.',

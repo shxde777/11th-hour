@@ -1,6 +1,6 @@
 import { clamp, lerp } from '../../core/math.js';
 import { mageSynergy } from './gear/mage.js';
-import { triggerWeaponAbility, updateWeaponAbilities, clearWeaponAbilities } from './weaponAbilities.js';
+import { triggerWeaponAbility, updateWeaponAbilities, clearWeaponAbilities, spawnSwingStyleFx } from './weaponAbilities.js';
 
 // Combat effects, status engines, and pooled ASCII spell projectiles driven by the equipped
 // weapon and Mage gear synergy. Uses private PRNG streams and pre-allocated pools so combat stays
@@ -18,6 +18,7 @@ const BLOOD_GLYPHS = ['+', '*', '·', "'"];
 const DEFAULT_STATS = Object.freeze({
   id: null,
   category: 'sword',
+  style: 'sword',
   speedMult: 1,
   dmgMult: 1,
   poiseMult: 1,
@@ -79,6 +80,7 @@ export class PlayerWeaponEffects {
     const s = this._stats;
     s.id = item?.id ?? null;
     s.category = w?.category ?? 'sword';
+    s.style = w?.style ?? s.category;
     s.speedMult = fin(w?.speedMult, 1);
     s.dmgMult = fin(w?.dmgMult, 1);
     s.poiseMult = fin(w?.poiseMult, 1);
@@ -102,7 +104,14 @@ export class PlayerWeaponEffects {
     s.palette = w?.palette ?? null;
     s.summary = w?.summary ?? '';
     if (this.p?.fx) {
-      if (Array.isArray(s.trailColor) && s.trailColor.length >= 3) {
+      const tp = w?.trailPal ?? w?.palette?.trailPal ?? null;
+      if (tp && Array.isArray(tp.core)) {
+        this.p.fx.weaponTrail = {
+          core: tp.core,
+          veil: tp.veil ?? [tp.core[0] * 0.45, tp.core[1] * 0.45, tp.core[2] * 0.45],
+          end: tp.end ?? [tp.core[0] * 0.22, tp.core[1] * 0.22, tp.core[2] * 0.22],
+        };
+      } else if (Array.isArray(s.trailColor) && s.trailColor.length >= 3) {
         const [r, g, b] = s.trailColor;
         this.p.fx.weaponTrail = {
           core: [r, g, b],
@@ -181,19 +190,21 @@ export class PlayerWeaponEffects {
     }
   }
 
-  /** Launch deterministic ASCII magic bolts/orbs & special weapon abilities on swing start. */
+  /** Launch deterministic ASCII magic bolts/orbs & signature per-weapon swing FX on swing start. */
   onSwingStarted(def, charge = 0, atk = null) {
     const C = this._stats.caster;
     if (!def) return;
+    spawnSwingStyleFx(this, this._stats.style, def);
     if (!C) {
       triggerWeaponAbility(this, def, charge, atk);
       return;
     }
+    if (def.special === 'gravityPulse') triggerWeaponAbility(this, def, charge, atk);
     const p = this.p, g = p.game;
     const yaw = p._aimYaw?.(p.yaw) ?? p.yaw;
     const sx = p.position.x + Math.sin(yaw) * 0.55;
     const sz = p.position.z + Math.cos(yaw) * 0.55;
-    const sy = 1.25;
+    const sy = (p.mounted ? 2.0 : 1.25);
     const crit = !!atk?.crit || p.critTimer > 0;
     const dmgScale = this._stats.spellDmgMult * (p.progMod?.spellMult ?? 1) * (crit ? 1.35 : 1);
 
@@ -232,7 +243,7 @@ export class PlayerWeaponEffects {
       g.lights?.add?.({ x: sx, y: sy, z: sz, color: [C.color[0] * 0.45, C.color[1] * 0.45, C.color[2] * 0.45], intensity: 2.2, radius: 5.5, life: 0.25, fade: 0.18 });
     } else {
       const combo = Math.round(Number(def.combo) || 1);
-      const count = combo === 3 ? 2 : 1;
+      const count = def.special === 'glintTwin' || combo === 3 ? 2 : 1;
       const spread = count === 2 ? 0.14 : 0;
       for (let i = 0; i < count; i++) {
         const ang = count === 1 ? yaw : yaw + (i === 0 ? -spread : spread);

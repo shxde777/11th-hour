@@ -27,7 +27,7 @@ import { deathblowFxUpdate, deathblowFxClear } from '../../combat/deathblowFx.js
 import { deathblowMatrixUpdate, deathblowMatrixClear } from '../../combat/deathblowMatrix.js';
 import { SwordMystic } from './swordMystic.js';
 import { PlayerWeaponEffects } from './weaponFx.js';
-import { getCategoryMoveset } from './weaponAbilities.js';
+import { resolveWeaponMoveset } from './weaponAbilities.js';
 import { MountController, MOUNT_TUNE } from '../mount/horse.js';
 import { MAGE_LOOKS } from './gear/mage.js';
 import { ELDEN_LOOKS } from './gear/eldenSets.js';
@@ -1388,17 +1388,17 @@ export class Player {
     if (a === 'light' && allowAttack) {
       this.buf.action = null;
       if (this._tryExecution()) return true;
-      const set = getCategoryMoveset(this.weaponFx?._stats?.category);
+      const set = resolveWeaponMoveset(this.weaponFx?._stats);
       // out of a sprint: the bounding slash; out of a forward roll: the low rising cut
       if (this.state === 'sprint' && Math.hypot(fin(this.groundVel.x), fin(this.groundVel.z)) > TUNE.runSpeed * 1.05) return this._startAttack(set?.sprint ?? SPRINT_ATK);
       if (this.state === 'roll' && !this.rollBack) return this._startAttack(set?.roll ?? ROLL_ATK);
       return this._startAttack(set?.light?.[0] ?? LIGHT[0]);
     }
-    // a heavy on its own (out of a sprint or a roll too): the gap-closing thrust / category heavy
+    // a heavy on its own (out of a sprint or a roll too): the gap-closing thrust / weapon style heavy
     if (a === 'heavy' && allowAttack) {
       this.buf.action = null;
       if (this._tryExecution()) return true;
-      const set = getCategoryMoveset(this.weaponFx?._stats?.category);
+      const set = resolveWeaponMoveset(this.weaponFx?._stats);
       return this._startAttack(set?.heavy ?? HEAVY[0]);
     }
     if (a === 'heal' && allowHeal) {
@@ -3188,7 +3188,7 @@ export class Player {
 
   /** Release the charge: the dashing cleave, whose travel, damage and posture grow with the charge. */
   _releaseCharge(holdT) {
-    const set = getCategoryMoveset(this.weaponFx?._stats?.category);
+    const set = resolveWeaponMoveset(this.weaponFx?._stats);
     const clv = set?.cleave ?? CLEAVE;
     this._startHeavy(clv, chargeStats(holdT, clv));
   }
@@ -3326,15 +3326,15 @@ export class Player {
       if (b === 'light' && r >= fin(d.chain, 0)) {
         this.buf.action = null;
         if (this._tryExecution()) return;
-        const set = getCategoryMoveset(this.weaponFx?._stats?.category);
+        const set = resolveWeaponMoveset(this.weaponFx?._stats);
         const lights = set?.light ?? LIGHT;
         const next = d.kind === 'light' ? lights[d.combo % lights.length] : lights[0];
         if (this._startAttack(next)) return;
       } else if (b === 'heavy' && r >= fin(d.chain, 0)) {
-        // the heavy branch: after the n-th light its own heavy (or category heavy)
+        // the heavy branch: after the n-th light its own heavy (or weapon style heavy)
         this.buf.action = null;
         if (this._tryExecution()) return;
-        const set = getCategoryMoveset(this.weaponFx?._stats?.category);
+        const set = resolveWeaponMoveset(this.weaponFx?._stats);
         if (this._startAttack(set?.heavy ?? heavyAfter(d))) return;
       } else if (b === 'heal' && r >= TUNE.rollCancel) {
         this.buf.action = null;

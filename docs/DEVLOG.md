@@ -5,6 +5,26 @@ verification, open issues / next steps. Keep entries short; link commits/PRs whe
 
 ---
 
+## 2026-11-29 — Per-Weapon Combat Movesets, Stances, Procedural Animations & Signature VFX
+
+**Goal:** ensure all 13 playable Arsenal weapons feel genuinely different from one another in stance silhouette, procedural swing animation, combo moveset, slash color, and per-swing VFX rather than sharing generic longsword/katana/mage/dual templates.
+
+- **13 Distinct Weapon Styles & Stances (`stances.js`, `anim.js`, `arsenal.js`, `arsenalRelics.js`):** assigned unique `style` keys and handcrafted ready/fight poses for `swordDagger` (fencer + main-gauche), `twinDaggers` (low reverse-grip assassin), `poison` (serpentine crouch), `blood` (feral ripper), `bloodSaber` (high Starless saber), `jian` (Wuxia two-finger sword mudra), `moonKatana` (low Iaijutsu sheath hold), `odachi`, `greatsword`, `spear`, `wand` (one-hand Carian spellsword), `staff` (upright Archmage plant), and `faith` (prayer benediction), keeping `wanderer.sword` baseline untouched.
+- **15 New Procedural Swing Clips & Individual Movesets (`weaponClips.js`, `weaponAbilities.js`, `player.js`):** added `viperSnap`, `serpentSweep`, `fangDrop`, `bloodHook`, `saberFlick`, `crimsonFrenzy`, `jianThread`, `swallowFlick`, `moonArc`, `daggerRiposte`, `spearFlurryPoke`, `wandFlickR`, `staffSweep`, `staffPlant`, and `faithDiscus`; mapped `resolveWeaponMoveset(stats)` across all attack chains, sprint, roll, heavy, and charged cleave; and added Sacred Seal `Discus of Light` + sky-striking `Honed Sky Bolt`, Wand `Glintblade Twin Flick`, and Greatstaff `Gravity Well Pulse`.
+- **Chromatic `SlashFx`, `SwordMystic` & Swing VFX (`slashFx.js`, `weaponFx.js`):** wired `weaponTrail` (`trailPal` / `trailColor`) into `SlashFx._draw()` so default instant slash lines render per weapon palette alongside per-swing `spawnSwingStyleFx` ASCII bursts.
+
+---
+
+## 2026-11-29 — Per-Weapon Combat Movesets, Stances, Procedural Animations & Signature VFX
+
+**Goal:** ensure all 13 playable Arsenal weapons feel genuinely different from one another in stance silhouette, procedural swing animation, combo moveset, slash color, and per-swing VFX rather than sharing generic longsword/katana/mage/dual templates.
+
+- **13 Distinct Weapon Styles & Stances (`stances.js`, `anim.js`, `arsenal.js`, `arsenalRelics.js`):** assigned unique `style` keys and handcrafted ready/fight poses for `swordDagger` (fencer + main-gauche), `twinDaggers` (low reverse-grip assassin), `poison` (serpentine crouch), `blood` (feral ripper), `bloodSaber` (high Starless saber), `jian` (Wuxia two-finger sword mudra), `moonKatana` (low Iaijutsu sheath hold), `odachi`, `greatsword`, `spear`, `wand` (one-hand Carian spellsword), `staff` (upright Archmage plant), and `faith` (prayer benediction), keeping `wanderer.sword` baseline untouched.
+- **15 New Procedural Swing Clips & Individual Movesets (`weaponClips.js`, `weaponAbilities.js`, `player.js`):** added `viperSnap`, `serpentSweep`, `fangDrop`, `bloodHook`, `saberFlick`, `crimsonFrenzy`, `jianThread`, `swallowFlick`, `moonArc`, `daggerRiposte`, `spearFlurryPoke`, `wandFlickR`, `staffSweep`, `staffPlant`, and `faithDiscus`; mapped `resolveWeaponMoveset(stats)` across all attack chains, sprint, roll, heavy, and charged cleave; and added Sacred Seal `Discus of Light` + sky-striking `Honed Sky Bolt`, Wand `Glintblade Twin Flick`, and Greatstaff `Gravity Well Pulse`.
+- **Chromatic `SlashFx`, `SwordMystic` & Swing VFX (`slashFx.js`, `weaponFx.js`):** wired `weaponTrail` (`trailPal` / `trailColor`) into `SlashFx._draw()` so default instant slash lines render per weapon palette alongside per-swing `spawnSwingStyleFx` ASCII bursts.
+
+---
+
 ## 2026-11-29 — Elden-Inspired RPG Expansion: Weapon Stances & Abilities, 6-Stat Leveling & 3-Branch Skill Tree, Spectral Warhorse, 4 Armor Sets & Boss Summoner
 
 **Goal:** deepen `11th hour` toward an Elden-Ring-inspired 3D ASCII action-RPG with weapon-class stances and abilities, EXP/Stat/Skill progression, a summonable Spectral Warhorse mount, detailed Skeleton Champions & Bone Mages, 4 full Elden armor sets, and a 9-Boss Summoner in `Testing Grounds` while keeping all 9 boss worlds, Lv 1 combat baseline, and existing tests intact.

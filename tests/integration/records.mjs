@@ -1503,6 +1503,193 @@ SCENARIOS.arsenal = async () => {
   setLook('menu', null);
 };
 
+SCENARIOS.testingWorld = async () => {
+  out('\n--- Testing Grounds, Weather Rain/Storm & Weak Skeleton Mobs ---');
+  resetWindow();
+  const { LEVELS, SPECIAL_LEVELS, getLevel, levelUrl, applyLevel } = await imp('src/levels/index.js');
+  const { TESTING } = await imp('src/levels/testing.js');
+  const { TestingDirector } = await imp('src/levels/testingDirector.js');
+  const { createTestingArena } = await imp('src/world/testingArena.js');
+  const { Weather } = await imp('src/world/life/weather.js');
+  const { Recorder } = await imp('src/game/recorder.js');
+  const { TestingPanel } = await imp('src/ui/testingPanel.js');
+  const { Colliders } = await imp('src/world/colliders.js');
+  const { resolveOn } = await imp('src/world/edge.js');
+  const { Player } = await imp('src/entities/player/player.js');
+  const { createSharedUniforms } = await imp('src/render/shaderLib.js');
+  const { LightPool } = await imp('src/render/lights.js');
+  const { GlyphParticles } = await imp('src/render/particles.js');
+
+  // 1. Strict isolation from the 9 boss worlds & Boss Rush
+  assert(LEVELS.length === 9 && !LEVELS.some((l) => l.id === 'testing'), 'LEVELS stays 9 boss worlds without Testing');
+  assert(SPECIAL_LEVELS.includes(TESTING) && getLevel('testing') === TESTING, 'getLevel("testing") resolves SPECIAL_LEVELS');
+  assert(new URL(levelUrl('testing', 'http://localhost/')).searchParams.get('level') === 'testing', 'levelUrl serializes ?level=testing');
+
+  // Title button present on classic + new menus without breaking stageButtons/navButtons assertions
+  const mkStage = () => ({ levels: LEVELS.map((L) => ({ id: L.id, name: L.name, sub: L.sub, boss: L.boss })), current: 'cinderwood', pick() {}, begin() {} });
+  const setLook = (k, v) => globalThis.__lookMod?.setLook?.(k, v);
+  setLook('menu', 'a');
+  const Tm = new TitleScreen(ui, true, mkStage(), { open() {}, unseenCount: () => 0, onChange() {}, on: false }, { bestFor: () => null, startRush() {} }, null);
+  assert(!!Tm.testingButton && Tm.testingButton.dataset.level === 'testing' && Tm.stageButtons.length === LEVELS.length + 1 && Tm.navButtons.length === LEVELS.length + 3, 'TitleMenu mounts TESTING button while keeping stageButtons/navButtons counts exact');
+  setLook('menu', '0');
+  const Tc = new TitleScreen(ui, true, mkStage(), { open() {}, unseenCount: () => 0, onChange() {}, on: false }, { bestFor: () => null, startRush() {} }, null);
+  assert(!!Tc.testingButton && Tc.testingButton.dataset.level === 'testing' && Tc.stageButtons.length === LEVELS.length + 1, 'Classic TitleScreen mounts TESTING button safely');
+  setLook('menu', null);
+
+  // 2. TestingArena geometry & Rain/Storm Weather override mechanics
+  applyLevel(TESTING);
+  const U = createSharedUniforms();
+  const col = new Colliders();
+  const arena = createTestingArena(U, col);
+  assert(arena.group?.children?.length >= 4 && !!arena.bonfire && !!arena.ambience, 'createTestingArena builds moonlit plaza cleanly');
+  const lifeStub = {
+    enabled: true,
+    levelId: 'testing',
+    t: 0,
+    calm: 99,
+    focus: { x: 0, z: 0 },
+    wind: { speed: 2.2, dirX: 1, dirZ: 0 },
+    on: (k) => k === 'weather' || k === 'wind',
+    rand: () => 0.5,
+    action() {},
+    game: { U, state: 'explore' },
+  };
+  const weather = new Weather(lifeStub, () => {});
+  weather.setMode('rain', 1.0);
+  for (let i = 0; i < 45; i++) { lifeStub.t += 1 / 30; weather.update(1 / 30); }
+  const rainWet = weather.wet;
+  weather.setMode('storm', 1.0);
+  for (let i = 0; i < 45; i++) { lifeStub.t += 1 / 30; weather.update(1 / 30); }
+  const stormWet = weather.wet;
+  assert(rainWet > 0.5 && stormWet >= 0.95 && weather.mode === 'storm', `Weather live override drives Rain (${rainWet.toFixed(2)}) & Storm (${stormWet.toFixed(2)})`);
+  weather.setMode('clear', 1.0);
+  for (let i = 0; i < 45; i++) { lifeStub.t += 1 / 30; weather.update(1 / 30); }
+  assert(weather.wet < 0.05, `Weather setMode("clear") fades rain back down (${weather.wet.toFixed(2)})`);
+
+  // 3. TestingDirector + Weak Skeleton combat + Poison/Lifesteal/Wand/Parry + Flow isolation
+  const events = new Events();
+  const director = new TestingDirector(null);
+  const fxAlpha = new GlyphParticles(U, { max: 32 });
+  const fxAdd = new GlyphParticles(U, { max: 64, additive: true });
+  const game = {
+    THREE,
+    CONFIG,
+    level: TESTING,
+    renderer: null,
+    scene: new THREE.Scene(),
+    fxScene: new THREE.Scene(),
+    camera: new THREE.PerspectiveCamera(CONFIG.camera.fov, 16 / 9, CONFIG.camera.near, CONFIG.camera.far),
+    pipeline: { finalMat: { uniforms: { uHurt: { value: 0 } } } },
+    U,
+    events,
+    input: {
+      enabled: true, anyPressed: false, wheel: 0, mouse: { ndcX: 0, ndcY: 0 },
+      down: () => false, pressed: () => false, released: () => false,
+      mouseDown: () => false, mousePressed: () => false, mouseReleased: () => false,
+      moveAxis: () => ({ x: 0, y: 0 }), act: () => false, actPressed: () => false, actReleased: () => false,
+    },
+    cameraRig: new CameraRig(new THREE.PerspectiveCamera(CONFIG.camera.fov, 16 / 9, CONFIG.camera.near, CONFIG.camera.far)),
+    lights: new LightPool(U),
+    fx: { alpha: fxAlpha, add: fxAdd },
+    world: {
+      colliders: col,
+      life: { weather },
+      resolve: (pos, r, b, soft, who) => resolveOn(col, null, pos, r, b, soft, who),
+      setPusher() {}, clearPushers() {}, gust() {},
+      scorch: { burnCircle() {}, reset() {} },
+    },
+    dragon: director,
+    boss: director,
+    hud: {
+      bossOn: false,
+      bossName: { textContent: '' },
+      showBossBar() { this.bossOn = true; },
+      hideBossBar() { this.bossOn = false; },
+      prompt() {}, banner() {}, bannerHint() {}, bannerRecap() {}, clearBanner() {}, showStats() {},
+    },
+    state: 'explore',
+    time: 0,
+    realTime: 0,
+    timeScale: 1,
+    debugTimeScale: 1,
+    hitstop() {}, shake() {}, punch() {}, kick() {},
+    applyQuality() {},
+    settings: { quality: CONFIG.defaultQuality },
+    mouseGround: new THREE.Vector3(0, 0, 5),
+    pickGearSlot(slot, id) { this.player?.equip?.(slot, id); return true; },
+    pickHeroLook(id) { this.player?.setLook?.(id); return true; },
+    pickTechnique(id) { this.technique = id; return true; },
+  };
+  director.game = game;
+  const P = new Player(game);
+  P.position.set(0, 0, 4);
+  P.yaw = Math.PI;
+  game.player = P;
+
+  const storeMap = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
+  const rec = new Recorder({ level: TESTING, records: new Records(storeMap()), events });
+  const flow = new GameFlow({ ...game, recorder: rec });
+  assert(flow && rec.win({ attemptTime: 5 }) === null && rec.records.recent().length === 0 && !rec.records.best('testing'), 'Recorder.win in Testing saves 0 boss records');
+
+  // Summon Weak Skeleton & Pack, verify per-skeleton Poison + Crimson Leech lifesteal + Mage Wand bolt + Shield mitigation
+  assert(!director.isTargetable() && director.livingCount === 0, 'TestingDirector starts clean with 0 mobs');
+  const [sk] = director.summon({ variant: 'skirmisher', count: 1 });
+  assert(sk.maxHp === 180 && director.livingCount === 1 && game.hud.bossOn, 'Summoning Weak Skeleton sets 180 HP target & shows target bar');
+  P.equip('weapon', 'arsenal.poisonSword');
+  P.hp = 90;
+  const dVenom = director.takeHit({ mob: sk, damage: 24, part: 'body', poise: 14, swing: true, point: { x: sk.position.x, y: 1.1, z: sk.position.z } });
+  P.weaponFx.onHit(dVenom, sk.position, { x: 0, z: -1 }, false, { kind: 'slash' }, director);
+  assert(sk.poison.active && sk.poison.stacks >= 1 && !P.weaponFx.poison.active, 'Venomfang stacks Poison directly on struck Skeleton without shared cross-bleed');
+  for (let i = 0; i < 40; i++) director.update(1 / 30);
+  assert(sk.hp < 180 - dVenom, `Skeleton takes independent Poison DoT ticks (${sk.hp}/${sk.maxHp})`);
+
+  P.equip('weapon', 'arsenal.bloodSucker');
+  P.hp = 60;
+  const dLeech = director.takeHit({ mob: sk, damage: 30, part: 'body', poise: 12, swing: true, point: { x: sk.position.x, y: 1.1, z: sk.position.z } });
+  P.weaponFx.onHit(dLeech, sk.position, { x: 0, z: -1 }, false, { kind: 'slash' }, director);
+  assert(P.hp > 60, `Crimson Leech heals on Skeleton hit (${P.hp})`);
+
+  // Mage Wand casts projectile and hits Skeleton
+  P.equip('weapon', 'arsenal.wand');
+  const hpBeforeWand = sk.hp;
+  P.yaw = Math.atan2(sk.position.x - P.position.x, sk.position.z - P.position.z);
+  P._swingStarted({ kind: 'slash', combo: 1, heavy: false }, 0);
+  assert(P.weaponFx._proj.some((pr) => pr.active), 'Mage Wand spawns bolt cleanly inside Testing Grounds');
+  for (let i = 0; i < 35; i++) { P.weaponFx.update(1 / 30); director.update(1 / 30); }
+  assert(sk.hp < hpBeforeWand, `Mage Wand bolt strikes summoned Skeleton (${sk.hp} < ${hpBeforeWand})`);
+
+  // Shieldbearer frontal light block vs Parry / Execute & cleanup
+  const [war] = director.summon({ variant: 'warrior', count: 1 });
+  war.position.set(0, 0, -2);
+  war.yaw = 0;
+  war._syncSpheres();
+  const blockDmg = war.takeHit({ damage: 40, part: 'body', swing: true, heavy: false, dir: { x: 0, z: -1 }, point: { x: 0, y: 1.1, z: -2 } });
+  assert(blockDmg < 25, `Shieldbearer buckler mitigates frontal light hits (${blockDmg})`);
+  war.onParried({ attack: 'Bone Chop', tell: 'normal' });
+  const parryC = war.parryContact();
+  assert(Number.isFinite(parryC.ax) && Number.isFinite(parryC.bx), 'Skeleton parryContact exposes finite blade endpoints');
+  const execDmg = war.onExecute({ damage: 200 });
+  assert(execDmg >= 200, `Skeleton onExecute deals finisher damage (${execDmg})`);
+  war.takeHit({ damage: 9999, swing: false, point: { x: 0, y: 1.1, z: -2 } });
+  for (let i = 0; i < 25; i++) director.update(1 / 30);
+  assert(war.mode === 'dead' && !director.mobs.includes(war), 'Fatal blow collapses, disposes, and removes Skeleton cleanly');
+
+  // TestingPanel UI controls work end-to-end
+  const panel = new TestingPanel(game, ui);
+  panel.open();
+  const collectBtns = (node, outBtns = []) => { for (const ch of node?.children ?? []) { if (ch.tagName === 'BUTTON') outBtns.push(ch); collectBtns(ch, outBtns); } return outBtns; };
+  const pBtns = collectBtns(panel.panel);
+  pBtns.find((b) => b.dataset?.weatherMode === 'storm')?.click();
+  assert(weather.mode === 'storm', 'TestingPanel WEATHER button triggers Storm mode');
+  pBtns.find((b) => b.dataset?.summon === 'pack')?.click();
+  assert(director.livingCount >= 3, `TestingPanel + PACK x3 summons skeleton pack (${director.livingCount})`);
+  pBtns.find((b) => b.dataset?.sbxWeapon === 'arsenal.staff')?.click();
+  assert(P.loadout.weapon === 'arsenal.staff', 'TestingPanel live weapon swap equips Astral Staff');
+  pBtns.find((b) => b.dataset?.sandboxAction === 'clearMobs')?.click();
+  assert(director.livingCount === 0 && !game.hud.bossOn, 'TestingPanel CLEAR MOBS cleans up all skeletons and hides target bar');
+  panel.dispose();
+};
+
 globalThis.__lookMod = await imp('src/entities/enemies/duelist/lookSwitch.js');
 const WANT = SCEN === 'all' ? Object.keys(SCENARIOS) : SCEN.split(',');
 for (const name of WANT) {

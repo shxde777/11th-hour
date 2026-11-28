@@ -105,6 +105,15 @@ export const AIR_TUNE = Object.freeze({
       drone: { f: 41, fifth: 61.5, gain: 0.01, sway: [0.25, 18] },
       hushWind: 0.45,
     }),
+    // the Testing Sandbox: wind, foliage, full rain + thunder response
+    testing: Object.freeze({
+      old: { wind: 0, voices: 0 },
+      wind: { gain: 0.24, base: 0.28, level: 0.5, gust: 0.75, idle: 0.3, sway: [0.25, 11], lp: [260, 820], hp: 0, q: 0.6, rate: [0.85, 1.05], pan: 0.55 },
+      leaves: { gain: 0.05, bp: 2600, q: 0.7 },
+      rain: { gain: 0.14, hp: 360, lp: 2600 },
+      thunder: { gain: 0.52, delay: [0.5, 2.5], len: [3.2, 6.0], lp: 130, gap: 3.5 },
+      hushWind: 0.35,
+    }),
   }),
 
   /** a level with no block of its own: a low breeze, nothing else */

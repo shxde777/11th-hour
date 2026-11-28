@@ -5,6 +5,17 @@ verification, open issues / next steps. Keep entries short; link commits/PRs whe
 
 ---
 
+## 2026-11-28 — Rain & Storm Weather, Isolated Testing World & Weak Skeleton Mobs
+
+**Goal:** add atmospheric ASCII Rain/Storm weather, an isolated boss-free `Testing` sandbox world (`?level=testing`) with in-world controls, and original 3D ASCII Skeleton mobs for testing every weapon, skill, and status effect without disturbing the 9 boss worlds.
+
+- **Rain & Storm Weather (`src/world/life/weather.js`, `weatherTuning.js`, `windTuning.js`, `stepsTuning.js`, `src/audio/airTuning.js`):** added `RAIN_BASE` ground splashes (`_splashes()`), storm slant & lightning modulation, `?weather=` URL override, and runtime `weather.setMode('auto' | 'clear' | 'drizzle' | 'rain' | 'storm')` across forest realms (`cinderwood`, `fox`, `grove`) and `testing`.
+- **Isolated `Testing` Sandbox World (`src/world/testingArena.js`, `src/levels/testingDirector.js`, `testing.js`, `index.js`, `flow.js`, `recorder.js`, `ui/testingPanel.js`, `titleMenu.js`, `screens.js`, `nameTags.js`):** registered `TESTING` under `SPECIAL_LEVELS` keeping `LEVELS` strictly length 9; built a moonlit Cinderwood-styled clearing with no boss; wired `TestingDirector` to manage multi-mob targeting, per-mob Poison DoT (`weaponFx.js` `perMobPoison`), HUD bar updates, and zero-record isolation; and added the `T` / `SANDBOX` drawer with live Weather, Skeleton Summoner, Weapon/Outfit/Technique swap, Assists, and 5s DPS telemetry.
+- **Original 3D ASCII Skeletons (`src/entities/enemies/skeleton/skeletonModel.js`, `skeleton.js`):** sculpted standalone bone anatomy (skull, sockets + soul eyes, hinged jaw, spine, open ribcage cavity, condyle limb bones, tattered shroud, notched cleaver, cracked iron buckler) with `skirmisher` (`180 HP`), `warrior` (`420 HP` shieldbearer), and `dummy` (`1500 HP`) presets, AI modes (`passive`/`spar`/`active`), `parryContact`, `onExecute`, and shatter collapse.
+- **Verification & Rollback:** verified with `glyphcheck`, `changelogcheck`, `life.mjs weather`, `records.mjs testingWorld` + `all`, `autoq`, `bosshero`, `integ` subsets, `npm run build`, and headless Edge WebGL2 screenshot inspections (`CONSOLE ERRORS: []`); git checkpoint tag `checkpoint-before-testing-rain` (`66a5d6f`) & `docs/superpowers/2026-11-28-rain-testing-skeletons.md` document one-command rollback.
+
+---
+
 ## 2026-11-28 — Expanded Weapon Arsenal, Status Weapons, and Battlemage Gear
 
 **Goal:** expand weapon variety and RPG build identity across melee, dual-wield, status, heavy, reach, and ranged caster playstyles inside the Craft Armory and live fights while preserving default gameplay & `integ.mjs` invariants.
@@ -6288,29 +6299,4 @@ reward in the next PR; a ruined sect courtyard. Branch `level/ash-disciple` (a w
   `CONFIG.world` at boot, a stage picker on the title, a LEVEL row in the Lab. The boss slot keeps
   `game.dragon` (+ `game.boss`) and the `dragon:*` events. Wyrm text moved into the level (flow banners
   and lore, the minimap zone, the log, the name tag); audio gives a duelist no creature voice.
-- **The courtyard** (`world/courtyard.js`, the forest's prop builders exported): a staggered paving of
-  carved slabs with a calmer glyph ramp, a ring of broken pillars and lanterns, a gate with its lintel
-  fallen, a bronze bell, a stele, steps and a flagstone path down to the bonfire, ~340 charred trees
-  and stumps. Atmosphere `ash` mode (falling flakes, drifting embers); grass thinned, shortened and
-  greyed through a set's `grass` hook (`uAsh` in grass.js).
-- **The Ash Disciple (ADR-060):** gear items on the hero's skeleton (a wide douli, a robe with a
-  crossed collar and sash, a skirt on the coat springs, a bracer and a bell sleeve, wrapped shins, a
-  jian with a red tassel on a streamer spring), recoloured on his own materials. `HeroAnimator` takes a
-  per-instance pose table; his `loco` is a jian guard on the hero's gait, his `duel` clips are keyframe
-  data (`moves.js`): twelve moves, the Riposte counter, the Kindling, eleven reaction clips.
-- **His rules (ADR-061):** the guard and the counter, the windup guard up to the commit point, feints
-  without a tell or a glint, Ash Crescents that cue themselves, the Ghostep behind him, the execution
-  thrust (player.js `_startExecuteThrust`, `onExecute`). `dragon:guard` + a GUARDED call-out.
-- **Tests:** `tests/integration/duel.mjs` (own file: the main suite was being edited elsewhere),
-  in `npm test`: LEVELS, DATA (every move, both phases, both ends of every roll), TIMING, GUARD,
-  DEFLECT, GHOSTEP, EXECUTE, PHASE, FLOW, WIN; `probe` opt-in.
-- **Direction (ADR-059):** CLAUDE.md, ROADMAP vision and M2 rewritten for the skill boss rush.
-
-**Found and fixed on the way:** `limb()` with `capSegs: 0` makes NaN vertices (the bell sleeve drew
-as a black slab through the art pass: now a lofted shell); the douli's veil drew as a solid black
-panel (removed); the jian on the `flask` material glowed gold (now `armor` + `bevel`, pale steel);
-his raised sword-finger hid under the hat's brim (now forward beside the jian). The DATA rules caught
-two P2 first windups under 0.7 s (Swallow, Riposte → 0.78); TIMING caught the spins landing 150 ms
-late (their step moved into the windup). The WIN bot found three leaks: no guard while winding up,
-a 0.25 s re-raise after a flinch that let a chain flinch-lock him, and a crush threshold (18) the
 ... [truncated for diff preview]

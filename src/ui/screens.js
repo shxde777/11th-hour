@@ -111,7 +111,8 @@ export class TitleScreen {
     // WHAT'S NEW & SETTINGS: walked with the stage buttons on a pad (ui/gamepad.js), never starts the game
     this.newsButton = null;
     this.settingsButton = null;
-    if (news || settings) {
+    this.testingButton = null;
+    if (news || settings || (stage?.pick && stage?.current !== 'testing' && !records?.inRush)) {
       const row = el('div', 'ab-stage ab-news-row', null, this.root);
       if (settings) {
         const s = button(row, 'ab-news-btn', () => settings.open());
@@ -128,6 +129,12 @@ export class TitleScreen {
         const sync = () => setBadge(this.newsBadge, news.unseenCount(), (n) => `${n} NEW`);
         news.onChange(sync);
         sync();
+      }
+      if (stage?.pick && stage?.current !== 'testing' && !records?.inRush) {
+        const t = button(row, 'ab-news-btn ab-test-btn', () => stage.pick('testing'));
+        el('span', '', 'TESTING', t);
+        t.dataset.level = 'testing';
+        this.testingButton = t;
       }
     }
     el('div', 'ab-press kb-only', 'PRESS ANY KEY', inner);

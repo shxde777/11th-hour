@@ -8,6 +8,7 @@ import { FOXFIRE } from './foxfire.js';
 import { SCRIPTHALL } from './scripthall.js';
 import { HALCYON } from './halcyon.js';
 import { VEIL } from './veil.js';
+import { TESTING } from './testing.js';
 import { createTrainingRoom, ROOM_WORLD } from '../world/trainingRoom.js';
 
 // Levels (docs/specs/ash-disciple.md §1, ARCHITECTURE.md → Levels). One level is built per page
@@ -22,13 +23,16 @@ import { createTrainingRoom, ROOM_WORLD } from '../world/trainingRoom.js';
 //                      phase4, again, rise (GameFlow falls back to Cinderwood's)
 
 export const LEVELS = Object.freeze([CINDERWOOD, ASHFALL, STARLESS, SKYBREAK, FOXFIRE, WINDLESS, SCRIPTHALL, HALCYON, VEIL]);
+export const SPECIAL_LEVELS = Object.freeze([TESTING]);
 export const DEFAULT_LEVEL = CINDERWOOD;
 
 /** The level with this id or alias (case-insensitive), or null. */
 export function getLevel(id) {
   if (typeof id !== 'string' || !id) return null;
   const k = id.trim().toLowerCase();
-  return LEVELS.find((L) => L.id === k || L.aliases?.includes(k)) ?? null;
+  return LEVELS.find((L) => L.id === k || L.aliases?.includes(k))
+    ?? SPECIAL_LEVELS.find((L) => L.id === k || L.aliases?.includes(k))
+    ?? null;
 }
 
 /** The level a URL query string asks for (`?level=ash`); the default when absent or unknown. */

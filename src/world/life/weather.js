@@ -100,11 +100,22 @@ export class Weather {
     for (let i = 0; i < (this.tune.devils?.max ?? 0); i++) this._devils.push({ i, on: false, x: 0, z: 0, vx: 0, vz: 0, dx: 1, dz: 0, age: 0, life: 1, acc: 0, h: 4, r: 1, ph: 0 });
     this._bolt.next = this.tune.bolts?.first ? this._range(this.tune.bolts.first, this._dr) : this._wait(this.val[P.bolts]);
     if (this.tune.devils?.first) this._devilT = this._range(this.tune.devils.first, this._dr);
-    this._acc = { mist: 0, foot: 0, rain: 0, embers: 0, grey: 0, snow: 0 };
+    this._acc = { mist: 0, foot: 0, rain: 0, splash: 0, embers: 0, grey: 0, snow: 0 };
     this._pre = 1;
+    this._mode = 'auto';
+    this._overrideRain = null;
     for (const name of Object.keys(this.spells)) {
       life.action(`${name} now`, () => this.force(name, WEATHER_TUNE.labFade), `weather: ease into '${name}' over ${WEATHER_TUNE.labFade} s`);
     }
+    const urlW = (() => {
+      try {
+        const w = new URLSearchParams(globalThis.location?.search ?? '').get('weather');
+        return w ? w.trim().toLowerCase() : null;
+      } catch {
+        return null;
+      }
+    })();
+    if (urlW && urlW !== 'auto') this.setMode(urlW, 0.25);
   }
 
   // ---- the director -------------------------------------------------------------------------------
@@ -176,14 +187,57 @@ export class Weather {
   force(name, fade) {
     const s = this.spells?.[name];
     if (!s) return false;
+    this._mode = 'auto';
     this._go(s, fade);
     return true;
+  }
+
+  /** Set a manual weather mode ('auto' | 'clear' | 'drizzle' | 'rain' | 'storm') without fighting director cycles. */
+  setMode(mode, fade = 1.6) {
+    const m = typeof mode === 'string' ? mode.trim().toLowerCase() : 'auto';
+    if (!m || m === 'auto') {
+      this._mode = 'auto';
+      return true;
+    }
+    if (this.spells?.[m]) {
+      this._mode = m;
+      this._go(this.spells[m], fade);
+      return true;
+    }
+    const presets = {
+      clear: { mist: 0.1, wet: 0, windK: 1, moon: 1, ambient: 1, fogNear: 1, fogFar: 1, fogColor: 1, bolts: 0 },
+      drizzle: { mist: 0.35, wet: 0.45, windK: 1.2, moon: 0.88, ambient: 0.94, fogNear: 0.92, fogFar: 0.97, fogColor: 1.8, bolts: 0 },
+      rain: { mist: 0.5, wet: 0.78, windK: 1.45, moon: 0.78, ambient: 0.88, fogNear: 0.85, fogFar: 0.92, fogColor: 2.5, bolts: 1.5 },
+      storm: { mist: 0.7, wet: 1.0, windK: 1.9, moon: 0.68, ambient: 0.8, fogNear: 0.76, fogFar: 0.86, fogColor: 3.2, bolts: 7.5 },
+    };
+    const spec = presets[m];
+    if (!spec) return false;
+    this._mode = m;
+    if (!this.tune?.rain && (spec.wet > 0) && !this._overrideRain) {
+      this._overrideRain = WEATHER_TUNE.defaultRain;
+      this._bp = undefined; // rebuild batch once to include rain strokes & splashes
+    }
+    const v = new Float64Array(PARAMS.length);
+    for (const p of PARAMS) v[P[p]] = Number.isFinite(spec[p]) ? spec[p] : FACTORS.has(p) ? 1 : 0;
+    this._go({ name: m, hold: [9999, 9999], fade: [fade, fade], v }, fade);
+    return true;
+  }
+
+  get mode() {
+    return this._mode;
   }
 
   _direct(dt) {
     const L = this.life;
     const fight = L.calm < WEATHER_TUNE.fightCalm || FIGHT.has(L.game?.state);
     const calm = this.spells[this.tune.calm];
+    if (this._mode !== 'auto') {
+      if (this._u < 1) this._u = Math.min(1, this._u + dt / this._fade);
+      const s = smooth(this._u), v = this.val, a = this._from, b = this._to;
+      for (let i = 0; i < v.length; i++) v[i] = a[i] + (b[i] - a[i]) * s;
+      if (this._u >= 0.5) this.name = this.spell;
+      return;
+    }
     // (the fight clears the air sooner than a spell would go by itself: at most `fightFade` s)
     if (fight && this._cur !== calm) this._go(calm, Math.min(WEATHER_TUNE.fightFade ?? 12, this._range(calm.fade, this._dr)));
     if (this._u < 1) {
@@ -233,14 +287,16 @@ export class Weather {
     if (this.tune.sky === false || !U?.uMoonColor?.value || !U.uAmbient?.value || !U.uFogColor?.value || !U.uFogNear || !U.uFogFar) return;
     let idle = true;
     for (const i of SKY) if (Math.abs(v[i] - 1) > WEATHER_TUNE.idle) idle = false;
-    if (idle) return;
+    const fGlow = this.flash > 0.002 ? this.flash : 0;
+    if (idle && !fGlow) return;
     // the atmosphere's sky glow saves and restores the colours itself: stand aside while it is on
     const atm = this.life.world?.atmosphere;
     if (atm && (atm.glow > 0 || atm._glowWant > 0)) return;
     const S = this._sky, b = S.base, m = S.mine;
-    this._put(U.uMoonColor, 0, v[P.moon]);
-    this._put(U.uAmbient, 3, v[P.ambient]);
-    this._put(U.uFogColor, 6, v[P.fogColor]);
+    const fMoon = 1 + fGlow * 0.55, fAmb = 1 + fGlow * 0.45, fFog = 1 + fGlow * 0.25;
+    this._put(U.uMoonColor, 0, v[P.moon] * fMoon);
+    this._put(U.uAmbient, 3, v[P.ambient] * fAmb);
+    this._put(U.uFogColor, 6, v[P.fogColor] * fFog);
     b[9] = U.uFogNear.value;
     b[10] = U.uFogFar.value;
     U.uFogNear.value = b[9] * v[P.fogNear];
@@ -267,34 +323,39 @@ export class Weather {
     this.mist = clamp01(v[P.mist]);
     this.windK = Number.isFinite(v[P.windK]) ? v[P.windK] : 1;
     this.breath = clamp01(v[P.breath]);
-    this._applySky();
-    // before the fight (the Ring's devils and far lightning): eases out fast once the boss is up
+    // before the fight (or inside Testing storm): bolts & devils
     const g = L.game;
     const pre = !FIGHT.has(g?.state) && (g?.dragon?.phase ?? 1) <= 1 ? 1 : 0;
     this._preNow = pre;
     this._pre += (pre - this._pre) * (1 - Math.exp(-dt / (pre ? 4 : 0.6)));
     if (this._pre < 0.002) this._pre = 0;
+    const T = this.tune;
+    const boltSpec = T.bolts ?? (this._mode === 'storm' ? WEATHER_TUNE.testing.bolts : null);
+    if (boltSpec) this._bolts(dt, v[P.bolts] * this._pre, boltSpec);
+    this._applySky();
     const fx = g?.fx;
     if (!fx) return;
-    const T = this.tune;
     // what the drawing scales by: the phone, the strength, the fight
     const rk = L.quality * L.k * L.calm;
     // (every letter of the weather prints in the house letter, in its own batches: letterBatch.js)
     const bp = this._batch(), eb = T.embers ? this._emberBatch() : null;
     if (T.mist) this._mist(dt, bp, rk);
-    if (T.rain) this._fall(dt, bp, T.rain, 'rain', this.wet, rk);
+    const rainCfg = T.rain ?? this._overrideRain;
+    if (rainCfg) {
+      this._fall(dt, bp, rainCfg, 'rain', this.wet, rk);
+      this._splashes(dt, bp, rainCfg, this.wet, rk);
+    }
     if (T.grey) this._fall(dt, bp, T.grey, 'grey', v[P.grey], rk);
     if (T.snow) this._fall(dt, bp, T.snow, 'snow', v[P.snow], rk);
     if (T.embers) this._embers(dt, eb, v[P.embers], rk);
     if (T.devils) this._devilsUpdate(dt, bp, v[P.devils] * this._pre, L.quality * L.k);
-    if (T.bolts) this._bolts(dt, v[P.bolts] * this._pre);
     if (this._bp) this._drawBatch(dt);
     if (this._eb) {
       this._eb.begin();
       this._eb.flow(dt, L.t);
       this._eb.end();
     }
-    this.bolt = T.bolts ? clamp01(this.flash / Math.max(1e-3, T.bolts.peak[1])) : 0;
+    this.bolt = boltSpec ? clamp01(this.flash / Math.max(1e-3, boltSpec.peak[1])) : 0;
     if (T.breath) L.set?.ambience?.breathe?.(clamp01(v[P.breath] * (T.breath.k ?? 1) * L.k));
   }
 
@@ -474,13 +535,16 @@ export class Weather {
     for (let i = 0; i < nb * this._bankPer; i++) this._ml.push({ ox: 0, oy: 0, oz: 0, g: 0, size: 0.4, ph: 0, a: 1, t0: 0, per: 8 });
     this._dl = [];
     for (let i = 0; D && i < D.max * D.letters; i++) this._dl.push({ u: 0, a: 0, w: 1, r: 1, g: 0, size: 0.4 });
-    // what falls (the drizzle, the grey-out's ash, the snow) moves and fades by itself in the same batch
+    // what falls (the drizzle, the grey-out's ash, the snow, and rain splashes) moves and fades in the same batch
     let fall = 0;
+    const rainCfg = T.rain ?? this._overrideRain;
     const chars = new Set([...(K?.glyph ?? ''), ...(D?.glyph ?? ''), ...FALL_STROKES]);
-    for (const F of [T.rain, T.grey, T.snow]) {
+    for (const F of [rainCfg, T.grey, T.snow]) {
       if (!F) continue;
       for (const c of F.glyph) chars.add(c);
+      if (F.splashGlyph) for (const c of F.splashGlyph) chars.add(c);
       fall += Math.ceil(F.rate * (F.life ? F.life[1] : F.y[1] / F.fall[0]) * q * 1.15);
+      if (F.splashRate && F.splashLife) fall += Math.ceil(F.splashRate * F.splashLife[1] * q * 1.15);
     }
     fall = Math.min(WEATHER_TUNE.fallMax, fall);
     const max = nb * this._bankPer + (D ? D.max * D.letters : 0) + fall;
@@ -592,24 +656,26 @@ export class Weather {
     pool.end();
   }
 
-  /** Things that fall over the view: the drizzle, the grey-out's ash, the snow. */
+  /** Things that fall over the view: the drizzle, rain, storm, the grey-out's ash, the snow. */
   _fall(dt, pool, F, key, k, rk) {
     if (!pool || !(k > 0.001)) {
       this._acc[key] = 0;
       return;
     }
-    const acc = (this._acc[key] += dt * F.rate * k * rk);
+    const stormK = key === 'rain' ? clamp01((k - 0.65) / 0.35) : 0;
+    const speedScale = 1 + stormK * ((F.stormFall ?? 1.38) - 1);
+    const acc = (this._acc[key] += dt * F.rate * k * speedScale * rk);
     if (acc < 1) return;
-    let n = Math.min(24, Math.floor(acc));
+    let n = Math.min(32, Math.floor(acc));
     this._acc[key] = acc - Math.floor(acc);
     const f = this.life.focus, gy = this.life.set?.groundY ?? 0;
     while (n-- > 0) {
       const x = f.x + (this._fr() - 0.5) * F.area[0];
       const z = f.z + (this._fr() - 0.5) * F.area[1] - 3;
       const y = this._range(F.y);
-      const fall = this._range(F.fall);
-      const w = this._air(x, z, F.carry, F.drift);
-      const t = Math.max(0.2, y / fall);
+      const fall = this._range(F.fall) * speedScale;
+      const w = this._air(x, z, F.carry * (1 + stormK * 0.45), F.drift);
+      const t = Math.max(0.18, y / fall);
       // (where it lands: keep it off the hero)
       if (this._nearHero(x + w.x * t, z + w.z * t, WEATHER_TUNE.heroGap.fall)) continue;
       const q = this._resetRec();
@@ -618,17 +684,49 @@ export class Weather {
       q.life = F.life ? Math.min(t, this._range(F.life)) : t;
       q.color = F.color;
       q.colorEnd = F.colorEnd ?? F.color;
-      q.alpha = F.alpha;
+      q.alpha = F.alpha * (1 + stormK * 0.35);
       q.alphaEnd = F.alphaEnd ?? 0;
       if (F.slant) {
-        // a drop: the stroke that runs along its fall as the camera sees it (58 degrees down: a fall
-        // shows at ~0.53 of its speed, the air across at 1): | straight down, \ or / in a slanting wind
-        const k = w.x / (fall * 0.53 + 1e-3);
-        q.col = k > F.slant ? this._fs3[1] : k < -F.slant ? this._fs3[2] : this._fs3[0];
-        if (this._fr() < (F.ticks ?? 0)) q.col = pool.col(F.glyph[Math.floor(this._fr() * F.glyph.length)]);
+        // a drop: the stroke that runs along its fall as the camera sees it; stronger storms exaggerate slant
+        const sl = F.slant / (1 + stormK * 0.35);
+        const kv = w.x / (fall * 0.53 + 1e-3);
+        q.col = kv > sl ? this._fs3[1] : kv < -sl ? this._fs3[2] : this._fs3[0];
+        if (this._fr() < (F.ticks ?? 0) * (1 - stormK * 0.5)) q.col = pool.col(F.glyph[Math.floor(this._fr() * F.glyph.length)]);
       } else {
         q.col = pool.col(F.glyph[Math.floor(this._fr() * F.glyph.length)]);
       }
+      pool.spawn(q);
+    }
+  }
+
+  /** Ground rain splashes: short crisp ASCII splash drops at ground level proportional to rain intensity. */
+  _splashes(dt, pool, F, wet, rk) {
+    if (!pool || !F.splashRate || !(wet > 0.15)) {
+      this._acc.splash = 0;
+      return;
+    }
+    const acc = (this._acc.splash += dt * F.splashRate * wet * rk);
+    if (acc < 1) return;
+    let n = Math.min(18, Math.floor(acc));
+    this._acc.splash = acc - Math.floor(acc);
+    const f = this.life.focus, gy = this.life.set?.groundY ?? 0;
+    const sg = F.splashGlyph ?? "o.,'";
+    while (n-- > 0) {
+      const x = f.x + (this._fr() - 0.5) * F.area[0] * 0.85;
+      const z = f.z + (this._fr() - 0.5) * F.area[1] * 0.85 - 2;
+      if (this._nearHero(x, z, WEATHER_TUNE.heroGap.fall * 0.7)) continue;
+      const q = this._resetRec();
+      q.x = x; q.y = gy + 0.05; q.z = z;
+      q.vx = (this._fr() - 0.5) * 0.6;
+      q.vy = 0.55 + this._fr() * 0.75;
+      q.vz = (this._fr() - 0.5) * 0.6;
+      q.gravity = -4.2;
+      q.life = this._range(F.splashLife ?? [0.16, 0.26]);
+      q.color = F.splashColor ?? F.color;
+      q.colorEnd = F.splashColorEnd ?? F.colorEnd ?? F.color;
+      q.alpha = (F.splashAlpha ?? 0.32) * (0.65 + 0.35 * wet);
+      q.alphaEnd = 0;
+      q.col = pool.col(sg[Math.floor(this._fr() * sg.length)]);
       pool.spawn(q);
     }
   }
@@ -771,9 +869,10 @@ export class Weather {
     return n;
   }
 
-  /** Dry lightning far off: a flash for a frame or two (weather.flash; the Ring's ambience shows it). */
-  _bolts(dt, perMin) {
-    const B = this.tune.bolts, b = this._bolt;
+  /** Dry lightning or storm lightning flashes (`weather.flash`). */
+  _bolts(dt, perMin, boltSpec = this.tune.bolts) {
+    const B = boltSpec, b = this._bolt;
+    if (!B) return;
     b.next -= dt;
     if (b.next <= 0) {
       b.next = this._wait(perMin);

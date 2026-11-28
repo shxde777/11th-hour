@@ -118,6 +118,12 @@ export const WIND_TUNE = Object.freeze({
     wisps: { color: [0.46, 0.47, 0.52], rate: 0.35, gust: 2.4, alpha: 0.34 },
     loud: 3.5,
   }),
+  /** isolated Testing sandbox arena: clean responsive wind & gust fronts for weather/combat checks */
+  testing: level({
+    dir: -15, speed: 1.6,
+    breath: { floor: 0.5, periods: [10, 26] },
+    fronts: { every: [8, 14] },
+  }),
 });
 
 /** a level without a block: a quiet breeze, no fronts */

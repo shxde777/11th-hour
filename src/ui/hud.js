@@ -14,6 +14,7 @@ import { ChangelogPanel } from './changelogPanel.js';
 import { RemapPanel } from './remap.js';
 import { SettingsPanel } from './settingsPanel.js';
 import { HelpPanel, PauseMenu, StatsPanel, TitleScreen } from './screens.js';
+import { TestingPanel } from './testingPanel.js';
 import { gradeLookNow } from './recordLooks.js';
 import { TellEdges } from './tells.js';
 import { StreakCounter } from './streakCounter.js';
@@ -115,6 +116,7 @@ export class Hud {
     this.settingsUi = new SettingsPanel(game, this.root);
     this.titleUi = new TitleScreen(this.root, titleOn, stage, this.newsUi, records, gear, this.settingsUi);
     this.pauseUi = new PauseMenu(game, this.root, this.newsUi, this.settingsUi);
+    this.testingPanel = game.level?.isTesting ? new TestingPanel(game, this.root) : null;
     this.feed = new CombatFeed(game, this);
     this._ghostAt = -10;
 
@@ -232,6 +234,7 @@ export class Hud {
       (dt) => this.bannerUi.update(dt),
       (dt) => this.titleUi.update(dt),
       () => this.pauseUi.refresh(),
+      (dt) => this.testingPanel?.update(dt),
       (dt) => this.feed.flush(dt),
     ];
   }

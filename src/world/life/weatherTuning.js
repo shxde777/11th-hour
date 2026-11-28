@@ -42,6 +42,12 @@ const BANK = Object.freeze({
   heroClear: [0.5, 1.7],
 });
 
+export const RAIN_BASE = Object.freeze({
+  rate: 120, area: [38, 30], y: [5, 9], fall: [8.5, 11.5], stormFall: 1.42, carry: 0.95, drift: [1.1, 0],
+  size: 0.3, slant: 0.38, ticks: 0.25, color: [0.46, 0.52, 0.66], alpha: 0.28, alphaEnd: 0.12, glyph: "',",
+  splashRate: 85, splashGlyph: "o.,'", splashColor: [0.52, 0.6, 0.74], splashColorEnd: [0.14, 0.18, 0.25], splashLife: [0.16, 0.26], splashAlpha: 0.34,
+});
+
 export const WEATHER_TUNE = Object.freeze({
   /** a spell fades this fast when the Lab forces it (s) */
   labFade: 8,
@@ -57,17 +63,20 @@ export const WEATHER_TUNE = Object.freeze({
   longing: 90,
   // (a level may carry `firstHold: [s, s]`: the calm spell's first hold of a visit, shorter, so the
   //  level shows what it does within the first seconds)
-  /** the most falling letters (drizzle, ash, snow) the weather's own batch holds at once */
-  fallMax: 700,
+  /** the most falling letters (drizzle, ash, snow, splashes) the weather's own batch holds at once */
+  fallMax: 950,
   /** spawns are kept this far (m) from the hero */
   heroGap: { mist: 2.5, fall: 0.8 },
+  /** default rain profile used when forcing rain on levels without a native block */
+  defaultRain: RAIN_BASE,
 
   cinderwood: {
     calm: 'clear',
     spells: {
-      clear: { hold: [55, 95], fade: [35, 50], next: [['mist', 3], ['drizzle', 1]], mist: 0.3 },
+      clear: { hold: [55, 95], fade: [35, 50], next: [['mist', 3], ['drizzle', 2], ['rain', 1]], mist: 0.3 },
       mist: { hold: [40, 75], fade: [30, 45], next: [['clear', 3], ['drizzle', 2]], mist: 1, fogNear: 0.82, fogFar: 0.95, fogColor: 4, moon: 0.94 },
-      drizzle: { hold: [30, 55], fade: [25, 35], next: [['clear', 1]], mist: 0.55, wet: 0.5, windK: 1.25, moon: 0.84, ambient: 0.92, fogNear: 0.9, fogFar: 0.96, fogColor: 2.5 },
+      drizzle: { hold: [30, 55], fade: [25, 35], next: [['clear', 2], ['rain', 1]], mist: 0.55, wet: 0.5, windK: 1.25, moon: 0.84, ambient: 0.92, fogNear: 0.9, fogFar: 0.96, fogColor: 2.5 },
+      rain: { hold: [25, 45], fade: [22, 32], next: [['drizzle', 2], ['clear', 2]], mist: 0.65, wet: 0.82, windK: 1.5, moon: 0.76, ambient: 0.86, fogNear: 0.84, fogFar: 0.92, fogColor: 2.9 },
     },
     // the low mist: banks of many tiny pale letters, a few thin ones in the calm and more as it thickens,
     // more in the tree line (r > 30) than in the clearing
@@ -78,12 +87,11 @@ export const WEATHER_TUNE = Object.freeze({
       /** m/s: the drift when there is no wind to carry it (today's), and how much of the wind it takes */
       drift: [0.45, 0], carry: 0.4, view: [20, 12, -4],
     },
-    // a thin rain: short dim strokes falling at the wind's slant
+    // falling drops + ground splash rings driven smoothly from drizzle to heavy storm
     rain: {
-      rate: 70, area: [36, 28], y: [4.5, 8], fall: [7.5, 9.5], carry: 0.8, drift: [0.9, 0],
-      // (a drop prints as the stroke along its fall: | or, past `slant` of the fall's speed across, a
-      //  leaning one; `ticks` of them a ' or a , instead)
-      size: 0.3, slant: 0.45, ticks: 0.3, color: [0.44, 0.48, 0.58], alpha: 0.22, alphaEnd: 0.1, glyph: "',",
+      ...RAIN_BASE,
+      rate: 95,
+      splashRate: 70,
     },
   },
 
@@ -147,9 +155,10 @@ export const WEATHER_TUNE = Object.freeze({
   fox: {
     calm: 'moonlit',
     spells: {
-      moonlit: { hold: [50, 90], fade: [25, 40], next: [['cloud', 3], ['groundmist', 2]], mist: 0.3 },
-      cloud: { hold: [8, 20], fade: [20, 35], next: [['moonlit', 1]], mist: 0.3, moon: 0.75, ambient: 0.82 },
+      moonlit: { hold: [50, 90], fade: [25, 40], next: [['cloud', 3], ['groundmist', 2], ['rain', 2]], mist: 0.3 },
+      cloud: { hold: [8, 20], fade: [20, 35], next: [['moonlit', 2], ['rain', 1]], mist: 0.3, moon: 0.75, ambient: 0.82 },
       groundmist: { hold: [45, 80], fade: [30, 45], next: [['moonlit', 1]], mist: 0.3, foot: 1, fogNear: 0.9, fogColor: 2.5 },
+      rain: { hold: [25, 45], fade: [20, 30], next: [['moonlit', 1]], mist: 0.45, wet: 0.7, windK: 1.35, moon: 0.78, ambient: 0.86, fogNear: 0.86, fogColor: 2.6 },
     },
     mist: {
       bank: { ...BANK, color: [0.4, 0.44, 0.55] },
@@ -160,13 +169,19 @@ export const WEATHER_TUNE = Object.freeze({
       ],
       drift: [0.4, 0], carry: 0.35, view: [20, 12, -4],
     },
+    rain: {
+      ...RAIN_BASE,
+      rate: 90,
+      splashRate: 65,
+    },
   },
 
   grove: {
     calm: 'still',
     spells: {
-      still: { hold: [50, 85], fade: [35, 50], next: [['mist', 3], ['snow', 2]], mist: 0.3, snow: 0.3 },
+      still: { hold: [50, 85], fade: [35, 50], next: [['mist', 3], ['snow', 2], ['rain', 1]], mist: 0.3, snow: 0.3 },
       mist: { hold: [50, 80], fade: [35, 50], next: [['still', 1]], mist: 1, snow: 0.3, fogNear: 0.85, fogFar: 0.94, fogColor: 3 },
+      rain: { hold: [30, 50], fade: [25, 35], next: [['still', 1]], mist: 0.5, wet: 0.62, moon: 0.8, ambient: 0.88, fogNear: 0.88, fogColor: 2.6 },
       snow: { hold: [60, 100], fade: [30, 40], next: [['still', 1]], option: 'c', mist: 0.3, snow: 1, moon: 0.94 },
     },
     // the mist pools low between the canes and does not drift (no wind here)
@@ -175,10 +190,41 @@ export const WEATHER_TUNE = Object.freeze({
       bands: [{ key: 'mist', r: [6.5, 24], y: [0.15, 0.6], veil: 0 }],
       drift: [0, 0], carry: 0, view: [20, 12, -4],
     },
+    rain: {
+      ...RAIN_BASE,
+      rate: 80,
+      drift: [0.15, 0],
+      carry: 0.2,
+      splashRate: 60,
+    },
     // option c: snow straight down, slow, sparse
     snow: {
       option: 'c', rate: 40, area: [36, 28], y: [5, 9], fall: [0.5, 0.75], carry: 0, drift: [0, 0],
       size: 0.28, color: [0.7, 0.72, 0.8], alpha: 0.36, alphaEnd: 0.26, glyph: ".'.*..'", spin: 0.8,
+    },
+  },
+
+  testing: {
+    calm: 'clear',
+    spells: {
+      clear: { hold: [999, 999], fade: [4, 4], next: [['rain', 1]], mist: 0.15 },
+      drizzle: { hold: [999, 999], fade: [4, 4], next: [['rain', 1]], mist: 0.35, wet: 0.45, windK: 1.2, moon: 0.88, ambient: 0.94, fogNear: 0.92, fogFar: 0.97, fogColor: 1.8 },
+      rain: { hold: [999, 999], fade: [4, 4], next: [['storm', 1]], mist: 0.5, wet: 0.78, windK: 1.45, moon: 0.78, ambient: 0.88, fogNear: 0.85, fogFar: 0.92, fogColor: 2.5, bolts: 1.5 },
+      storm: { hold: [999, 999], fade: [4, 4], next: [['clear', 1]], mist: 0.7, wet: 1.0, windK: 1.9, moon: 0.68, ambient: 0.8, fogNear: 0.76, fogFar: 0.86, fogColor: 3.2, bolts: 7.5 },
+    },
+    mist: {
+      bank: BANK,
+      bands: [{ key: 'mist', r: [14, 44], inner: [18, 28], innerK: 0.2, y: [0.65, 1.2], veil: 0 }],
+      drift: [0.45, 0], carry: 0.45, view: [20, 12, -4],
+    },
+    rain: {
+      ...RAIN_BASE,
+      rate: 145,
+      splashRate: 110,
+    },
+    bolts: {
+      first: [1.5, 4], peak: [0.7, 1.0], rise: 24, decay: 3.4, double: 0.55, gap: [0.08, 0.18],
+      fog: [0.16, 0.18, 0.24], ambient: [0.11, 0.13, 0.18], moon: [0.28, 0.32, 0.44],
     },
   },
 });

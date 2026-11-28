@@ -51,6 +51,8 @@ export const STEPS = freeze({
     // the Veiled Crossing: the asphalt, its painted bars and the corners' kerbs are slabs (stone taps);
     // where a slab is gone, and past the floor, rubble and ash (a gritty scuff)
     veil: { slab: 'stone', grass: 'ash', ground: 'ash', areas: [{ square: CROSSING.outer, surface: 'ash' }] },
+    // the Testing Arena: carved stone flagstones over moonlit earth and meadow grass
+    testing: { slab: 'stone', grass: 'grass', ground: 'earth' },
   },
   fallback: { slab: 'stone', grass: 'grass', ground: 'earth' },
 

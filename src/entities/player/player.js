@@ -3956,7 +3956,7 @@ export class Player {
     let dealt = damage;
     try {
       // (`reel` 2: a blow that throws a duelist out of what he is doing, the Rising Crescent)
-      const r = dr.takeHit(a.rip ? (a.rip.db ? deathblowTakeHit : riposteTakeHit)(this, point, { cut }) : { damage, part, point, dir, cut, poise: rawPoise, heavy, crit, swing: true, ...(d.reel ? { reel: d.reel } : null), ...(limb ? { limb } : null) });
+      const r = dr.takeHit(a.rip ? (a.rip.db ? deathblowTakeHit : riposteTakeHit)(this, point, { cut }) : { damage, part, point, dir, cut, poise: rawPoise, heavy, crit, swing: true, ...(h?.sphere?._mob ? { mob: h.sphere._mob } : null), ...(d.reel ? { reel: d.reel } : null), ...(limb ? { limb } : null) });
       if (Number.isFinite(r)) dealt = r;
     } catch (err) {
       console.error('[player] dragon.takeHit failed', err);

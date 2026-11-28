@@ -123,17 +123,19 @@ export class PlayerWeaponEffects {
     const g = p.game;
     const dr = boss ?? g.dragon;
 
-    // Poison DoT infusion (Venomfang)
+    // Poison DoT infusion (Venomfang) — skipped on per-mob directors so each Skeleton ticks independently
     if (S.poison && dr && dr.state !== 'dead' && dr.mode !== 'dead') {
-      const C = S.poison;
-      const P = this.poison;
-      P.active = true;
-      P.stacks = Math.min(C.maxStacks, (P.stacks || 0) + (C.stacksPerHit ?? 1));
-      P.t = C.dur;
-      P.tickRate = C.tickRate;
-      P.baseTick = C.baseTick;
-      P.perStack = C.perStack;
-      P.cfg = C;
+      if (!dr.perMobPoison) {
+        const C = S.poison;
+        const P = this.poison;
+        P.active = true;
+        P.stacks = Math.min(C.maxStacks, (P.stacks || 0) + (C.stacksPerHit ?? 1));
+        P.t = C.dur;
+        P.tickRate = C.tickRate;
+        P.baseTick = C.baseTick;
+        P.perStack = C.perStack;
+        P.cfg = C;
+      }
       this._spawnPoisonFx(point?.x ?? p.position.x, fin(point?.y, 1.1), point?.z ?? p.position.z, 8);
     }
 

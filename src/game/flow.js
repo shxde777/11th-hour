@@ -529,12 +529,12 @@ export class GameFlow {
       const st = g.state;
       switch (name) {
         case 'dragon:introDone':
-          if (st === 'bossIntro' || st === 'explore') this._enterBoss();
+          if (!g.level?.isTesting && (st === 'bossIntro' || st === 'explore')) this._enterBoss();
           break;
         case 'dragon:phase2':
         case 'dragon:phase3':
         case 'dragon:phase4':
-          if (st === 'boss' || st === 'bossIntro') {
+          if (!g.level?.isTesting && (st === 'boss' || st === 'bossIntro')) {
             this.phase2 = true;
             // the level's line for that phase (text.phase2 / phase3 / phase4; none: no banner)
             const text = this._text(name.slice('dragon:'.length));
@@ -547,13 +547,13 @@ export class GameFlow {
           if (PLAY.has(st) && this.dragonDownT < 0) this._enterDead();
           break;
         case 'dragon:death':
-          if (st === 'boss' || st === 'bossIntro') {
+          if (!g.level?.isTesting && (st === 'boss' || st === 'bossIntro')) {
             this.dragonDownT = 0;
             this.bossBarHideT = TUNE.bossBarHideDelay;
           }
           break;
         case 'dragon:dead':
-          if (PLAY.has(st)) this._enterVictory();
+          if (!g.level?.isTesting && PLAY.has(st)) this._enterVictory();
           break;
         default:
           break;
@@ -659,7 +659,7 @@ export class GameFlow {
     g.hud?.prompt?.(near ? '[@interact] Rest at bonfire' : null);
     if (near && this.restCooldown <= 0 && this._act('interact')) this._rest();
 
-    if (d) {
+    if (d && !g.level?.isTesting) {
       const ds = d.state;
       if (this._dragonAsleep()) {
         const W = CONFIG.world;
@@ -1307,6 +1307,7 @@ export class GameFlow {
   }
 
   _dragonAsleep() {
+    if (this.game.level?.isTesting) return false;
     const s = this.game.dragon?.state;
     return s === undefined || s === null || s === 'sleeping';
   }

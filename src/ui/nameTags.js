@@ -97,7 +97,12 @@ export class NameTags {
     }
 
     const d = g.dragon;
-    const awake = !!(d?.state && !AWAKE_HIDDEN.has(d.state));
+    const isTest = !!d?.isTesting;
+    if (isTest && this.dragon?.label) {
+      const want = d?.isTargetable?.() ? String(d.name || 'Risen Skeleton') : '';
+      if (this.dragon.label.textContent !== want) this.dragon.label.textContent = want;
+    }
+    const awake = isTest ? !!d?.isTargetable?.() : !!(d?.state && !AWAKE_HIDDEN.has(d.state));
     let lockOk = false;
     if (visible && d && (awake || p?.lockOn)) {
       if (typeof d.lockPoint === 'function') {
@@ -110,12 +115,12 @@ export class NameTags {
       }
       if (!lockOk && d.position) {
         this.lock.copy(d.position);
-        this.lock.y += 2;
+        this.lock.y += isTest ? 1.2 : 2;
         lockOk = true;
       }
     }
 
-    if (visible && awake && lockOk) this._place(this.dragon, this.lock.x, this.lock.y + 2, this.lock.z);
+    if (visible && awake && lockOk) this._place(this.dragon, this.lock.x, this.lock.y + (isTest ? 0.95 : 2), this.lock.z);
     else this.dragon.show(false);
 
     const targetable = typeof d?.isTargetable === 'function' ? !!d.isTargetable() : awake;

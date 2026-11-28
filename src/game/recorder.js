@@ -50,6 +50,7 @@ export class Recorder {
 
   /** Per flow frame: notice cheats, run the rush clock (real time in the boss state). */
   frame(rdt, state) {
+    if (this.game?.level?.isTesting) return;
     this.elig.watch(this.game);
     if (this.rush.active) this.rush.tick(rdt, state === 'boss');
   }
@@ -76,6 +77,7 @@ export class Recorder {
    *  Returns the record screen's view. */
   win(stats) {
     const g = this.game, p = g.player, L = g.level;
+    if (L?.isTesting) return null;
     const level = typeof L?.id === 'string' ? L.id : 'cinderwood';
     const rush = this.rush.active ? this.rush : null;
     const deaths = rush ? rush.deaths : fin(stats.deaths);

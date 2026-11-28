@@ -86,6 +86,7 @@ export class TitleMenu {
     screen.stageButtons = this.entries.filter((e) => e.kind === 'world' || e.kind === 'rush').map((e) => e.btn);
     screen.navButtons = this.entries.map((e) => e.btn);
     screen.newsButton = null; // (in navButtons already)
+    screen.testingButton = this.testingButton ?? null;
     this.select(this.current, true);
     this.refresh();
 
@@ -214,6 +215,13 @@ export class TitleMenu {
       const S = this._entry(host, 'settings', 'settings', 'gm-x gm-small', () => this.settings.open());
       el('span', 'gm-name', 'SETTINGS', S.btn);
       this.settingsButton = S.btn;
+    }
+    this.testingButton = null;
+    if (this.stage?.pick && this.stage?.current !== 'testing' && !this.records?.inRush) {
+      const T = button(host, 'gm-e gm-x gm-small ab-test-btn', () => this.stage.pick('testing'));
+      T.dataset.level = 'testing';
+      el('span', 'gm-name', 'TESTING', T);
+      this.testingButton = T;
     }
   }
 

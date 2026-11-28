@@ -5072,8 +5072,7 @@ today's; `a` / `c` / `d` the first round's other looks), `dgGrass`, `dpFloor`, `
   dragon print runs under `?dragon=0` / the piece's `'0'` (`setLook`).
 
 ## Levels and the boss slot (2026-11-12, ADR-058, ADR-060; the Starless level: ADR-068 – ADR-070; the Skybreak Ring: 2026-11-21, ADR-129; the Foxfire Terrace: ADR-147)
-`src/levels/index.js`: `LEVELS` (Cinderwood `cinderwood`, Ashfall `ash`, the Obsidian Throne
-`starless`, the Skybreak Ring `ring`, the Foxfire Terrace `fox`, the Windless Grove `grove`, the Hall of Falling Script `code`, Halcyon Plaza `city`, the Veiled Crossing `veil`), `DEFAULT_LEVEL`,
+`src/levels/index.js`: `LEVELS` (Cinderwood `cinderwood`, Ashfall `ash`, the Obsidian Throne `starless`, the Skybreak Ring `ring`, the Foxfire Terrace `fox`, the Windless Grove `grove`, the Hall of Falling Script `code`, Halcyon Plaza `city`, the Veiled Crossing `veil`) plus `SPECIAL_LEVELS` (`TESTING`, `testing`, excluded from `LEVELS` and Boss Rush; `src/levels/testing.js`, `src/world/testingArena.js`, `src/levels/testingDirector.js`, `src/entities/enemies/skeleton/`, `src/ui/testingPanel.js`), `DEFAULT_LEVEL`,
 `withStage(level, search)` (`?stage=lab`: the same level on the training
 room, `world/trainingRoom.js` `createTrainingRoom` / `ROOM_WORLD`; main.js wraps the level with it
 before `applyLevel`; ADR-099), `getLevel(id)` (id or alias, case-insensitive), `levelFromSearch(search)` (`?level=`; unknown → the

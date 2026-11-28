@@ -19,6 +19,15 @@ export const RELEASES = [
     entries: [
       {
         date: '2026-11-28',
+        title: 'Rain & Storm Weather, Isolated Testing Grounds World & Summonable 3D ASCII Skeleton Mobs',
+        notes: [
+          'Added Rain, Drizzle, and Heavy Storm weather with slanted ASCII rain streaks, ground splash impacts, and distant storm lightning in outdoor levels and the Testing Grounds.',
+          'Added a separate Testing Grounds sandbox world accessible from the title menu without disturbing any of the nine boss worlds, Boss Rush, or saved records.',
+          'Added an in-world Sandbox drawer inside Testing Grounds (press T or click SANDBOX) to toggle Clear or Storm weather, summon weak Skeletons, Shieldbearers, Dummies, or packs, swap weapons or armor live, and track damage and DPS.',
+        ],
+      },
+      {
+        date: '2026-11-28',
         title: 'New Weapon Arsenal (Poison Sword, Blood Sucker Sword, Paired Sword & Dagger, Heavy Blades) & Battlemage Gear',
         notes: [
           'Added nine new weapons to the Armory: Paired Sword and Dagger, Shadow Twin Daggers, Venomfang Poison Sword, Crimson Leech Blood Sucker Sword, Colossus Greatsword, Moonpiercer Spear, Ashwind Odachi Katana, Starcaller Wand, and Astral Greatstaff.',

@@ -837,6 +837,389 @@ SCENARIOS.armory = async () => {
   setLook('menu', null);
 };
 
+// ---------------------------------------------------------------- unified SaveStore & versioned backup
+SCENARIOS.save = async () => {
+  out('\n== scenario SAVE (SaveStore: settings persistence, validation, migration, versioned export/import & wipe) ==');
+  const { SaveStore, SAVE_FORMAT, SAVE_VERSION, SETTINGS_KEY, SAVE_KEYS, defaultSettings } = await imp('src/game/save.js');
+  const S = store();
+  S.setItem('unrelated.key', 'keep-me');
+  const sv = new SaveStore(S);
+
+  // defaults when storage is empty
+  const d0 = sv.loadSettings();
+  assert(
+    d0.v === SAVE_VERSION &&
+      d0.quality === CONFIG.defaultQuality &&
+      d0.qualityPicked === false &&
+      d0.autoQuality === !!CONFIG.autoQuality.on &&
+      d0.fpsCap === null &&
+      d0.muted === false &&
+      d0.musicVol === 1 &&
+      d0.sfxVol === 1 &&
+      d0.shakeScale === 1 &&
+      d0.showFps === false,
+    'SaveStore returns sane defaults when storage is empty',
+  );
+
+  // save + clamp + persistence across instances
+  const res = sv.saveSettings({ quality: 99, autoQuality: false, fpsCap: true, muted: true, musicVol: 0.4, sfxVol: 1.7, shakeScale: 0.5, showFps: true });
+  assert(res.ok === true, 'saveSettings succeeds on writable storage');
+  const sv2 = new SaveStore(S);
+  const d1 = sv2.loadSettings();
+  assert(
+    d1.quality === CONFIG.quality.length - 1 &&
+      d1.qualityPicked === true &&
+      d1.autoQuality === false &&
+      d1.fpsCap === true &&
+      d1.muted === true &&
+      Math.abs(d1.musicVol - 0.4) < 1e-6 &&
+      d1.sfxVol === 1 &&
+      d1.shakeScale === 0.5 &&
+      d1.showFps === true,
+    'SaveStore persists, reloads, clamps bounds, and marks qualityPicked on explicit quality change',
+  );
+
+  // legacy unversioned settings migrate cleanly
+  S.setItem(SETTINGS_KEY, JSON.stringify({ quality: 0, muted: true }));
+  const dMig = sv.loadSettings();
+  assert(dMig.v === SAVE_VERSION && dMig.quality === 0 && dMig.muted === true && dMig.musicVol === 1 && dMig.shakeScale === 1, 'legacy unversioned settings migrate with defaults');
+
+  // corrupt JSON / failing storage never throw
+  S.setItem(SETTINGS_KEY, '{not-json');
+  assert(sv.loadSettings().quality === defaultSettings().quality, 'corrupt settings JSON falls back to defaults without throwing');
+  const broken = {
+    getItem() { throw new Error('denied'); },
+    setItem() { throw new Error('quota'); },
+    removeItem() { throw new Error('denied'); },
+  };
+  const svBroken = new SaveStore(broken);
+  assert(svBroken.loadSettings().musicVol === 1 && svBroken.saveSettings({ muted: true }).ok === false, 'throwing storage falls back cleanly');
+
+  // populate all stores + verify versioned export / import
+  const { Bindings } = await imp('src/core/bindings.js');
+  const { Unlocks } = await imp('src/game/unlocks.js');
+  const { Cosmetics } = await imp('src/game/cosmetics.js');
+  S.setItem(SETTINGS_KEY, JSON.stringify({ v: 1, quality: 1, qualityPicked: true, autoQuality: false, fpsCap: true, muted: false, musicVol: 0.6, sfxVol: 0.7, shakeScale: 0.5, showFps: true }));
+  const R = new Records(S);
+  R.add(buildRecord({ kind: 'boss', level: 'cinderwood', timeMs: 42100, deaths: 0, maxHp: 160, gameVersion: 't' }));
+  const U = new Unlocks(S, '');
+  U.grant('paperDouble');
+  const C = new Cosmetics(S, R, '', { unlocks: U });
+  C.selectMetal('steel');
+  const B = new Bindings(S);
+  B.bindKey('dodge', 'KeyQ');
+  S.setItem(SAVE_KEYS.touch, JSON.stringify({ pos: 'high', size: 'l', layout: 'split', hold: true, off: [12, -8] }));
+  S.setItem(SAVE_KEYS.whatsNew, JSON.stringify(['e1']));
+  S.setItem(SAVE_KEYS.telemetry, JSON.stringify({ cinderwood: { attempts: 2, deaths: 0, wins: 2, killedBy: {}, moves: {} } }));
+
+  const bundle = sv.exportSave();
+  assert(
+    bundle.format === SAVE_FORMAT &&
+      bundle.v === SAVE_VERSION &&
+      typeof bundle.savedAt === 'string' &&
+      bundle.data.records?.levels?.cinderwood &&
+      Array.isArray(bundle.data.unlocks) &&
+      bundle.data.unlocks.includes('paperDouble') &&
+      bundle.data.cosmetics?.metal === 'steel' &&
+      bundle.data.bindings?.kb?.dodge?.[0] === 'KeyQ' &&
+      bundle.data.touch?.layout === 'split' &&
+      bundle.data.settings?.musicVol === 0.6,
+    'exportSave bundles all progression and settings under versioned envelope',
+  );
+  const jsonText = JSON.stringify(bundle);
+
+  // reject invalid / future / corrupt imports without mutating target storage
+  const S2 = store();
+  S2.setItem('unrelated.key', 'stay');
+  const svDest = new SaveStore(S2);
+  svDest.saveSettings({ musicVol: 0.9 });
+  assert(svDest.importSave('{bad').ok === false, 'importSave rejects malformed JSON');
+  assert(svDest.importSave({ format: 'other', v: 1, data: {} }).ok === false, 'importSave rejects foreign save format');
+  assert(svDest.importSave({ format: SAVE_FORMAT, v: SAVE_VERSION + 99, data: {} }).ok === false, 'importSave rejects unsupported future version');
+  assert(Math.abs(svDest.loadSettings().musicVol - 0.9) < 1e-6, 'rejected import leaves destination settings untouched');
+
+  // valid import restores every store in fresh storage
+  const impRes = svDest.importSave(jsonText);
+  assert(impRes.ok === true && impRes.sections.length >= 6, 'importSave restores all valid sections into clean storage');
+  assert(new Records(S2).best('cinderwood')?.bestTime?.timeMs === 42100, 'imported records reload faithfully');
+  assert(new Unlocks(S2, '').has('paperDouble'), 'imported unlocks reload faithfully');
+  assert(new Cosmetics(S2, new Records(S2), '').activeMetal() === 'steel', 'imported cosmetics reload faithfully');
+  assert(new Bindings(S2).codes('dodge')[0] === 'KeyQ', 'imported keybinds reload faithfully');
+  assert(svDest.loadSettings().shakeScale === 0.5 && svDest.loadSettings().musicVol === 0.6, 'imported settings reload faithfully');
+
+  // selective reset ('settings') vs full reset ('all')
+  svDest.clearAll('settings');
+  assert(svDest.loadSettings().musicVol === 1 && new Records(S2).best('cinderwood')?.bestTime?.timeMs === 42100, 'clearAll("settings") resets settings while preserving records');
+  svDest.clearAll('all');
+  assert(
+    new Records(S2).best('cinderwood') === null &&
+      !new Unlocks(S2, '').has('paperDouble') &&
+      new Bindings(S2).codes('dodge')[0] !== 'KeyQ' &&
+      S2.getItem(SAVE_KEYS.touch) === null &&
+      S2.getItem('unrelated.key') === 'stay',
+    'clearAll("all") wipes all game keys without removing unrelated browser keys',
+  );
+};
+
+// ---------------------------------------------------------------- runtime wiring (audio, shake, flow persistence, boot resolution)
+SCENARIOS.settingsRuntime = async () => {
+  out('\n== scenario SETTINGSRUNTIME (audio volume buses, camera shakeScale, GameFlow persistence, URL precedence & touch quality lock) ==');
+  const { SaveStore, resolveBootSettings } = await imp('src/game/save.js');
+  const { AudioEngine } = await imp('src/audio/audio.js');
+  const { TouchControls } = await imp('src/ui/touch.js');
+
+  // 1. AudioEngine independent Music / SFX volume + duck preservation
+  const aud = new AudioEngine({ events: null, level: null });
+  assert(aud.musicVol === 1 && aud.sfxVol === 1 && aud.muted === false, 'AudioEngine starts with full musicVol/sfxVol and unmuted');
+  assert(Math.abs(aud.setMusicVolume(0.35) - 0.35) < 1e-6 && Math.abs(aud.setSfxVolume(1.4) - 1) < 1e-6 && aud.setSfxVolume(-0.2) === 0, 'AudioEngine clamps musicVol and sfxVol cleanly');
+  const makeGain = (v = 1) => ({ gain: { value: v, targets: [], setTargetAtTime(x) { this.value = x; this.targets.push(x); }, cancelScheduledValues() {}, setValueAtTime(x) { this.value = x; } } });
+  aud.ctx = { currentTime: 10 };
+  aud._openHz = 20000;
+  aud.master = makeGain(0.72).gain ? makeGain(0.72) : null;
+  aud.duck = { frequency: { value: 20000, setTargetAtTime() {} } };
+  aud.musicBus = makeGain(0.42);
+  aud.sfxBus = makeGain(1);
+  aud.ambientBus = makeGain(0.55);
+  aud.cueBus = makeGain(1);
+  aud.uiBus = makeGain(0.8);
+  aud.reverbOut = makeGain(0.6);
+  aud.setMusicVolume(0.5);
+  aud.setSfxVolume(0.25);
+  assert(Math.abs(aud.musicBus.gain.value - 0.42 * 0.5) < 1e-6, 'musicBus reflects BUS.music * musicVol');
+  assert(Math.abs(aud.sfxBus.gain.value - 0.25) < 1e-6 && Math.abs(aud.ambientBus.gain.value - 0.55 * 0.25) < 1e-6 && Math.abs(aud.reverbOut.gain.value - 0.6 * 0.25) < 1e-6 && Math.abs(aud.uiBus.gain.value - 0.8 * 0.25) < 1e-6, 'sfxVol scales sfx, ambient, cue, reverb, and ui buses');
+  aud._duck(true);
+  assert(Math.abs(aud.musicBus.gain.value - 0.42 * 0.5 * 0.6) < 1e-6, 'pause duck multiplies active musicVol without clobbering user volume');
+  aud.setMusicVolume(0.8);
+  assert(Math.abs(aud.musicBus.gain.value - 0.42 * 0.8 * 0.6) < 1e-6, 'updating musicVol while paused respects active pause duck');
+
+  // 2. CameraRig shakeScale
+  const rig = new CameraRig({});
+  assert(rig.shakeScale === 1, 'CameraRig defaults shakeScale to 1');
+  rig.setShakeScale(0.5);
+  rig.addTrauma(0.6);
+  assert(Math.abs(rig.trauma - 0.3) < 1e-6, 'CameraRig scales trauma by shakeScale = 0.5');
+  rig.setShakeScale(0);
+  rig.addTrauma(0.8);
+  assert(Math.abs(rig.trauma - 0.3) < 1e-6, 'CameraRig adds zero trauma when shakeScale = 0');
+  rig.setShakeScale(3);
+  assert(rig.shakeScale === 1, 'CameraRig clamps shakeScale into 0..1');
+
+  // 3. GameFlow setters persist to SaveStore & update audio/cameraRig
+  const S = store();
+  const sv = new SaveStore(S);
+  const ev = new Events();
+  const settings = { quality: CONFIG.defaultQuality, qualityPicked: false, autoQuality: true, fpsCap: null, shakeScale: 1, showFps: false };
+  const flowGame = {
+    THREE,
+    CONFIG,
+    state: 'paused',
+    events: ev,
+    save: sv,
+    settings,
+    audio: aud,
+    cameraRig: rig,
+    autoQ: { reset() {} },
+    applyQuality() {},
+    player: { hp: 100, maxHp: 100, flasks: 3, maxFlasks: 3 },
+    dragon: {},
+    hud: {},
+  };
+  const flow = new GameFlow(flowGame);
+  flowGame.flow = flow;
+  flow.cycleQuality();
+  flow.toggleFpsCap();
+  flow.toggleMute();
+  flow.setMusicVolume(0.4);
+  flow.setSfxVolume(0.6);
+  flow.setShakeScale(0.5);
+  flow.toggleShowFps(true);
+  const persisted = new SaveStore(S).loadSettings();
+  assert(
+    persisted.quality === 0 &&
+      persisted.autoQuality === false &&
+      persisted.qualityPicked === true &&
+      persisted.fpsCap === true &&
+      persisted.muted === true &&
+      Math.abs(persisted.musicVol - 0.4) < 1e-6 &&
+      Math.abs(persisted.sfxVol - 0.6) < 1e-6 &&
+      persisted.shakeScale === 0.5 &&
+      persisted.showFps === true &&
+      rig.shakeScale === 0.5,
+    'GameFlow mutations persist immediately via SaveStore',
+  );
+
+  // 4. resolveBootSettings respects explicit URL query overrides without mutating storage
+  const bootOverride = resolveBootSettings(sv, '?autoq=1&fpscap=0');
+  assert(bootOverride.autoQuality === true && bootOverride.fpsCap === false && Math.abs(bootOverride.musicVol - 0.4) < 1e-6, 'resolveBootSettings applies explicit URL flags over saved preferences');
+  assert(new SaveStore(S).loadSettings().autoQuality === false && new SaveStore(S).loadSettings().fpsCap === true, 'URL overrides do not clobber stored browser settings');
+
+  // 5. TouchControls preserves player-picked high quality across touch activation while untouched defaults still adapt
+  const tcLocked = new TouchControls({ settings: { quality: 2, qualityPicked: true, autoQuality: false }, applyQuality() {}, cameraRig: null, hud: null });
+  tcLocked.setActive(true);
+  assert(tcLocked.game.settings.quality === 2, 'TouchControls keeps explicit player quality choice when qualityPicked is true');
+  const tcAuto = new TouchControls({ settings: { quality: CONFIG.defaultQuality, qualityPicked: false, autoQuality: false }, applyQuality() {}, cameraRig: null, hud: null });
+  tcAuto.setActive(true);
+  assert(tcAuto.game.settings.quality === CONFIG.defaultQualityTouch, 'TouchControls still selects touch preset when no quality was manually picked');
+};
+
+// ---------------------------------------------------------------- SettingsPanel UI, Title/Pause/Esc/Save flows
+SCENARIOS.settingsUi = async () => {
+  out('\n== scenario SETTINGSUI (SettingsPanel modal: controls, volume, shake, save export/import/reset, Pause & Title integration) ==');
+  const { fireWin } = await import('./shim.mjs');
+  const { SettingsPanel } = await imp('src/ui/settingsPanel.js');
+  const { PauseMenu } = await imp('src/ui/screens.js');
+  const { SaveStore, SAVE_FORMAT, SETTINGS_KEY } = await imp('src/game/save.js');
+  const { AudioEngine } = await imp('src/audio/audio.js');
+  const { setLook } = globalThis.__lookMod;
+
+  ui.children.length = 0;
+  resetWindow();
+  setLook('menu', 'c');
+
+  const S = store();
+  const sv = new SaveStore(S);
+  const R = new Records(S);
+  R.add(buildRecord({ kind: 'boss', level: 'cinderwood', timeMs: 39500, deaths: 0, maxHp: 160, gameVersion: 't' }));
+  const aud = new AudioEngine({ events: null, level: null });
+  const rig = new CameraRig({});
+  let appliedSaved = 0;
+  let remapOpened = 0;
+  let pauseRefreshed = 0;
+
+  const game = {
+    CONFIG,
+    state: 'paused',
+    save: sv,
+    records: R,
+    audio: aud,
+    cameraRig: rig,
+    autoQ: { scale: 1, reset() {} },
+    settings: sv.loadSettings(),
+    applyQuality() {},
+    applySavedState() {
+      appliedSaved++;
+      R.reload();
+      this.settings = sv.loadSettings();
+      aud.muted = this.settings.muted;
+      aud.setMusicVolume(this.settings.musicVol);
+      aud.setSfxVolume(this.settings.sfxVol);
+      rig.setShakeScale(this.settings.shakeScale);
+    },
+    hud: {
+      remapUi: { open() { remapOpened++; } },
+    },
+  };
+  game.flow = new GameFlow({ ...game, THREE, events: new Events(), player: { hp: 100, maxHp: 100, flasks: 3, maxFlasks: 3 }, dragon: {} });
+  const settingsUi = new SettingsPanel(game, ui);
+  game.hud.settingsUi = settingsUi;
+  const pauseUi = new PauseMenu(game, ui, null, settingsUi);
+  const origRefresh = pauseUi.refresh.bind(pauseUi);
+  pauseUi.refresh = () => { pauseRefreshed++; origRefresh(); };
+  game.hud.pauseUi = pauseUi;
+
+  // PauseMenu button contract: RESUME[0], btnQuality[1], btnSettings after btnControls, btnQuit LAST
+  assert(
+    pauseUi.buttons[1] === pauseUi.btnQuality &&
+      pauseUi.btnSettings &&
+      pauseUi.buttons.indexOf(pauseUi.btnSettings) > pauseUi.buttons.indexOf(pauseUi.btnControls) &&
+      pauseUi.buttons.at(-1) === pauseUi.btnQuit,
+    'PauseMenu places SETTINGS & SAVE after CONTROLS while preserving Quality[1] and Quit last',
+  );
+
+  pauseUi.show(true);
+  pauseUi.btnSettings.click();
+  assert(settingsUi.on && pauseUi.root.classList.contains('settings'), 'clicking SETTINGS & SAVE opens SettingsPanel over PauseMenu');
+
+  // adjust settings controls
+  const findRow = (id) => settingsUi.rows.find((r) => r.id === id)?.btn ?? null;
+  findRow('sound').click();
+  assert(aud.muted === true && sv.loadSettings().muted === true, 'SOUND row toggles mute and persists');
+  settingsUi.stepValue('musicVol', -1);
+  assert(Math.abs(aud.musicVol - 0.9) < 1e-6 && Math.abs(sv.loadSettings().musicVol - 0.9) < 1e-6, 'MUSIC VOLUME step down lowers musicVol to 90% and persists');
+  settingsUi.stepValue('sfxVol', -1);
+  assert(Math.abs(aud.sfxVol - 0.9) < 1e-6 && Math.abs(sv.loadSettings().sfxVol - 0.9) < 1e-6, 'SFX VOLUME step down lowers sfxVol to 90% and persists');
+  findRow('shakeScale').click();
+  assert(rig.shakeScale === 0.5 && sv.loadSettings().shakeScale === 0.5, 'SCREEN SHAKE cycles FULL -> REDUCED (50%) cleanly');
+  findRow('shakeScale').click();
+  assert(rig.shakeScale === 0 && sv.loadSettings().shakeScale === 0, 'SCREEN SHAKE cycles REDUCED -> OFF (0%) cleanly');
+  findRow('quality').click();
+  assert(sv.loadSettings().autoQuality === false && sv.loadSettings().quality === 0, 'GRAPHICS QUALITY cycles and persists via GameFlow');
+  findRow('showFps').click();
+  assert(game.settings.showFps === true && sv.loadSettings().showFps === true, 'SHOW FPS toggles and persists');
+
+  // CONTROLS shortcut closes settings and opens remapUi
+  findRow('controls').click();
+  assert(!settingsUi.on && remapOpened === 1, 'CONTROLS button closes SettingsPanel and opens RemapPanel');
+
+  // re-open for export/import/reset
+  settingsUi.open();
+  settingsUi.btnExport.click();
+  const exported = settingsUi.ioArea.value;
+  const parsed = JSON.parse(exported);
+  assert(parsed.format === SAVE_FORMAT && parsed.data?.records?.levels?.cinderwood && Math.abs(parsed.data?.settings?.musicVol - 0.9) < 1e-6, 'EXPORT SAVE writes valid versioned save JSON to tray');
+
+  // invalid import fails safely without wiping current settings
+  settingsUi.ioArea.value = '{broken-json';
+  settingsUi.btnApplyImport.click();
+  assert(settingsUi.hint.classList.contains('warn') && Math.abs(sv.loadSettings().musicVol - 0.9) < 1e-6, 'invalid import shows warning without corrupting save');
+
+  // valid modified import applies cleanly
+  parsed.data.settings.musicVol = 0.3;
+  parsed.data.settings.shakeScale = 1;
+  settingsUi.ioArea.value = JSON.stringify(parsed);
+  settingsUi.btnApplyImport.click();
+  assert(appliedSaved === 1 && Math.abs(aud.musicVol - 0.3) < 1e-6 && rig.shakeScale === 1, 'valid import restores bundle and invokes applySavedState');
+
+  // two-step reset confirmation
+  settingsUi.btnReset.click();
+  assert(S.getItem(SETTINGS_KEY) !== null && settingsUi.btnReset.classList.contains('confirm'), 'first RESET click arms confirmation without wiping');
+  settingsUi.btnReset.click();
+  assert(S.getItem(SETTINGS_KEY) === null && R.best('cinderwood') === null && aud.musicVol === 1, 'second RESET click wipes all saves and restores defaults');
+
+  // Escape closes SettingsPanel cleanly & refreshes PauseMenu
+  const escSwallowed = fireWin('keydown', { code: 'Escape' });
+  assert(escSwallowed === true && !settingsUi.on && !pauseUi.root.classList.contains('settings') && pauseRefreshed >= 1, 'Escape closes SettingsPanel without escaping PauseMenu');
+
+  // TitleMenu + classic TitleScreen integration with settingsUi
+  const levels = LEVELS.map((L) => ({ id: L.id, name: L.name, sub: L.sub, boss: L.boss }));
+  const stage = { levels, current: 'cinderwood', pick() {}, begin() {} };
+  const news = { open() {}, unseenCount: () => 0, onChange() {}, on: false };
+  const T = new TitleScreen(ui, true, stage, news, { bestFor: () => null, startRush() {} }, null, settingsUi);
+  const sBtn = T.navButtons.find((b) => b.dataset.level === 'settings');
+  assert(!!sBtn && T.navButtons.length === LEVELS.length + 4, 'TitleMenu with settings adds SETTINGS corner entry');
+  sBtn.click();
+  assert(settingsUi.on && T.holdsStart(), 'clicking SETTINGS on TitleMenu opens SettingsPanel and holds title start');
+  fireWin('keydown', { code: 'Escape' });
+  assert(!settingsUi.on && !T.holdsStart(), 'Escape closes SettingsPanel from TitleMenu cleanly');
+
+  setLook('menu', '0');
+  const T0 = new TitleScreen(ui, true, stage, news, { bestFor: () => null, startRush() {} }, null, settingsUi);
+  assert(!!T0.settingsButton, 'classic TitleScreen mounts SETTINGS utility button when provided');
+  T0.settingsButton.click();
+  assert(T0.holdsStart() && settingsUi.on, 'classic TitleScreen holds start while SettingsPanel is open');
+  settingsUi.close();
+
+  // GamepadControls drives SettingsPanel (D-pad down to MUSIC VOLUME, D-pad Left steps volume down, B closes)
+  const { GamepadControls } = await imp('src/ui/gamepad.js');
+  const pad = { id: 'Xbox Controller', mapping: 'standard', connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 })) };
+  game.state = 'paused';
+  game.input = { kbmT: -Infinity, lastTouch: -Infinity, setPad() {}, releasePad() {}, bindings: null };
+  const gp = new GamepadControls(game);
+  gp._poll = () => pad;
+  gp.update(1 / 60);
+  settingsUi.open();
+  gp.update(1 / 60);
+  // move down to index 1 (musicVol), press D-pad Left (button 14) to drop volume by 10%
+  const volBefore = aud.musicVol;
+  pad.buttons[13].pressed = true; gp.update(1 / 60); pad.buttons[13].pressed = false; gp.update(1 / 60);
+  pad.buttons[14].pressed = true; gp.update(1 / 60); pad.buttons[14].pressed = false; gp.update(1 / 60);
+  assert(settingsUi.on && Math.abs(aud.musicVol - (volBefore - 0.1)) < 1e-6, 'gamepad D-pad Left steps SettingsPanel music volume down by 10%');
+  // press B (button 1) closes SettingsPanel only
+  pad.buttons[1].pressed = true; gp.update(1 / 60); pad.buttons[1].pressed = false; gp.update(1 / 60);
+  assert(!settingsUi.on && game.state === 'paused', 'gamepad B closes SettingsPanel without unpausing');
+  setLook('menu', null);
+};
+
 globalThis.__lookMod = await imp('src/entities/enemies/duelist/lookSwitch.js');
 const WANT = SCEN === 'all' ? Object.keys(SCENARIOS) : SCEN.split(',');
 for (const name of WANT) {

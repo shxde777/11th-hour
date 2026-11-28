@@ -114,6 +114,12 @@ export class Records {
     this.saved = true; // false: the last write failed (kept for this page load)
   }
 
+  /** Re-read records from storage (after an import or wipe). */
+  reload() {
+    this.data = load(this.storage);
+    this.saved = true;
+  }
+
   best(level) {
     const e = this.data.levels[String(level)];
     return e ? { ...e } : null;

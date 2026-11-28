@@ -181,6 +181,16 @@ export class Cosmetics {
     this.urlTechnique = urlTechnique;
   }
 
+  /** Re-read saved cosmetics after a save import or reset. */
+  reload() {
+    const saved = loadSaved(this.storage);
+    this.look = saved.look;
+    this.sword = saved.sword;
+    this.metal = saved.metal;
+    this.slots = saved.slots;
+    this.technique = saved.technique === undefined ? (this.free ? DEFAULT_TECHNIQUE : null) : saved.technique;
+  }
+
   isLookUnlocked(id) {
     if (!Object.hasOwn(HERO_LOOKS, id)) return false;
     return this.free || !!OUTFIT_RULES[id]?.check(this.records);

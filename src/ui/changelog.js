@@ -19,6 +19,16 @@ export const RELEASES = [
     entries: [
       {
         date: '2026-11-28',
+        title: 'Unified Save System, Settings & Save Menu, Independent Volumes, and Screen Shake Control',
+        notes: [
+          'Added a Settings menu accessible from both the Title Screen and Pause Menu.',
+          'Added independent Music Volume and Sound Effects Volume controls alongside Sound Mute, Graphics Quality, 60 FPS Cap, and Show FPS, all saved automatically in your browser.',
+          'Added a Screen Shake accessibility toggle (Full, Reduced 50 percent, or Off) plus a direct shortcut to Control Remapping.',
+          'Added one-click Save Backup export (download or copy JSON), save import/restore, and two-step save reset across all records, unlocks, cosmetics, keybinds, and settings.',
+        ],
+      },
+      {
+        date: '2026-11-28',
         title: 'Spirit Gauge, Technique Slot, and Usable Boss Rewards (Paper Double, Skybreak Cut, Veiled Shell)',
         notes: [
           'Added a Spirit gauge under your guard meter that builds from parries, perfect dodges, clashes and sword hits.',

@@ -200,6 +200,31 @@ export class GamepadControls {
       if (dy) N.scroll(dy * 520 * Math.max(0, Math.min(0.1, Number.isFinite(realDt) ? realDt : 0)));
       return;
     }
+    const S = g.hud?.settingsUi;
+    if (S?.on) {
+      inp.setPad('@pause', false);
+      if (pressed(B.B) || pressed(B.START)) {
+        S.close();
+        this._blockHeld();
+        return;
+      }
+      const list = S.navButtons ?? [];
+      this._useList('settings');
+      if (this.focus < 0 || this.focus >= list.length) this.focus = 0;
+      const step = this._navStep(realDt, this.eff[B.UP] || ly < -0.5, this.eff[B.DOWN] || ly > 0.5);
+      if (step && list.length) this.focus = (this.focus + step + list.length) % list.length;
+      this._showFocus(list);
+      const dx = pressed(B.LEFT) ? -1 : pressed(B.RIGHT) ? 1 : 0;
+      if (dx && list[this.focus] && S.stepValue?.(list[this.focus], dx)) {
+        this._blockHeld();
+        return;
+      }
+      if (pressed(B.A) && list.length) {
+        this._press(list[this.focus]);
+        this._blockHeld();
+      }
+      return;
+    }
     if (g.state === 'paused') {
       const R = g.hud?.remapUi;
       if (R?.on) {
@@ -357,7 +382,10 @@ export class GamepadControls {
   _stageButtons() {
     const T = this.game.hud?.titleUi;
     const list = T?.stageButtons ?? [];
-    return T?.newsButton ? [...list, T.newsButton] : list;
+    const out = [...list];
+    if (T?.settingsButton) out.push(T.settingsButton);
+    if (T?.newsButton) out.push(T.newsButton);
+    return out;
   }
 
   _press(b) {

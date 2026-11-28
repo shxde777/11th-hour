@@ -107,6 +107,9 @@ export class AudioEngine {
     this.ctx = null;
     this.muted = false;
     this.volume = 0.8;
+    this.musicVol = 1;
+    this.sfxVol = 1;
+    this._stilled = false;
     this.musicMode = 'none';
     this.music = null; // active music layer
     this.ambience = null;
@@ -452,6 +455,35 @@ export class AudioEngine {
     return this.volume;
   }
 
+  setMusicVolume(v) {
+    this.musicVol = clamp(num(v, this.musicVol), 0, 1);
+    this._applyVolumes(0.04);
+    return this.musicVol;
+  }
+
+  setSfxVolume(v) {
+    this.sfxVol = clamp(num(v, this.sfxVol), 0, 1);
+    this._applyVolumes(0.04);
+    return this.sfxVol;
+  }
+
+  _musicGain(mult = 1) {
+    return BUS.music * this.musicVol * mult;
+  }
+
+  _applyVolumes(tau = 0.04) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime ?? 0;
+    const duckMult = this._ducked ? 0.6 : this._stilled ? 0.3 : 1;
+    const set = (node, level) => node?.gain?.setTargetAtTime?.(level, now, tau);
+    set(this.musicBus, this._musicGain(duckMult));
+    set(this.sfxBus, BUS.sfx * this.sfxVol);
+    set(this.ambientBus, BUS.ambient * this.sfxVol);
+    set(this.cueBus, BUS.cue * this.sfxVol);
+    set(this.uiBus, BUS.ui * this.sfxVol);
+    set(this.reverbOut, BUS.reverb * this.sfxVol);
+  }
+
   // --- graph --------------------------------------------------------------------------------
 
   _build() {
@@ -492,18 +524,19 @@ export class AudioEngine {
       g.connect(dest);
       return g;
     };
-    this.sfxBus = bus(BUS.sfx, this.mix);
+    this.sfxBus = bus(BUS.sfx * this.sfxVol, this.mix);
     this.musicDip = bus(1, this.mix);
     this.thumpDip = bus(1, this.musicDip); // a heavy blow's short dip (thump.js); multiplies with the rest
-    this.musicBus = bus(BUS.music, this.thumpDip);
-    this.ambientBus = bus(BUS.ambient, this.mix);
-    this.cueBus = bus(BUS.cue, this.duck);
-    this.uiBus = bus(BUS.ui, this.master);
+    this.musicBus = bus(this._musicGain(1), this.thumpDip);
+    this.ambientBus = bus(BUS.ambient * this.sfxVol, this.mix);
+    this.cueBus = bus(BUS.cue * this.sfxVol, this.duck);
+    this.uiBus = bus(BUS.ui * this.sfxVol, this.master);
 
     this.reverb = ctx.createConvolver();
     this.reverb.buffer = createImpulse(ctx, 2.8);
     this.reverbIn = ctx.createGain();
-    this.reverbIn.connect(this.reverb).connect(bus(BUS.reverb, this.mix));
+    this.reverbOut = bus(BUS.reverb * this.sfxVol, this.mix);
+    this.reverbIn.connect(this.reverb).connect(this.reverbOut);
 
     this.ambience = new ForestAmbience(this);
     this.air = new Air(this); // the sound of the air (?life=air): no node until the piece is on
@@ -534,13 +567,14 @@ export class AudioEngine {
     if (!this.ctx || !this.duck) return;
     const now = this.ctx.currentTime;
     this.duck.frequency.setTargetAtTime(on ? DUCK_HZ : this._openHz, now, on ? 0.05 : 0.12);
-    this.musicBus.gain.setTargetAtTime(BUS.music * (on ? 0.6 : 1), now, 0.1);
+    this.musicBus?.gain?.setTargetAtTime?.(this._musicGain(on ? 0.6 : this._stilled ? 0.3 : 1), now, 0.1);
   }
 
   /** The stillness before a draw (the Sheathed): the music drops low while his hand is on the hilt. */
   _stillDuck(on) {
+    this._stilled = !!on;
     if (!this.ctx || !this.musicBus || this._ducked) return;
-    this.musicBus.gain.setTargetAtTime(BUS.music * (on ? 0.3 : 1), this.ctx.currentTime, on ? 0.12 : 0.3);
+    this.musicBus.gain.setTargetAtTime(this._musicGain(on ? 0.3 : 1), this.ctx.currentTime, on ? 0.12 : 0.3);
   }
 
   /** THE FALL (Xin Yi): the music drops to silence while he lies, and comes back `lie` s later (on its
@@ -549,8 +583,8 @@ export class AudioEngine {
     if (!this.ctx || !this.musicBus || this._ducked) return;
     const now = this.ctx.currentTime, g = this.musicBus.gain;
     holdAt(g, now);
-    g.setTargetAtTime(BUS.music * 0.02, now, 0.08);
-    g.setTargetAtTime(BUS.music, now + clamp(num(lie, 2.2), 0.3, 5), 0.6);
+    g.setTargetAtTime(this._musicGain(0.02), now, 0.08);
+    g.setTargetAtTime(this._musicGain(1), now + clamp(num(lie, 2.2), 0.3, 5), 0.6);
   }
 
   /** Ghostep: low-pass + duck the world mix for `hold` real seconds, then release. */

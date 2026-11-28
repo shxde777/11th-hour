@@ -29,6 +29,8 @@ and `file://` falls back to procedural WebAudio).
 
 **Armory (Craft / Look):** open **ARMORY** on the title screen (top-right corner) to mix and match individual gear slots (`Weapon`, `Helm`, `Shoulders`, `Chest`, `Gloves`, `Waist`, `Boots`, `Cloak`), apply any of 12 armor metal finishes (`Iron`, `Steel`, `Bronze`, `Silver`, `Gold`, `Moonsteel`, `Nightglass`, `Bloodiron`, `Ossite`, `Emberstone`, `Dragonscale`), equip unlocked martial techniques (`Paper Double`, `Skybreak Cut`, `Veiled Shell`), and inspect your build in a live turn/zoom/pan 3D preview (saved locally in your browser).
 
+**Settings & Save Backup:** open **SETTINGS** on the title screen or **SETTINGS & SAVE** from the pause menu to adjust independent Music & SFX volume, Mute, Graphics Quality (`AUTO` / `LOW` / `MEDIUM` / `HIGH`), `60 FPS CAP`, Screen Shake strength (`FULL` / `REDUCED` / `OFF`), jump to keybind remapping, or export/import a versioned `.json` backup of all browser saves (`11th-hour.save` v1) and reset data cleanly.
+
 ## Controls
 | | |
 |---|---|

@@ -96,6 +96,13 @@ export class ChangelogPanel {
     else this.open();
   }
 
+  /** Re-read seen entry ids after a save import or reset. */
+  reload() {
+    this.seen = this._load();
+    this._mark();
+    for (const fn of this._listeners) this._guard(fn);
+  }
+
   markAllSeen() {
     let changed = false;
     for (const id of this.ids) {

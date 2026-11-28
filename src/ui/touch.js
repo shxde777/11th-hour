@@ -223,7 +223,7 @@ export class TouchControls {
     this.game.hud?.root?.classList?.toggle('ab-touch', on);
     if (this.ui) this.ui.root.style.display = on ? '' : 'none';
     const s = this.game.settings;
-    if (on && s && !s.autoQuality && !this._qualitySet && s.quality === CONFIG.defaultQuality) {
+    if (on && s && !s.qualityPicked && !s.autoQuality && !this._qualitySet && s.quality === CONFIG.defaultQuality) {
       // touch devices start on the light preset (unless the player already picked one; with AUTO on
       // the frame time picks the resolution: render/autoQuality.js)
       s.quality = CONFIG.defaultQualityTouch;
@@ -375,6 +375,21 @@ export class TouchControls {
     }
     if (!on) this._savePad();
     return on;
+  }
+
+  /** Reset the dragged pad back where PAD POSITION puts it. */
+  reload() {
+    this.padPos = 'mid';
+    this.padSize = 'm';
+    this.layout = 'classic';
+    this.holdAttack = false;
+    this.padOff = { x: 0, y: 0 };
+    this._loadPad();
+    const asked = urlPad();
+    if (asked.layout) this.layout = asked.layout;
+    if (asked.hold !== null) this.holdAttack = asked.hold;
+    this._padLayout();
+    if (this.stick.id === null) this._restStick();
   }
 
   /** Put the dragged pad back where PAD POSITION puts it. */

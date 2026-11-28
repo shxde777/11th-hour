@@ -68,6 +68,7 @@ export class CameraRig {
     /** The focus the camera looks at this frame (the damped follow focus + the keep-in-view pan). */
     this.focus = new THREE.Vector3();
     this.trauma = 0;
+    this.shakeScale = 1;
     this.t = 0;
     this.extraZoom = 0; // gameplay may push the camera out (e.g. boss framing), in meters
     // a cinematic moment (flow.cinematic): `zoom` m added to the distance (negative = in close) and
@@ -175,9 +176,17 @@ export class CameraRig {
     else if (Math.max(Math.abs(this.kickX), Math.abs(this.kickY), Math.abs(this.kickVX), Math.abs(this.kickVY)) < 1e-5) this.kickX = this.kickY = this.kickVX = this.kickVY = 0;
   }
 
+  /** Scale trauma impulses (0 = off, 0.5 = reduced, 1 = full). */
+  setShakeScale(scale) {
+    const n = Number(scale);
+    this.shakeScale = Number.isFinite(n) ? clamp(n, 0, 1) : 1;
+    return this.shakeScale;
+  }
+
   /** amount 0..1; stacks and decays. ~0.25 light hit, ~0.6 big slam. */
   addTrauma(amount) {
-    this.trauma = Math.min(1, this.trauma + amount);
+    if (!(amount > 0) || !(this.shakeScale > 0)) return;
+    this.trauma = Math.min(1, this.trauma + amount * this.shakeScale);
   }
 
   /**

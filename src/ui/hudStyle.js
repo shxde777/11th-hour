@@ -982,14 +982,26 @@ html.gcd-pad .kb-only, html.gcd-pad .tp-only { display: none !important; }
 .ab-news-notes li::before { content: '-'; position: absolute; left: 0; color: var(--ab-faint); }
 .ab-news-foot { display: flex; margin-top: 8px; }
 .ab-news-foot .ab-btn { justify-content: center; margin: 0; }
-/* the title's WHAT'S NEW button and the badges that count the unread entries */
-.ab-news-row { position: absolute; top: 14px; right: 16px; margin: 0; } /* a corner: the title's column stays as it was */
+/* the title's WHAT'S NEW & SETTINGS buttons and the badges that count the unread entries */
+.ab-news-row { position: absolute; top: 14px; right: 16px; margin: 0; display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .ab-touch .ab-news-row { top: max(8px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); }
 .ab-touch .ab-news-row .ab-btn { min-height: 32px; }
 .ab-news-btn { gap: 8px; }
 .ab-news-badge { display: none; color: #0b0d12; background: var(--ab-ember); font-size: 9px; font-weight: 700; letter-spacing: 0.12em; padding: 0 5px; }
 .ab-news-badge.on { display: inline-block; animation: ab-blink 1.8s ease-in-out infinite; }
 .ab-btn.has-new .v { color: var(--ab-ember); }
+
+/* ---------- SETTINGS & SAVE: src/ui/settingsPanel.js (title + pause menu) ---------- */
+.ab-pause.settings .ab-pause-panel { display: none; }
+.ab-settings { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(2, 3, 6, 0.7); z-index: 46; pointer-events: auto; }
+.ab-settings.on { display: flex; }
+.ab-settings-panel { width: min(460px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow-y: auto; padding: 18px 22px 14px; text-align: center; pointer-events: auto; background: rgba(6, 9, 14, 0.94); border: 1px solid rgba(207, 214, 230, 0.14); }
+.ab-settings-save { margin-top: 8px; flex-wrap: wrap; }
+.ab-settings-tray { display: none; margin-top: 8px; text-align: left; }
+.ab-settings-tray.on { display: block; }
+.ab-settings-io { width: 100%; box-sizing: border-box; min-height: 88px; resize: vertical; background: rgba(4, 6, 10, 0.9); color: var(--ab-ink); border: 1px solid rgba(207, 214, 230, 0.2); padding: 7px 9px; font: 10.5px/1.4 'Cascadia Mono', Consolas, monospace; outline: none; }
+.ab-settings-io:focus { border-color: var(--ab-ember); }
+.ab-settings-iobar { margin-top: 5px; }
 
 /* ---------- touch devices (src/ui/touch.js adds .ab-touch; desktop never gets it) ---------- */
 .ab-root:not(.ab-touch) .tp-only { display: none !important; }

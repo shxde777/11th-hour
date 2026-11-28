@@ -54,7 +54,8 @@ export class TitleScreen {
    *  it and carries its unread badge. */
   /** records (optional): { bestFor(id) → { grade, marks, timeMs, clears } | null, startRush() } — each
    *  level's best under its button and the BOSS RUSH entry (ADR-179; ?recLook=, ui/recordLooks.js). */
-  constructor(parent, visible, stage = null, news = null, records = null, gear = null) {
+  constructor(parent, visible, stage = null, news = null, records = null, gear = null, settings = null) {
+    this.settingsUi = settings;
     // ?menu=a|b|c: one of the new layouts (ui/titleMenu.js); none: the title as before
     this.menuLook = stage?.levels?.length > 1 ? menuNow() : null;
     if (this.menuLook) {
@@ -62,8 +63,9 @@ export class TitleScreen {
       this.stageButtons = [];
       this.records = records;
       this.newsButton = null;
+      this.settingsButton = null;
       this.current = stage.current;
-      this.menu = new TitleMenu(this, this.root, this.menuLook, stage, news, records, gear);
+      this.menu = new TitleMenu(this, this.root, this.menuLook, stage, news, records, gear, settings);
       this.logo = this.menu.logo;
       this._shimmerInit(GCD_LOGO);
       this._visibleInit(visible);
@@ -106,18 +108,27 @@ export class TitleScreen {
       }
       this.refreshRecords();
     }
-    // WHAT'S NEW: walked with the stage buttons on a pad (ui/gamepad.js), never starts the game
+    // WHAT'S NEW & SETTINGS: walked with the stage buttons on a pad (ui/gamepad.js), never starts the game
     this.newsButton = null;
-    if (news) {
+    this.settingsButton = null;
+    if (news || settings) {
       const row = el('div', 'ab-stage ab-news-row', null, this.root);
-      const b = button(row, 'ab-news-btn', () => news.open());
-      el('span', '', "WHAT'S NEW", b);
-      this.newsBadge = el('span', 'ab-news-badge', '', b);
-      this.newsButton = b;
-      this._news = news;
-      const sync = () => setBadge(this.newsBadge, news.unseenCount(), (n) => `${n} NEW`);
-      news.onChange(sync);
-      sync();
+      if (settings) {
+        const s = button(row, 'ab-news-btn', () => settings.open());
+        el('span', '', 'SETTINGS', s);
+        s.dataset.level = 'settings';
+        this.settingsButton = s;
+      }
+      if (news) {
+        const b = button(row, 'ab-news-btn', () => news.open());
+        el('span', '', "WHAT'S NEW", b);
+        this.newsBadge = el('span', 'ab-news-badge', '', b);
+        this.newsButton = b;
+        this._news = news;
+        const sync = () => setBadge(this.newsBadge, news.unseenCount(), (n) => `${n} NEW`);
+        news.onChange(sync);
+        sync();
+      }
     }
     el('div', 'ab-press kb-only', 'PRESS ANY KEY', inner);
     el('div', 'ab-press tp-only', 'TAP TO BEGIN', inner);
@@ -169,9 +180,9 @@ export class TitleScreen {
     return !!this.menu?.eats?.(code);
   }
 
-  /** The new layouts: the CONTROLS or ARMORY panel is open (a key or a click closes it, not starts the game). */
+  /** The new layouts / classic title modal panels open: a key or click must not start the game. */
   holdsStart() {
-    return !!(this.menu?.drawerOn || this.menu?.armoryOn);
+    return !!(this.menu?.drawerOn || this.menu?.armoryOn || this.settingsUi?.on);
   }
 
   /** The new layouts: the entry from `el` in direction (dx, dy) (ui/gamepad.js); null: none. */
@@ -276,7 +287,7 @@ export class TitleScreen {
 const QUIT_CONFIRM = 3; // s: QUIT TO TITLE's second press must come within this
 
 export class PauseMenu {
-  constructor(game, parent, news = null) {
+  constructor(game, parent, news = null, settings = null) {
     this.game = game;
     this.root = el('div', 'ab-pause', null, parent);
     const panel = el('div', 'ab-pause-panel ab-panel', null, this.root);
@@ -298,6 +309,10 @@ export class PauseMenu {
     this.btnControls = button(panel, 'ab-nontouch', () => game.hud?.remapUi?.open?.()); // no keys on a phone (unless a pad is in use)
     el('span', '', 'CONTROLS', this.btnControls);
     el('span', 'v', 'REMAP ›', this.btnControls);
+    // full audio, screen shake, save backup & reset (ui/settingsPanel.js)
+    this.btnSettings = button(panel, '', () => (settings ?? game.hud?.settingsUi)?.open?.());
+    el('span', '', 'SETTINGS & SAVE', this.btnSettings);
+    el('span', 'v', '›', this.btnSettings);
     // touch devices: fullscreen (hides the browser bars; Android also locks landscape), if supported
     const doc = globalThis.document;
     if (doc?.fullscreenEnabled && typeof doc.documentElement?.requestFullscreen === 'function') {
@@ -340,7 +355,7 @@ export class PauseMenu {
     this.quitVal = el('span', 'v', '›', this.btnQuit);
     this.quitArmed = 0;
     // the buttons in order, for the gamepad's menu focus (ui/gamepad.js)
-    this.buttons = [resume, this.btnQuality, this.btnMute, this.btnCap, this.btnControls, this.btnFull, this.btnPadPos, this.btnPadSize, this.btnPadLayout, this.btnPadHold, this.btnNews, this.btnQuit].filter(Boolean);
+    this.buttons = [resume, this.btnQuality, this.btnMute, this.btnCap, this.btnControls, this.btnSettings, this.btnFull, this.btnPadPos, this.btnPadSize, this.btnPadLayout, this.btnPadHold, this.btnNews, this.btnQuit].filter(Boolean);
     el('div', 'ab-sep', null, panel);
     controlsGrid(panel, 'kb').classList.add('kb-only');
     touchGrid(panel).classList.add('tp-only');

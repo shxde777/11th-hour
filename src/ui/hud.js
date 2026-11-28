@@ -12,6 +12,7 @@ import { NameTags } from './nameTags.js';
 import { ScreenProjector } from './project.js';
 import { ChangelogPanel } from './changelogPanel.js';
 import { RemapPanel } from './remap.js';
+import { SettingsPanel } from './settingsPanel.js';
 import { HelpPanel, PauseMenu, StatsPanel, TitleScreen } from './screens.js';
 import { gradeLookNow } from './recordLooks.js';
 import { TellEdges } from './tells.js';
@@ -110,9 +111,10 @@ export class Hud {
       reset: () => game.resetCosmetics?.(),
       preview: game.armoryPreview ?? null,
     } : null;
-    this.titleUi = new TitleScreen(this.root, titleOn, stage, this.newsUi, records, gear);
-    this.pauseUi = new PauseMenu(game, this.root, this.newsUi);
     this.remapUi = new RemapPanel(game, this.root);
+    this.settingsUi = new SettingsPanel(game, this.root);
+    this.titleUi = new TitleScreen(this.root, titleOn, stage, this.newsUi, records, gear, this.settingsUi);
+    this.pauseUi = new PauseMenu(game, this.root, this.newsUi, this.settingsUi);
     this.feed = new CombatFeed(game, this);
     this._ghostAt = -10;
 
@@ -412,6 +414,7 @@ export class Hud {
 
   showPause(on) {
     if (!on) {
+      this.settingsUi.close();
       this.remapUi.close();
       this.newsUi.close();
     }

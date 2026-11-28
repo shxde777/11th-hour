@@ -1388,10 +1388,9 @@ map, the cost budget, `npm run perf`); its open items stay there. This list is o
 - [ ] Licences on file for every shipped asset (music, sounds, font, libraries) and a credits screen
 
 ### S3 — Saves and settings that survive a wrapper
-- [ ] One save module in front of `localStorage` (records, unlocks, bindings, settings read it today
-      from several files); a versioned save format with migration
+- [x] One save module in front of `localStorage` (`src/game/save.js` `SaveStore`) unifying records, unlocks, cosmetics, bindings, touch layout, news seen state, telemetry, and `gcd.settings.v1` in a versioned format (`11th-hour.save` v1) with export, import, validation, and migration
 - [ ] Saves written to real files in the wrappers; Steam Cloud; iCloud / Google Play saves decided
-- [ ] Settings menu complete: volume, quality, keybinds, touch layout, language (M2's item)
+- [~] Settings menu: volume (`musicVol`, `sfxVol`, mute), quality (`AUTO / LOW / MEDIUM / HIGH`, `60 FPS CAP`), screen shake (`FULL / REDUCED / OFF`), keybinds shortcut, touch layout, and save backup/reset shipped (`src/ui/settingsPanel.js`); language selection awaits S6 localization
 
 ### S4 — Desktop: Steam
 - [ ] The wrapper chosen (Electron: the same Chromium everywhere, ~150 MB; Tauri: small, WebKit on
@@ -1416,8 +1415,7 @@ map, the cost budget, `npm run perf`); its open items stay there. This list is o
 ### S6 — For everyone
 - [ ] Text out of the code into a string table; Simplified Chinese first (the genre's audience),
       then Japanese / Korean; a font and atlas check for the HUD in each
-- [ ] Accessibility: colour-blind safe tells (blue / red carry a shape or sound too), a hold-to-guard
-      toggle, screen shake and flash strength, subtitles for spoken lines
+- [~] Accessibility: screen shake strength (`FULL` / `REDUCED` / `OFF`) shipped in `CameraRig` & Settings; colour-blind safe tells, hold-to-guard toggle, flash strength, and subtitles remain open
 - [ ] Crash and error reporting from the wrappers (opt-in), so a frozen frame on a player's device is seen
 - [ ] A release checklist: every level on every target device, the cost budget, the WebKit pass
 
@@ -1434,7 +1432,7 @@ map, the cost budget, `npm run perf`); its open items stay there. This list is o
 - [ ] The grade's thresholds tuned once the owner has played them (rankTuning.js)
 - [ ] More duelists from the roster (The Moth, The Bell-Warden, The Calligrapher, The Iron Abbot)
 - [ ] Regular mobs (2–3 types) on the approaches, using the shared combat system and tell rules
-- [ ] Save / load (localStorage), settings menu (keybinds, volume, quality)
+- [x] Save / load (`localStorage`), settings menu (keybinds, volume, quality, screen shake, save backup/reset via `src/game/save.js` & `src/ui/settingsPanel.js`)
 - ~~Character stats, levels, XP; loot rarity~~ (dropped: fixed rewards, ADR-059)
 
 ## M3 — World (v0.4)

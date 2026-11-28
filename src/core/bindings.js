@@ -172,6 +172,20 @@ export class Bindings {
     return ACTIONS.every((a) => (!a.kb || which === 'pad' || same(this.codes(a.id), a.kb)) && (!a.pad || which === 'kb' || same(this.buttons(a.id), a.pad)));
   }
 
+  /** Reload persisted bindings from storage without saving (after import/wipe). */
+  reload() {
+    this.reset(false);
+    this._load();
+    this.version++;
+    for (const fn of this._listeners) {
+      try {
+        fn(this);
+      } catch (err) {
+        console.error('[bindings] listener failed', err);
+      }
+    }
+  }
+
   /** fn() after every change. Returns an unsubscribe function. */
   onChange(fn) {
     this._listeners.add(fn);

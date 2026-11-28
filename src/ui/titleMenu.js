@@ -46,13 +46,14 @@ export class TitleMenu {
   /** screen: the TitleScreen (its `stageButtons` / `navButtons` / `newsButton` are filled here).
    *  stage: { levels: [{ id, name, sub, boss }], current, pick(id), begin() }; news: the WHAT'S NEW
    *  panel; records: { bestFor(id), startRush() }. */
-  constructor(screen, root, look, stage, news, records, gear = null) {
+  constructor(screen, root, look, stage, news, records, gear = null, settings = null) {
     this.screen = screen;
     this.root = root;
     this.look = look;
     this.stage = stage;
     this.records = records;
     this.gear = gear;
+    this.settings = settings;
     this.current = stage?.current ?? null;
     this.worlds = (stage?.levels ?? []).map((L, i) => ({ ...L, n: i + 1, names: bossNames(L.boss) }));
     this.entries = []; // { id, kind: 'world' | 'rush' | 'news' | 'ctrl', btn, ... }
@@ -208,6 +209,11 @@ export class TitleMenu {
       const G = this._entry(host, 'gear', 'gear', 'gm-x gm-small', () => this.armory(!this.armoryOn));
       el('span', 'gm-name', 'ARMORY', G.btn);
       this.gearButton = G.btn;
+    }
+    if (this.settings) {
+      const S = this._entry(host, 'settings', 'settings', 'gm-x gm-small', () => this.settings.open());
+      el('span', 'gm-name', 'SETTINGS', S.btn);
+      this.settingsButton = S.btn;
     }
   }
 
@@ -469,7 +475,7 @@ export class TitleMenu {
 
   /** The detail of the selection (the last world or the rush shown, if a news / controls / armory entry is it). */
   _detail(force) {
-    const id = this.sel === 'news' || this.sel === 'ctrl' || this.sel === 'gear' ? this._shown ?? this.current : this.sel ?? this.current;
+    const id = this.sel === 'news' || this.sel === 'ctrl' || this.sel === 'gear' || this.sel === 'settings' ? this._shown ?? this.current : this.sel ?? this.current;
     if (id === this._shown && !force) return;
     this._shown = id;
     const D = this.infoEl ?? this.detail;
@@ -595,7 +601,7 @@ export class TitleMenu {
   _key(e) {
     if (!e || !this.screen.visible) return;
     const code = e.code;
-    if (this.news?.on) return;
+    if (this.news?.on || this.settings?.on) return;
     if (this.armoryOn) {
       if (code === 'Escape') {
         this.armory(false);

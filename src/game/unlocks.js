@@ -64,6 +64,18 @@ export class Unlocks {
     this._save();
   }
 
+  /** Re-read unlocks from storage (after an import or wipe). */
+  reload() {
+    this.set.clear();
+    try {
+      const raw = this.storage?.getItem?.(UNLOCK_KEY);
+      const list = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(list)) for (const id of list) if (typeof id === 'string') this.set.add(id);
+    } catch {
+      /* blocked/corrupt: empty */
+    }
+  }
+
   _save() {
     try {
       this.storage?.setItem?.(UNLOCK_KEY, JSON.stringify([...this.set]));

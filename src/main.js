@@ -25,6 +25,7 @@ import { Eligibility } from './game/eligibility.js';
 import { HERO_LOOKS, LOOK_IDS, heroLookUrl } from './entities/player/gear/looks.js';
 import { SWORD_PARAM } from './entities/player/gear/index.js';
 import { Cosmetics } from './game/cosmetics.js';
+import { SaveStore, resolveBootSettings } from './game/save.js';
 import { Hud } from './ui/hud.js';
 import { ArmoryPreview } from './ui/armoryPreview.js';
 import { TouchControls } from './ui/touch.js';
@@ -38,7 +39,7 @@ import { heroPrint } from './entities/enemies/duelist/heroPrint.js';
 import { PerfReadout, perfFromSearch } from './dev/perfReadout.js';
 import { bootStep, bootDone, bootFail, fontSheetReady, travelNote } from './ui/bootLoader.js';
 import { precompile, warmDraw } from './render/precompile.js';
-import { AutoQuality, FramePacer, gpuTimer, fpsCapOn, autoFromSearch, capFromSearch, floorFromSearch } from './render/autoQuality.js';
+import { AutoQuality, FramePacer, gpuTimer, fpsCapOn, floorFromSearch } from './render/autoQuality.js';
 
 // Boot + main loop. Builds the shared `game` context every module receives (see ARCHITECTURE.md).
 
@@ -80,6 +81,8 @@ async function boot() {
   } catch {
     records = new Records(null);
   }
+  const save = new SaveStore(ls);
+  const bootSettings = resolveBootSettings(save, location.search);
   const unlocks = new Unlocks(ls, location.search);
   const cosmetics = new Cosmetics(ls, records, location.search, { unlocks });
   // the hero's outfit, blade, modular slot overrides, metal coating & technique (`gcd.cosmetics.v1` / URL params)
@@ -115,6 +118,7 @@ async function boot() {
     },
     // saved records, whether this page's run counts, the boss rush (game/records.js, eligibility.js,
     // rush.js; ADR-179): the flow's recorder reads them, the title shows the bests
+    save,
     records,
     cosmetics,
     eligibility: new Eligibility(location.search),
@@ -239,6 +243,38 @@ async function boot() {
       this.technique = this.cosmetics?.activeTechnique?.() ?? null;
       return true;
     },
+    applySavedState() {
+      this.records?.reload?.();
+      this.unlocks?.reload?.();
+      this.cosmetics?.reload?.();
+      this.input?.bindings?.reload?.();
+      this.touch?.reload?.();
+      this.hud?.newsUi?.reload?.();
+      this.settings = resolveBootSettings(this.save, location.search);
+      if (this.player && this.cosmetics) {
+        this.player.look = this.cosmetics.activeLook();
+        this.player.metal = this.cosmetics.activeMetal();
+        this.player.setLoadout(this.cosmetics.activeLoadout());
+        this.heroLook = this.player.look;
+        this.swordLook = this.cosmetics.activeSword();
+        this.metalLook = this.player.metal;
+        this.heroLoadout = this.player.loadout;
+        this.technique = this.cosmetics.activeTechnique();
+      }
+      if (this.audio) {
+        this.audio.muted = !!this.settings.muted;
+        this.audio._applyMaster?.(0.02);
+        this.audio.setMusicVolume?.(this.settings.musicVol);
+        this.audio.setSfxVolume?.(this.settings.sfxVol);
+      }
+      this.cameraRig?.setShakeScale?.(this.settings.shakeScale);
+      this.autoQ?.reset?.();
+      this.applyQuality?.();
+      this.hud?.titleUi?.refreshRecords?.();
+      this.hud?.pauseUi?.refresh?.();
+      this.hud?.settingsUi?.refresh?.();
+      return true;
+    },
     renderer,
     scene,
     fxScene,
@@ -263,7 +299,7 @@ async function boot() {
     hitstopScale: 1,
     mouseGround: new THREE.Vector3(),
     state: 'title',
-    settings: { quality: CONFIG.defaultQuality, showFps: false, autoQuality: autoFromSearch(location.search), fpsCap: capFromSearch(location.search) },
+    settings: bootSettings,
     /** Freeze-frame on impacts: time runs at `scale` for `seconds` of real time. The fighters hold
      *  the impact's pose; sparks and lights run on at CONFIG.render.fxLive of real time (fxDt). */
     hitstop(seconds, scale = 0.04) {
@@ -296,6 +332,10 @@ async function boot() {
   // what the hero has learned (ADR-146: One Breath, the Long Second, Paper Double, Skybreak Cut, Veiled Shell)
   game.unlocks = unlocks;
   game.audio = new AudioEngine(game);
+  game.audio.muted = !!game.settings.muted;
+  game.audio.setMusicVolume(game.settings.musicVol);
+  game.audio.setSfxVolume(game.settings.sfxVol);
+  game.cameraRig.setShakeScale(game.settings.shakeScale);
   game.player = new Player(game);
   game.fx.streak = new StreakFx(game); // the streak on the hero and in the world (player/streakFx.js)
   game.fx.rip = new TimeRip(game); // the flurry's cuts rip the picture (player/timeRip.js, ?rip=)

@@ -342,6 +342,8 @@ export class GameFlow {
     } else {
       s.quality = ((Math.round(finite(s.quality)) % n) + n + 1) % n;
     }
+    s.qualityPicked = true;
+    g?.save?.saveSettings?.({ quality: s.quality, autoQuality: !!s.autoQuality });
     this._try(() => g.applyQuality?.(), 'applyQuality');
     this._log(`Quality: ${s.autoQuality ? 'AUTO' : CONFIG.quality[s.quality].name}`, 'system');
   }
@@ -351,7 +353,43 @@ export class GameFlow {
     const g = this.game;
     if (!g.settings) return;
     g.settings.fpsCap = !fpsCapOn(g);
+    g?.save?.saveSettings?.({ fpsCap: g.settings.fpsCap });
     this._log(`${CONFIG.fpsCap.fps} fps cap: ${g.settings.fpsCap ? 'on' : 'off'}`, 'system');
+  }
+
+  setMusicVolume(v) {
+    const g = this.game;
+    const n = finite(Number(v), g.audio?.musicVol ?? 1);
+    const val = g.audio?.setMusicVolume ? g.audio.setMusicVolume(n) : clamp(n, 0, 1);
+    if (g.settings) g.settings.musicVol = val;
+    g?.save?.saveSettings?.({ musicVol: val });
+    return val;
+  }
+
+  setSfxVolume(v) {
+    const g = this.game;
+    const n = finite(Number(v), g.audio?.sfxVol ?? 1);
+    const val = g.audio?.setSfxVolume ? g.audio.setSfxVolume(n) : clamp(n, 0, 1);
+    if (g.settings) g.settings.sfxVol = val;
+    g?.save?.saveSettings?.({ sfxVol: val });
+    return val;
+  }
+
+  setShakeScale(scale) {
+    const g = this.game;
+    const n = finite(Number(scale), g.settings?.shakeScale ?? 1);
+    const val = g.cameraRig?.setShakeScale ? g.cameraRig.setShakeScale(n) : clamp(n, 0, 1);
+    if (g.settings) g.settings.shakeScale = val;
+    g?.save?.saveSettings?.({ shakeScale: val });
+    return val;
+  }
+
+  toggleShowFps(force) {
+    const g = this.game;
+    if (!g.settings) return false;
+    g.settings.showFps = force === undefined ? !g.settings.showFps : !!force;
+    g?.save?.saveSettings?.({ showFps: g.settings.showFps });
+    return g.settings.showFps;
   }
 
   /**
@@ -403,6 +441,8 @@ export class GameFlow {
   toggleMute() {
     const a = this.game.audio;
     this._try(() => a?.toggleMute?.(), 'audio.toggleMute');
+    if (this.game.settings) this.game.settings.muted = !!a?.muted;
+    this.game?.save?.saveSettings?.({ muted: !!a?.muted });
     this._log(a?.muted ? 'Sound muted.' : 'Sound on.', 'system');
   }
 
@@ -471,7 +511,7 @@ export class GameFlow {
     if (!inp) return;
     if (inp.pressed('F2')) this.cycleQuality();
     if (this._act('mute')) this.toggleMute();
-    if (inp.pressed('F3') && g.settings) g.settings.showFps = !g.settings.showFps;
+    if (inp.pressed('F3') && g.settings) this.toggleShowFps();
     if (this._act('help')) g.hud?.toggleHelp?.();
   }
 

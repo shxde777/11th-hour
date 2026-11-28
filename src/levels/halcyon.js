@@ -26,6 +26,7 @@ export const HALCYON = Object.freeze({
   }),
   buildSet: createHalcyonPlaza,
   createBoss: (game) => new Halcyon(game),
+  reward: Object.freeze({ id: 'skybreakCut', name: 'Skybreak Cut', line: 'Flash across the arena in an aerial slash that severs projectiles.', usable: true }),
   text: Object.freeze({
     arrive: ['The stair ends in rain and neon: a city that has not been built yet. One face smiles from every screen.', 'Rest at the bonfire to restore your flasks.'],
     stir: 'The smiling man in the sky looks down at you…',

@@ -584,12 +584,18 @@ SCENARIOS.cosmetics = async () => {
   const { Cosmetics, COSMETICS_KEY, FREE_ARMORY, CRAFT_TABS } = await imp('src/game/cosmetics.js');
   const { ARMOR_METALS, METAL_IDS, DEFAULT_METAL } = await imp('src/entities/player/gear/metals.js');
   const { DEFAULT_LOADOUT, SLOTS } = await imp('src/entities/player/gear/index.js');
+  const { TECHNIQUE_TUNE, ACTIVE_TECHNIQUES, PASSIVE_TECHNIQUES, getTechnique } = await imp('src/game/techniques.js');
+  const { Unlocks } = await imp('src/game/unlocks.js');
   const rec = (o) => buildRecord({ kind: 'boss', maxHp: 160, gameVersion: 't', ...o });
   const S = store();
   const R = new Records(S);
 
-  // free preview mode (current default): every outfit, blade, slot item, and metal is unlocked immediately
-  assert(Array.isArray(CRAFT_TABS) && CRAFT_TABS.length === SLOTS.length + 1, 'Craft tabs cover Look plus all 8 gear slots');
+  // techniques metadata + Unlocks ?tech= URL switches
+  assert(TECHNIQUE_TUNE.max === 100 && ACTIVE_TECHNIQUES.length === 3 && PASSIVE_TECHNIQUES.length === 2 && getTechnique('paperDouble')?.cost > 0, 'techniques catalog defines gauge tuning, 3 active techniques, and 2 passive stances');
+  assert(new Unlocks(store(), '?tech=paper').has('paperDouble') && new Unlocks(store(), '?tech=skybreak').has('skybreakCut') && new Unlocks(store(), '?tech=veil').has('veiledWard'), 'Unlocks supports ?tech=paper|skybreak|veil switches');
+
+  // free preview mode (current default): every outfit, blade, slot item, metal, and technique is unlocked immediately
+  assert(Array.isArray(CRAFT_TABS) && CRAFT_TABS.length === SLOTS.length + 2 && CRAFT_TABS.some((t) => t.id === 'technique'), 'Craft tabs cover Look, all 8 gear slots, and Technique');
   assert(METAL_IDS.length === 12 && DEFAULT_METAL === 'as-forged' && ARMOR_METALS.dragonscale?.sigil === 'V^>', '12 armor metals are registered with sigils');
   const Sfree = store();
   const Cfree = new Cosmetics(Sfree, R, '');
@@ -608,8 +614,20 @@ SCENARIOS.cosmetics = async () => {
   Cfree2.reset();
   assert(Cfree2.activeLook() === 'shroud' && Cfree2.activeSword() === 'today' && Cfree2.activeMetal() === 'as-forged' && SLOTS.every((s) => Cfree2.activeLoadout()[s] === (DEFAULT_LOADOUT[s] ?? null)), 'reset restores default look, blade, metal, and loadout');
 
+  // technique selection & gating in free vs gated mode
+  assert(Cfree.techniques().filter((t) => !t.passive && t.id !== null && t.unlocked).length === 3 && Cfree.activeTechnique() === 'paperDouble', 'free Armory unlocks all 3 active techniques and defaults to Paper Double');
+  assert(Cfree.selectTechnique('skybreakCut') === true && new Cosmetics(Sfree, R, '').activeTechnique() === 'skybreakCut', 'selected technique persists across reload');
+  assert(Cfree.selectTechnique(null) === true && Cfree.activeTechnique() === null, 'technique slot can be unequipped');
+  Cfree.reset();
+  assert(Cfree.activeTechnique() === 'paperDouble', 'reset restores default preview technique in free mode');
+
   // progression mode ({ free: false }): locked until earned
-  const C0 = new Cosmetics(S, R, '', { free: false });
+  const U0 = new Unlocks(S, '');
+  const C0 = new Cosmetics(S, R, '', { free: false, unlocks: U0 });
+  assert(C0.activeTechnique() === null && C0.selectTechnique('paperDouble') === false, 'gated mode locks active techniques until the keeper falls');
+  U0.grant('skybreakCut');
+  assert(C0.isTechniqueUnlocked('skybreakCut') && !C0.isTechniqueUnlocked('veiledWard') && C0.selectTechnique('skybreakCut') === true && C0.activeTechnique() === 'skybreakCut', 'unlocking Skybreak Cut allows equipping only that earned technique');
+  assert(new Cosmetics(S, R, '?technique=veiledWard', { free: false, unlocks: U0 }).activeTechnique() === 'veiledWard', '?technique= URL param overrides active technique for preview');
   assert(C0.activeLook() === 'shroud' && C0.activeSword() === 'today' && C0.activeMetal() === 'as-forged', 'fresh records default to Wanderer + default longsword + As Forged');
   assert(C0.isLookUnlocked('shroud') && !C0.isLookUnlocked('robe') && !C0.isLookUnlocked('swallow') && !C0.isLookUnlocked('warden'), 'only Wanderer outfit is unlocked initially');
   assert(C0.isSwordUnlocked('today') && !C0.isSwordUnlocked('sheet') && !C0.isSwordUnlocked('ribbon') && !C0.isSwordUnlocked('crescent'), 'only default sword is unlocked initially');
@@ -670,13 +688,15 @@ SCENARIOS.armory = async () => {
   out('\n== scenario ARMORY (Craft-style Armory modal: slot tabs, armor metals, live equip, 3D preview hook, Esc & mutual exclusion) ==');
   const { fireWin } = await import('./shim.mjs');
   const { Cosmetics } = await imp('src/game/cosmetics.js');
+  const { Unlocks } = await imp('src/game/unlocks.js');
   const { setLook } = globalThis.__lookMod;
   const text = (n) => n.textContent;
   const levels = LEVELS.map((L) => ({ id: L.id, name: L.name, sub: L.sub, boss: L.boss }));
   const S = store();
   const R = new Records(S);
-  const C = new Cosmetics(S, R, '', { free: false });
-  const picks = { looks: [], swords: [], slots: [], metals: [], resets: 0, previewActive: [], presets: [], attached: 0 };
+  const U = new Unlocks(S, '');
+  const C = new Cosmetics(S, R, '', { free: false, unlocks: U });
+  const picks = { looks: [], swords: [], slots: [], metals: [], techs: [], resets: 0, previewActive: [], presets: [], attached: 0 };
   const preview = {
     attach: () => { picks.attached++; },
     setActive: (on) => { picks.previewActive.push(!!on); },
@@ -688,6 +708,7 @@ SCENARIOS.armory = async () => {
     pickSword: (id) => { if (!C.selectSword(id)) return false; picks.swords.push(id); return true; },
     pickSlot: (slot, id) => { if (!C.selectSlot(slot, id)) return false; picks.slots.push([slot, id]); return true; },
     pickMetal: (id) => { if (!C.selectMetal(id)) return false; picks.metals.push(id); return true; },
+    pickTechnique: (id) => { if (!C.selectTechnique(id)) return false; picks.techs.push(id); return true; },
     reset: () => { C.reset(); picks.resets++; return true; },
     preview,
   };
@@ -716,7 +737,7 @@ SCENARIOS.armory = async () => {
   };
   const btns0 = collectBtns(T.menu.armoryEl);
   const tabBtns = btns0.filter((b) => b.dataset?.armoryTab);
-  assert(tabBtns.length === 9 && tabBtns.some((b) => b.dataset.armoryTab === 'chest') && tabBtns.some((b) => b.dataset.armoryTab === 'weapon'), 'Craft modal renders Look + all 8 gear slot tabs');
+  assert(tabBtns.length === 10 && tabBtns.some((b) => b.dataset.armoryTab === 'chest') && tabBtns.some((b) => b.dataset.armoryTab === 'weapon') && tabBtns.some((b) => b.dataset.armoryTab === 'technique'), 'Craft modal renders Look, all 8 gear slot tabs, and Technique');
 
   // locked robe preset & locked metal are disabled and show unlock requirements
   const robeBtn0 = btns0.find((b) => b.dataset?.cosmetic === 'look:robe');
@@ -759,6 +780,15 @@ SCENARIOS.armory = async () => {
   pauldronBtn.click();
   assert(C.activeLoadout().shoulders === 'wanderer.pauldron', 'picking individual shoulder piece mixes it into activeLoadout');
   assert(collectBtns(T.menu.armoryEl).find((b) => b.dataset?.cosmetic === 'slot:shoulders:wanderer.pauldron')?.classList.contains('on'), 'equipped slot item gets active .on highlight');
+
+  // Technique tab lists unlocked Paper Double (from Fox record) + passive stances, locks Skybreak Cut, equips Paper Double
+  collectBtns(T.menu.armoryEl).find((b) => b.dataset?.armoryTab === 'technique').click();
+  const tBtns = collectBtns(T.menu.armoryEl);
+  const pdBtn = tBtns.find((b) => b.dataset?.cosmetic === 'tech:paperDouble');
+  const sbBtn = tBtns.find((b) => b.dataset?.cosmetic === 'tech:skybreakCut');
+  assert(pdBtn && !pdBtn.disabled && sbBtn && sbBtn.disabled, 'Technique tab unlocks earned Paper Double while locking unearned Skybreak Cut');
+  pdBtn.click();
+  assert(picks.techs.at(-1) === 'paperDouble' && C.activeTechnique() === 'paperDouble', 'clicking Paper Double in Technique tab equips it');
 
   // camera preset & reset actions
   collectBtns(T.menu.armoryEl).find((b) => b.dataset?.armoryCam === 'back')?.click();

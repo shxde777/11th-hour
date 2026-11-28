@@ -1,11 +1,14 @@
-// What the hero has learned (ADR-146): the fixed rewards of the bosses, the smallest store the
-// technique system of ROADMAP M2 can later read. Saved per browser in localStorage (key
-// `gcd.unlocks.v1`, a JSON list of ids); a storage argument for tests (as Bindings takes one).
-// `?tech=draw` turns One Breath on without the kill, `?tech=none` off (this page load only).
-//   has(id) · grant(id) → true when it is new · all() → [ids] · clear()
-// Ids: 'oneBreath' (the Sheathed's draw-slash), 'longSecond' (Xin Yi's lean; ADR-158: ?tech=lean).
+// What the hero has learned (ADR-146): the fixed rewards of the bosses and techniques store.
+// Saved per browser in localStorage (`gcd.unlocks.v1`); accepts optional storage for tests.
+// `?tech=draw|lean|paper|skybreak|veil` enables one for testing; `?tech=none` clears all for this load.
 export const UNLOCK_KEY = 'gcd.unlocks.v1';
-const TECH = { draw: 'oneBreath', lean: 'longSecond' };
+const TECH = {
+  draw: 'oneBreath',
+  lean: 'longSecond',
+  paper: 'paperDouble',
+  skybreak: 'skybreakCut',
+  veil: 'veiledWard',
+};
 
 export class Unlocks {
   /** storage: a localStorage-like object, or null (nothing saved); search: the URL's query (?tech=). */

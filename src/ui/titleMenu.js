@@ -340,7 +340,7 @@ export class TitleMenu {
 
     const activeTab = tabs.find((t) => t.id === this.armoryTab);
     if (this.armoryListTitleEl) {
-      this.armoryListTitleEl.textContent = this.armoryTab === 'look' ? 'OUTFIT SETS' : `${(activeTab?.label ?? this.armoryTab).toUpperCase()} GEAR`;
+      this.armoryListTitleEl.textContent = this.armoryTab === 'look' ? 'OUTFIT SETS' : this.armoryTab === 'technique' ? 'MARTIAL TECHNIQUES' : `${(activeTab?.label ?? this.armoryTab).toUpperCase()} GEAR`;
     }
 
     if (this.armoryGridEl) {
@@ -356,6 +356,25 @@ export class TitleMenu {
           b.disabled = !item.unlocked;
           el('span', 'gm-arm-name', item.name, b);
           el('span', 'gm-arm-sub', item.unlocked ? (item.active ? 'EQUIPPED' : 'EQUIP PRESET') : item.hint, b);
+        }
+      } else if (this.armoryTab === 'technique') {
+        for (const item of snap.techniques ?? []) {
+          const cls = `gm-arm${item.active ? ' on' : ''}${!item.passive && !item.unlocked ? ' locked' : ''}${item.passive ? ' passive' : ''}`;
+          const key = item.id ?? 'none';
+          const b = button(this.armoryGridEl, cls, () => {
+            if (item.passive || !item.unlocked) return;
+            if (this.gear.pickTechnique?.(item.id) !== false) this.refreshGear();
+          });
+          b.dataset.cosmetic = `tech:${key}`;
+          b.disabled = item.passive || !item.unlocked;
+          el('span', 'gm-arm-name', item.sigil ? `${item.sigil} ${item.name}` : item.name, b);
+          const sub = item.passive
+            ? `${item.unlocked ? 'LEARNED' : item.hint} · ${item.cue}`
+            : item.unlocked
+              ? (item.id === null ? 'Unequip active technique' : `SP ${item.cost} · ${item.active ? 'EQUIPPED' : 'EQUIP'}`)
+              : item.hint;
+          el('span', 'gm-arm-sub', sub, b);
+          if (item.line) b.title = item.line;
         }
       } else {
         const list = snap.slots?.[this.armoryTab] ?? [];
@@ -380,7 +399,9 @@ export class TitleMenu {
       this.armorySummaryEl.textContent = '';
       for (const tab of tabs) {
         if (tab.id === 'look') continue;
-        const eq = (snap.slots?.[tab.id] ?? []).find((x) => x.active);
+        const eq = tab.id === 'technique'
+          ? (snap.techniques ?? []).find((x) => !x.passive && x.active)
+          : (snap.slots?.[tab.id] ?? []).find((x) => x.active);
         const row = button(this.armorySummaryEl, `gm-arm-srow${this.armoryTab === tab.id ? ' on' : ''}`, () => {
           this.armoryTab = tab.id;
           this.refreshGear();

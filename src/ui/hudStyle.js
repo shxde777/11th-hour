@@ -92,6 +92,13 @@ const CSS = `
 .ab-gbar.guard.open { animation: ab-guard-open 0.6s ease-out; }
 @keyframes ab-guard-open { 20% { filter: brightness(2.2) drop-shadow(0 0 6px #ff6a3d); } }
 .ab-gbar.crit .f { color: ${CYAN}; text-shadow: 0 0 7px ${rgba(CYAN, 0.8)}, ${SHADOW}; }
+.ab-gbar.spirit .f { color: #8ee8ff; text-shadow: 0 0 6px ${rgba(CYAN, 0.45)}, ${SHADOW}; }
+.ab-gbar.spirit .c { color: #e2f7ff; }
+.ab-gbar.spirit.ready .f { color: #c7f7ff; text-shadow: 0 0 9px ${rgba(CYAN, 0.9)}, ${SHADOW}; }
+.ab-gbar.spirit.cast { animation: ab-crit-glow 0.4s ease-out; }
+.ab-tech { font-size: 0.82em; letter-spacing: 0.1em; color: #8f9bb3; white-space: nowrap; }
+.ab-tech.ready { color: #9ff0ff; text-shadow: 0 0 6px ${rgba(CYAN, 0.65)}, ${SHADOW}; }
+.ab-tech.off { display: none; }
 .ab-gbar.boss .f { color: #d8463a; text-shadow: 0 0 8px rgba(216, 70, 58, 0.5), ${SHADOW}; }
 .ab-gbar.boss .c { color: #f0d29a; }
 .ab-boss.p2 .ab-gbar.boss .f { color: #ff9a45; text-shadow: 0 0 9px rgba(255, 138, 61, 0.6), ${SHADOW}; }

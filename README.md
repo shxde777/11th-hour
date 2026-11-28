@@ -27,7 +27,7 @@ npm run build      # rebuilds dist/index.html
 self-contained HTML file; recorded audio files sit in `dist/assets/audio/` when served over HTTP,
 and `file://` falls back to procedural WebAudio).
 
-**Armory (Craft / Look):** open **ARMORY** on the title screen (top-right corner) to mix and match individual gear slots (`Weapon`, `Helm`, `Shoulders`, `Chest`, `Gloves`, `Waist`, `Boots`, `Cloak`), apply any of 12 armor metal finishes (`Iron`, `Steel`, `Bronze`, `Silver`, `Gold`, `Moonsteel`, `Nightglass`, `Bloodiron`, `Ossite`, `Emberstone`, `Dragonscale`), and inspect your build in a live turn/zoom/pan 3D preview (saved locally in your browser).
+**Armory (Craft / Look):** open **ARMORY** on the title screen (top-right corner) to mix and match individual gear slots (`Weapon`, `Helm`, `Shoulders`, `Chest`, `Gloves`, `Waist`, `Boots`, `Cloak`), apply any of 12 armor metal finishes (`Iron`, `Steel`, `Bronze`, `Silver`, `Gold`, `Moonsteel`, `Nightglass`, `Bloodiron`, `Ossite`, `Emberstone`, `Dragonscale`), equip unlocked martial techniques (`Paper Double`, `Skybreak Cut`, `Veiled Shell`), and inspect your build in a live turn/zoom/pan 3D preview (saved locally in your browser).
 
 ## Controls
 | | |
@@ -39,6 +39,7 @@ and `file://` falls back to procedural WebAudio).
 | **Space** | dodge roll (i-frames) · just before impact = perfect dodge → **Ghostep** |
 | **Shift** | sprint |
 | **F** | drink flask (heal) |
+| **V** | activate equipped boss technique (Spirit gauge · D-pad Right on controller) |
 | **Tab / middle click** | lock on |
 | **E** | rest at bonfire |
 | **Esc** | pause · **H** help · **M** mute · **F1** Lab · **F2** quality · **F3** FPS · **wheel** zoom |
@@ -53,6 +54,7 @@ The game plays in landscape and upright; the pause menu moves and sizes the righ
 | **ATTACK** (big) | tap = light combo · **hold & release** = charged cleave (a dashing slash) |
 | **BLOCK** | **hold** = block · **tap just before impact** = parry |
 | **DODGE** | dodge roll · just before impact = Ghostep |
+| **TECH** | activate equipped technique (fills cyan gauge) |
 | **FLASK · LOCK · \|\|** | drink flask · lock on · pause |
 | **Tap the prompt** | rest at the bonfire / fight again |
 | **Tap the screen** | start / rise again after death |

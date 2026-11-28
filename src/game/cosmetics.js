@@ -2,15 +2,17 @@ import { SLOTS, getItem } from '../entities/player/gear/index.js';
 import { DEFAULT_LOOK, HERO_LOOKS, LOOK_IDS } from '../entities/player/gear/looks.js';
 import { SWORD_PARAM } from '../entities/player/gear/moonblade.js';
 import { ARMOR_METALS, METAL_IDS, DEFAULT_METAL } from '../entities/player/gear/metals.js';
+import { ACTIVE_TECHNIQUES, ACTIVE_TECHNIQUE_IDS, DEFAULT_TECHNIQUE, PASSIVE_TECHNIQUES, getTechnique } from './techniques.js';
 
-// Progression-gated cosmetics & saved selection (Armory). Evaluates unlocks dynamically from
-// Records and persists the player's chosen outfit preset, modular gear slots, weapon, and armor
-// metal coating in localStorage (`gcd.cosmetics.v1`). Explicit URL switches (`?heroLook=`,
-// `?sword=`, `?metal=`) override for the active page load without overwriting stored preferences.
+// Progression-gated cosmetics & technique loadout (Armory). Evaluates unlocks dynamically from
+// Records & Unlocks, and persists the chosen outfit preset, modular gear slots, weapon, armor
+// metal coating, and active technique in localStorage (`gcd.cosmetics.v1`). Explicit URL switches
+// (`?heroLook=`, `?sword=`, `?metal=`, `?technique=`) override for the active page load only.
 
 export const COSMETICS_KEY = 'gcd.cosmetics.v1';
 export const DEFAULT_SWORD = 'today';
-export const FREE_ARMORY = true; // temporary free-preview mode so all outfits, pieces, blades & metals can be tried immediately
+export { DEFAULT_TECHNIQUE };
+export const FREE_ARMORY = true; // temporary free-preview mode so all outfits, pieces, blades, metals & techniques can be tried immediately
 
 export const CRAFT_TABS = Object.freeze([
   Object.freeze({ id: 'look', label: 'Look' }),
@@ -22,6 +24,7 @@ export const CRAFT_TABS = Object.freeze([
   Object.freeze({ id: 'waist', label: 'Waist' }),
   Object.freeze({ id: 'legs', label: 'Boots' }),
   Object.freeze({ id: 'back', label: 'Cloak' }),
+  Object.freeze({ id: 'technique', label: 'Technique' }),
 ]);
 
 const SWORD_NAMES = Object.freeze({
@@ -111,15 +114,19 @@ function parseUrlOverrides(search) {
   try {
     q = new URLSearchParams(search ?? '');
   } catch {
-    return { urlLook: null, urlSword: null, urlMetal: null };
+    return { urlLook: null, urlSword: null, urlMetal: null, urlTechnique: undefined };
   }
   const rawLook = (q.get('heroLook') ?? q.get('herolook') ?? '').trim().toLowerCase();
   const rawSword = (q.get('sword') ?? '').trim().toLowerCase();
   const rawMetal = (q.get('metal') ?? '').trim().toLowerCase();
+  const rawTech = (q.get('technique') ?? '').trim();
+  const matchedTech = ACTIVE_TECHNIQUE_IDS.find((id) => id.toLowerCase() === rawTech.toLowerCase()) ?? null;
+  const urlTechnique = rawTech.toLowerCase() === 'none' ? null : matchedTech ?? undefined;
   return {
     urlLook: Object.hasOwn(HERO_LOOKS, rawLook) ? rawLook : null,
     urlSword: Object.hasOwn(SWORD_PARAM, rawSword) ? rawSword : null,
     urlMetal: Object.hasOwn(ARMOR_METALS, rawMetal) ? rawMetal : null,
+    urlTechnique,
   };
 }
 
@@ -133,7 +140,7 @@ function sanitizeSlots(raw) {
 }
 
 function loadSaved(storage) {
-  const fallback = { look: DEFAULT_LOOK, sword: DEFAULT_SWORD, metal: DEFAULT_METAL, slots: {} };
+  const fallback = { look: DEFAULT_LOOK, sword: DEFAULT_SWORD, metal: DEFAULT_METAL, slots: {}, technique: undefined };
   try {
     const raw = storage?.getItem?.(COSMETICS_KEY);
     if (!raw) return fallback;
@@ -143,27 +150,35 @@ function loadSaved(storage) {
     const sword = typeof parsed.sword === 'string' && Object.hasOwn(SWORD_PARAM, parsed.sword) ? parsed.sword : DEFAULT_SWORD;
     const metal = typeof parsed.metal === 'string' && Object.hasOwn(ARMOR_METALS, parsed.metal) ? parsed.metal : DEFAULT_METAL;
     const slots = sanitizeSlots(parsed.slots);
-    return { look, sword, metal, slots };
+    let technique = undefined;
+    if (Object.hasOwn(parsed, 'technique')) {
+      if (parsed.technique === null) technique = null;
+      else if (typeof parsed.technique === 'string' && ACTIVE_TECHNIQUE_IDS.includes(parsed.technique)) technique = parsed.technique;
+    }
+    return { look, sword, metal, slots, technique };
   } catch {
     return fallback;
   }
 }
 
-/** Manages unlocked outfits, modular gear slots, blades, and armor metals alongside saved player preferences. */
+/** Manages unlocked outfits, modular gear slots, blades, armor metals, and active martial techniques. */
 export class Cosmetics {
   constructor(storage = globalThis.localStorage ?? null, records = null, search = globalThis.location?.search ?? '', opts = {}) {
     this.storage = storage;
     this.records = records;
+    this.unlocks = opts?.unlocks ?? null;
     this.free = Boolean(opts?.free ?? FREE_ARMORY);
     const saved = loadSaved(storage);
     this.look = saved.look;
     this.sword = saved.sword;
     this.metal = saved.metal;
     this.slots = saved.slots;
-    const { urlLook, urlSword, urlMetal } = parseUrlOverrides(search);
+    this.technique = saved.technique === undefined ? (this.free ? DEFAULT_TECHNIQUE : null) : saved.technique;
+    const { urlLook, urlSword, urlMetal, urlTechnique } = parseUrlOverrides(search);
     this.urlLook = urlLook;
     this.urlSword = urlSword;
     this.urlMetal = urlMetal;
+    this.urlTechnique = urlTechnique;
   }
 
   isLookUnlocked(id) {
@@ -184,6 +199,22 @@ export class Cosmetics {
   isSlotUnlocked(slot, itemId) {
     if (!validSlotValue(slot, itemId)) return false;
     return this.free || !!ruleForSlotItem(slot, itemId).check(this.records);
+  }
+
+  isTechniqueUnlocked(id) {
+    if (id === null) return true;
+    const t = getTechnique(id);
+    if (!t || t.passive) return false;
+    if (this.free) return true;
+    return !!this.unlocks?.has?.(id) || clears(this.records, t.levelId);
+  }
+
+  activeTechnique() {
+    if (this.urlTechnique !== undefined) return this.urlTechnique;
+    if (this.technique && this.isTechniqueUnlocked(this.technique)) return this.technique;
+    if (this.free) return null;
+    for (const id of ACTIVE_TECHNIQUE_IDS) if (this.isTechniqueUnlocked(id)) return id;
+    return null;
   }
 
   activeLook() {
@@ -265,14 +296,25 @@ export class Cosmetics {
     return true;
   }
 
+  selectTechnique(id) {
+    const val = id === undefined || id === 'none' ? null : id;
+    if (!this.isTechniqueUnlocked(val)) return false;
+    this.technique = val;
+    this.urlTechnique = undefined;
+    this._save();
+    return true;
+  }
+
   reset() {
     this.look = DEFAULT_LOOK;
     this.sword = DEFAULT_SWORD;
     this.metal = DEFAULT_METAL;
     this.slots = {};
+    this.technique = this.free ? DEFAULT_TECHNIQUE : null;
     this.urlLook = null;
     this.urlSword = null;
     this.urlMetal = null;
+    this.urlTechnique = undefined;
     this._save();
   }
 
@@ -338,6 +380,35 @@ export class Cosmetics {
     });
   }
 
+  techniques() {
+    const active = this.activeTechnique();
+    return [
+      ...ACTIVE_TECHNIQUES.map((t) => ({
+        ...t,
+        passive: false,
+        unlocked: this.isTechniqueUnlocked(t.id),
+        active: active === t.id,
+      })),
+      {
+        id: null,
+        name: 'No Active Art',
+        passive: false,
+        cost: 0,
+        sigil: '·',
+        hint: '',
+        line: 'Unequip active spirit techniques.',
+        unlocked: true,
+        active: active === null,
+      },
+      ...PASSIVE_TECHNIQUES.map((t) => ({
+        ...t,
+        passive: true,
+        unlocked: this.free || !!this.unlocks?.has?.(t.id) || clears(this.records, t.levelId),
+        active: false,
+      })),
+    ];
+  }
+
   snapshot() {
     const loadout = this.activeLoadout();
     const slots = {};
@@ -346,11 +417,13 @@ export class Cosmetics {
       look: this.activeLook(),
       sword: this.activeSword(),
       metal: this.activeMetal(),
+      technique: this.activeTechnique(),
       loadout,
       tabs: CRAFT_TABS,
       outfits: this.outfits(),
       swords: this.swords(),
       metals: this.metals(),
+      techniques: this.techniques(),
       slots,
     };
   }
@@ -359,7 +432,7 @@ export class Cosmetics {
     try {
       this.storage?.setItem?.(
         COSMETICS_KEY,
-        JSON.stringify({ look: this.look, sword: this.sword, metal: this.metal, slots: this.slots }),
+        JSON.stringify({ look: this.look, sword: this.sword, metal: this.metal, slots: this.slots, technique: this.technique }),
       );
     } catch {
       // blocked or full storage: kept in memory for this session

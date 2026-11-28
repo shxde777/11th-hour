@@ -19,6 +19,16 @@ export const RELEASES = [
     entries: [
       {
         date: '2026-11-28',
+        title: 'Spirit Gauge, Technique Slot, and Usable Boss Rewards (Paper Double, Skybreak Cut, Veiled Shell)',
+        notes: [
+          'Added a Spirit gauge under your guard meter that builds from parries, perfect dodges, clashes and sword hits.',
+          'Added a dedicated technique control (V on keyboard, D-pad Right on controller, and the TECH button on touch) plus a Technique tab inside the Armory.',
+          'Paper Double from Foxfire Terrace is now usable: summon a paper decoy that lures boss blows before bursting in foxfire flames.',
+          'Defeating Halcyon now teaches Skybreak Cut (a sonic cyan dash-slash that severs projectiles), and defeating Bai Wuji teaches Veiled Shell (a rotating barrier that absorbs one blow and blasts enemies back).',
+        ],
+      },
+      {
+        date: '2026-11-28',
         title: 'Craft Armory: mix-and-match gear slots, 12 armor metals, and live 3D orbit preview',
         notes: [
           'The ARMORY is now a full workshop with tabs for Look presets and all eight individual gear slots: Weapon, Helm, Shoulders, Chest, Gloves, Waist, Boots and Cloak.',

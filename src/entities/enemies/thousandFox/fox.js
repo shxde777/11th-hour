@@ -151,9 +151,22 @@ export class ThousandFox extends Duelist {
     this.tails = 0;
     this._igniteT = 0;
     this._mantleForced = null;
+    this._learned = false;
     super.reset();
     // asleep he sits among four of his selves (the intro tears them away)
     this.clones?.seat(4);
+  }
+
+  /** He falls: the hero learns Paper Double (game.unlocks). */
+  _die() {
+    const fresh = this.mode !== 'dying' && this.mode !== 'dead';
+    super._die();
+    if (fresh) this._learned = !!this.game.unlocks?.grant?.('paperDouble');
+  }
+
+  /** The victory's one line (flow.js): only the fight that taught it. */
+  victoryNote() {
+    return this._learned ? 'YOU LEARNED PAPER DOUBLE' : null;
   }
 
   /** His combo links (links.js; brain.js reads `d.LINKS`). */

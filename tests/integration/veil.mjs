@@ -506,7 +506,7 @@ async function scenarioLevels() {
   for (const L of LEVELS) for (const a of [L.id, ...(L.aliases ?? [])]) { assert(!ids.has(a), `the URL id ${a} is one level's only`); ids.add(a); }
   for (const k of ['arrive', 'stir', 'phase2', 'phase3', 'victory', 'fallen', 'restReset', 'again', 'rise']) assert(!!LVL.text[k], `the level has its ${k} line`);
   assert(LVL.name === 'The Veiled Crossing' && LVL.text.victory === 'THE UNTOUCHED FALLS' && LVL.text.phase2 === 'THE BLINDFOLD COMES OFF' && LVL.text.phase3 === 'THE MEASURELESS', `${LVL.name}: ${LVL.sub}`);
-  assert(LVL.reward === undefined, 'no reward ships (the owner has not chosen one)');
+  assert(LVL.reward && LVL.reward.id === 'veiledWard' && LVL.reward.name === 'Veiled Shell' && LVL.reward.usable === true, 'Veiled Crossing teaches Veiled Shell');
   assert(CONFIG.world.arenaRadius === CROSSING.r && CONFIG.world.bossTriggerZ === CROSSING.entryZ && CONFIG.world.dragonBound === CROSSING.dragonBound, 'applyLevel merged the crossing layout into CONFIG.world');
   const G = build();
   const d = G.game.dragon;
@@ -523,6 +523,15 @@ async function scenarioLevels() {
   assert(G.counts['dragon:wake'] === 1 && G.counts['dragon:introDone'] === 1 && d.mode !== 'sleep', 'woken: the duel starts');
   const { SCORE, allTrackFiles } = await imp('src/audio/trackList.js');
   assert(!!SCORE.levels.veil?.explore && SCORE.levels.veil.phases.length === 3 && allTrackFiles().includes(SCORE.levels.veil.explore.file), 'the level has its score (borrowed files: every file is checked by records / the track test)');
+  const { Unlocks } = await imp('src/game/unlocks.js');
+  const uStore = new Map();
+  G.game.unlocks = new Unlocks({ getItem: (k) => uStore.get(k) ?? null, setItem: (k, v) => uStore.set(k, String(v)) }, '');
+  assert(!G.game.unlocks.has('veiledWard') && d.victoryNote() === null, 'Veiled Shell not learned before Bai Wuji falls');
+  G.game.flow.debug.toState('boss');
+  run(G, 0.3);
+  d.debug.kill();
+  run(G, 8, null, () => G.game.state === 'victory');
+  assert(G.game.state === 'victory' && G.game.unlocks.has('veiledWard') && d.victoryNote() === 'YOU LEARNED VEILED SHELL', 'his death teaches Veiled Shell: YOU LEARNED VEILED SHELL');
 }
 
 // ================================================================== scenario: data (the move rules)

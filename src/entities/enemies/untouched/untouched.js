@@ -205,6 +205,7 @@ export class Untouched extends Duelist {
       this._ptsOk = false;
       this._partPrev = '';
     }
+    this._learned = false;
     super.reset();
     this.game.world?.forest?.setPhase?.(1);
   }
@@ -570,10 +571,17 @@ export class Untouched extends Duelist {
 
   /** The kill: every handler stops; the void breaks and the crossing returns. */
   _die() {
+    const fresh = this.mode !== 'dying' && this.mode !== 'dead';
     this.pull?.stop();
     this._stopParts?.();
     super._die();
     this.domain?.breakVoid();
+    if (fresh) this._learned = !!this.game.unlocks?.grant?.('veiledWard');
+  }
+
+  /** The victory's one line (flow.js): only the fight that taught it. */
+  victoryNote() {
+    return this._learned ? 'YOU LEARNED VEILED SHELL' : null;
   }
 }
 

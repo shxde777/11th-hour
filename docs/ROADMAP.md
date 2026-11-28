@@ -1422,13 +1422,11 @@ map, the cost budget, `npm run perf`); its open items stay there. This list is o
 - [ ] A release checklist: every level on every target device, the cost budget, the WebKit pass
 
 ## M2 — The boss rush's foundations (revised 2026-11-12, ADR-059)
-- [ ] Techniques: a slot system, a meter filled by parries and perfect dodges, an equip screen; the
-      Ash Disciple's technique first (the next PR). The store it can read exists: `game/unlocks.js` (ADR-146)
-- [~] Fixed rewards per boss: the first, One Breath (the Sheathed's draw-slash, ADR-146), and the second, the Long Second (Xin Yi's lean, ADR-158), ship; the rest (techniques, weapons, abilities, elements); weapons of other lengths
-  - [ ] Halcyon's reward: the owner has not chosen one yet (ADR-161)
-  - [ ] Bai Wuji's reward: the owner has not chosen one yet (ADR-241)
-  - [ ] The Thousand-Body Fox's Paper Double (a decoy the foe strikes instead of the hero): recorded on the level, not usable (ADR-148); needs the technique slot, a button on every input, a target indirection in every boss's AI
-      (the animator, the hit segment and the blade FX read `DIM`)
+- [x] Techniques: a Spirit gauge filled by parries, Ghosteps, mikiri counters, and sword hits; a dedicated technique action (`KeyV` / D-pad Right / touch `TECH`); and equippable active technique selection in the Craft Armory (`src/game/techniques.js`, `src/entities/player/technique.js`, `src/game/unlocks.js`)
+- [~] Fixed rewards per boss: One Breath (`oneBreath`, the Sheathed's draw-slash, ADR-146), the Long Second (`longSecond`, Xin Yi's lean, ADR-158), Paper Double (`paperDouble`, Wen Yao), Skybreak Cut (`skybreakCut`, Halcyon), and Veiled Shell (`veiledWard`, Bai Wuji) all ship and grant on defeat; weapons of other lengths remain optional
+  - [x] Halcyon's reward: **Skybreak Cut** (`skybreakCut`, cyan blink-slash + projectile sever)
+  - [x] Bai Wuji's reward: **Veiled Shell** (`veiledWard`, rotating glyph barrier that absorbs one blow and counter-blasts)
+  - [x] The Thousand-Body Fox's **Paper Double** (`paperDouble`): usable decoy via target indirection in `DuelistBrain` and `Dragon` plus foxfire detonation burst on hit or expiry
 - [ ] A hub that links the levels (the bonfire)
 - [x] A boss-rush mode: every level back to back, a timer, deaths retried with the clock running, a saved rush time and grade (ADR-179)
 - [x] Saved records and grades: per level and the rush, best time and best grade, the last 24 run records (ADR-179)

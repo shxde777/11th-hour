@@ -22,6 +22,7 @@ export const ACTIONS = [
   { id: 'sprint', label: 'sprint', kb: ['ShiftLeft', 'ShiftRight'], pad: [1, 10] },
   { id: 'flask', label: 'drink flask', kb: ['KeyF'], pad: [2] },
   { id: 'lockOn', label: 'lock-on', kb: ['Tab'], pad: [11] },
+  { id: 'technique', label: 'active technique', kb: ['KeyV'], pad: [15] },
   { id: 'interact', label: 'rest · fight again', kb: ['KeyE', 'KeyR'], pad: [3] },
   { id: 'help', label: 'help', kb: ['KeyH'], pad: [8] },
   { id: 'mute', label: 'mute', kb: ['KeyM'], pad: null },

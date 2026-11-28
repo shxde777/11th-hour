@@ -45,6 +45,7 @@ const BUTTONS = [
   { id: 'dodge', code: '@dodge', glyph: '»', label: 'DODGE', tile: true },
   { id: 'guard', code: '@block', glyph: '[#]', label: 'GUARD', sub: 'tap: parry' }, // (PAD LAYOUT split: the left hand)
   { id: 'flask', code: '@flask', glyph: '◆', label: 'FLASK' },
+  { id: 'technique', code: '@technique', glyph: '*', label: 'TECH' },
   { id: 'lock', code: '@lockOn', glyph: '◎', label: 'LOCK' },
   { id: 'pause', code: '@pause', glyph: '||', label: '' },
 ];
@@ -467,7 +468,8 @@ export class TouchControls {
     // the player's drag, kept on screen (the cluster and its padlock whole, clear of the top buttons)
     const reach = P.reach * k;
     const fl = (split && P.split.flask) || P.flask;
-    const H2 = Math.max(H, fl ? (fl.y + fl.h) * k : 0) + 34 * fit;
+    const tk = (split && P.split.technique) || P.technique;
+    const H2 = Math.max(H, fl ? (fl.y + fl.h) * k : 0, tk ? (tk.y + tk.h) * k : 0) + 34 * fit;
     let px = pos[0] * fit + this.padOff.x * fit, py = pos[1] * fit + this.padOff.y * fit;
     px = Math.min(Math.max(px, 4), Math.max(4, w * 0.62 - W));
     py = Math.min(Math.max(py, 4), Math.max(4, h - H2 - 52 * fit));
@@ -518,6 +520,13 @@ export class TouchControls {
       fs.bottom = px2(py + f.y * k);
       fs.width = px2(f.w * k);
       fs.height = px2(f.h * k);
+    }
+    const ts = this.btn?.technique?.el.style;
+    if (tk && ts) {
+      ts.right = px2(px + tk.x * k);
+      ts.bottom = px2(py + tk.y * k);
+      ts.width = px2(tk.w * k);
+      ts.height = px2(tk.h * k);
     }
     // the padlock: a small button over the cluster's top-left corner, out of the thumb's way
     const ls = u.lockBtn?.style, lw = Math.max(22, 26 * fit);
@@ -670,7 +679,7 @@ export class TouchControls {
     const down = (e) => {
       e.preventDefault?.(); // no compatibility mouse events, no focus, no text selection
       if (!this._live() || rec.ids.has(e.pointerId)) return;
-      if (this.editing && def.id === 'flask') return; // (the padlock is open: nothing on the pad acts)
+      if (this.editing && (def.id === 'flask' || def.id === 'technique')) return; // (the padlock is open: nothing on the pad acts)
       try {
         b.setPointerCapture?.(e.pointerId);
       } catch {
@@ -914,6 +923,24 @@ export class TouchControls {
     if (lock !== K.lock) {
       K.lock = lock;
       B.lock.el.classList.toggle('lit', lock);
+    }
+    // TECH: equipped active technique & Spirit gauge fill
+    if (B.technique) {
+      const spMax = Math.max(1, fin(p.maxSpirit, 100));
+      const sp = Math.round((fin(p.spirit, 0) / spMax) * GUARD_STEPS);
+      const def = p.tech?.activeDef?.();
+      const ready = !!def && fin(p.spirit, 0) >= def.cost && !(fin(p.tech?.cooldown, 0) > 0);
+      const key = `${def?.id ?? ''}:${sp}:${ready ? 1 : 0}`;
+      if (key !== K.tech) {
+        K.tech = key;
+        const tb = B.technique;
+        setVar(tb.el, '--tc-sp', (sp / GUARD_STEPS).toFixed(2));
+        tb.el.classList.toggle('off', !def);
+        tb.el.classList.toggle('ready', ready);
+        tb.el.classList.toggle('dim', !!def && !ready);
+        if (tb.g) tb.g.textContent = def?.sigil ?? '*';
+        if (tb.t) tb.t.textContent = def ? 'TECH' : 'NONE';
+      }
     }
   }
 

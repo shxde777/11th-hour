@@ -124,6 +124,7 @@ const CSS = `
 .gm .gm-arm.on .gm-arm-name { color: #fff; }
 .gm .gm-arm.on .gm-arm-sub { color: var(--ab-ember); }
 .gm .gm-arm.locked { opacity: 0.56; cursor: not-allowed; }
+.gm .gm-arm.passive { border-style: dashed; opacity: 0.88; cursor: default; }
 .gm .gm-arm.locked:hover { color: var(--ab-ink); background: linear-gradient(90deg, rgba(207, 214, 230, 0.05), rgba(207, 214, 230, 0.02)); box-shadow: inset 0 0 0 1px rgba(207, 214, 230, 0.16); }
 .gm .gm-arm-sum { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
 .gm .gm-arm-srow { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 26px; margin: 0; padding: 4px 8px; text-align: left; font-size: 9.5px; background: rgba(12, 16, 24, 0.45); border-color: rgba(207, 214, 230, 0.1); }

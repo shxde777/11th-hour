@@ -266,6 +266,21 @@ html.gcd-touch #game { cursor: default; image-rendering: pixelated; }
 .tc-guard.low::after { background: linear-gradient(90deg, #ff9a5a, #ff9a5a) left / calc(var(--tc-gd, 1) * 100%) 100% no-repeat, rgba(255, 138, 61, 0.2); }
 .tc-guard.low { border-color: rgba(255, 138, 61, 0.55); }
 .tc-flask { box-sizing: border-box; }
+.tc-technique { box-sizing: border-box; padding-bottom: 5px; }
+.tc-technique.off { opacity: 0.32; }
+.tc-technique .g { font-size: calc(18px * var(--tc-k, 1)); color: #cfe9ff; }
+.tc-technique .t { font-size: calc(7.5px * var(--tc-k, 1)); letter-spacing: 0.12em; padding-left: 0.12em; }
+.tc-technique::after {
+  content: '';
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  bottom: 4px;
+  height: 2px;
+  background: linear-gradient(90deg, #8ee8ff, #8ee8ff) left / calc(var(--tc-sp, 0) * 100%) 100% no-repeat, rgba(207, 214, 230, 0.16);
+}
+.tc-technique.ready { border-color: rgba(142, 232, 255, 0.72); }
+.tc-technique.ready .g { color: #8ee8ff; text-shadow: 0 0 8px rgba(142, 232, 255, 0.7); }
 /* top right, left of the small minimap (phones, either way up); sized with the screen (--tc-f) */
 .tc-lock { right: calc(98px * var(--tc-f, 1)); top: 6px; width: calc(38px * var(--tc-f, 1)); height: calc(38px * var(--tc-f, 1)); }
 .tc-pause { right: calc(54px * var(--tc-f, 1)); top: 6px; width: calc(38px * var(--tc-f, 1)); height: calc(38px * var(--tc-f, 1)); }

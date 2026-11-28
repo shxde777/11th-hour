@@ -676,6 +676,12 @@ export class Dragon {
     if (!p?.takeHit || p.alive === false) return RESULT.IGNORED;
     // a fallen wyrm deals no more damage: shells still in flight during the death sequence only explode
     if (this.state === 'dying' || this.state === 'dead') return RESULT.IGNORED;
+    if (p.tech?.decoy?.active && (o.knockback > 0 || o.knockdown) && this.sense?.pos) {
+      const D = p.tech.decoy;
+      const decoyDist = Math.hypot(D.x - (o.from?.x ?? this.position.x), D.z - (o.from?.z ?? this.position.z));
+      const heroDist = Math.hypot(p.position.x - (o.from?.x ?? this.position.x), p.position.z - (o.from?.z ?? this.position.z));
+      if (decoyDist <= heroDist + 0.5 && p.tech.absorbDecoyBlow(this)) return RESULT.IGNORED;
+    }
     const cur = a?.cur;
     const attack = o.attack ?? cur?.attack ?? a?.name ?? 'hit';
     const tell = o.tell ?? cur?.tell ?? TUNING.attacks[attack]?.tell ?? TELL.NORMAL;
@@ -884,12 +890,12 @@ export class Dragon {
 
   // ---------------------------------------------------------------- frame
   _sensePlayer(dt) {
-    const s = this.sense, p = this.game.player;
+    const s = this.sense, real = this.game.player, p = real?.targetFor?.(this) ?? real;
     if (!p?.position) return;
     // (while his flurry blinks round it the wyrm cannot follow him: it keeps where it last saw him,
     // its head and body no longer chasing each blink to a new spot round and over its head; once he
     // stops it finds him again at its own turn rates. ?neck=0: it tracked every blink, as before)
-    const lost = NECK_MODE !== '0' && p.state === 'flurry' && s.hasLast;
+    const lost = NECK_MODE !== '0' && real?.state === 'flurry' && s.hasLast && !p.decoy;
     const pos = lost ? s.pos : p.position;
     if (!Number.isFinite(pos.x + pos.z)) return;
     if (lost) s.vel.set(0, 0, 0);

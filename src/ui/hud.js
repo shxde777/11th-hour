@@ -106,6 +106,7 @@ export class Hud {
       pickSword: (id) => game.pickSword?.(id, { fromArmory: true }),
       pickSlot: (slot, id) => game.pickGearSlot?.(slot, id, { fromArmory: true }),
       pickMetal: (id) => game.pickMetal?.(id, { fromArmory: true }),
+      pickTechnique: (id) => game.pickTechnique?.(id, { fromArmory: true }),
       reset: () => game.resetCosmetics?.(),
       preview: game.armoryPreview ?? null,
     } : null;
@@ -155,6 +156,13 @@ export class Hud {
       if (d?.state === 'stop' && d.damage > 0 && Number.isFinite(d.x + d.y + d.z)) this.calls.number(d.damage, d, {});
     });
     on('player:block', () => this.calls.call('block'));
+    on('player:spirit', () => {
+      this._sp = -1;
+    });
+    on('player:technique', (d) => {
+      if (d?.phase === 'start' || d?.phase === 'counter') flashClass(this.spiritBar?.root, 'cast');
+      if (d?.phase === 'start' && d.name) this.feed?.log?.(d.name, 'lore');
+    });
     on('player:guardBreak', () => this.calls.call('gbreak'));
     on('player:guardOpen', () => {
       this.calls.call('gopen');
@@ -248,6 +256,14 @@ export class Hud {
     el('span', 'lbl', 'GD', gdRow);
     this.guardBar = new GlyphBar(gdRow, 'guard', { cells: 24, hold: 0.25, drain: 5, rise: 30, full: '=', lost: '-' });
     this._gLow = null;
+
+    // spirit gauge & active technique chip (SP): fills on parries & Ghosteps, powers boss technique rewards
+    const spRow = el('div', 'ab-row ab-spirit', null, pf);
+    el('span', 'lbl', 'SP', spRow);
+    this.spiritBar = new GlyphBar(spRow, 'spirit', { cells: 24, hold: 0.15, drain: 6, rise: 14, full: '*', lost: '+' });
+    this.techBadge = el('span', 'ab-tech', '', spRow);
+    this._sp = -1;
+    this._techKey = '';
 
     // crit window cue (after a Ghostep): a glowing cyan label + a run of '>' that shrinks to nothing
     this.critRow = el('div', 'ab-row ab-crit', null, pf);
@@ -447,6 +463,7 @@ export class Hud {
       this.root.classList.toggle('ab-compact', compact);
       this.hpBar.resize(compact ? FIT.hpCompact : FIT.hp);
       this.guardBar.resize(compact ? FIT.hpCompact : FIT.hp);
+      this.spiritBar?.resize(compact ? FIT.hpCompact : FIT.hp);
       this._hp = null; // (the number is written again, short or whole)
     }
     const rect = (e) => {
@@ -536,6 +553,26 @@ export class Hud {
         this.guardBar.root.classList.toggle('low', gLow);
       }
 
+      // the spirit gauge & active technique badge
+      if (this.spiritBar) {
+        const spMax = Math.max(1, num(p.maxSpirit, 100));
+        const sp = Math.min(spMax, Math.max(0, num(p.spirit, 0)));
+        const def = p.tech?.activeDef?.() ?? null;
+        const frac = sp / spMax;
+        this.spiritBar.set(frac);
+        const ready = !!def && sp >= def.cost && !(num(p.tech?.cooldown, 0) > 0);
+        const spKey = `${Math.round(sp * 10)}:${def?.id ?? ''}:${ready ? 1 : 0}:${this.compact ? 1 : 0}`;
+        if (spKey !== this._techKey) {
+          this._techKey = spKey;
+          this.spiritBar.root.classList.toggle('ready', ready);
+          if (this.techBadge) {
+            this.techBadge.classList.toggle('ready', ready);
+            this.techBadge.classList.toggle('off', !def);
+            this.techBadge.textContent = !def ? '' : this.compact ? `${def.sigil}` : `${def.sigil} ${def.name}`;
+          }
+        }
+      }
+
       const maxF = Math.max(0, Math.min(9, Math.round(num(p.maxFlasks, 0))));
       const f = Math.max(0, Math.min(maxF, Math.round(num(p.flasks, 0))));
       const flKey = f * 16 + maxF;
@@ -586,6 +623,7 @@ export class Hud {
     }
     this.hpBar.update(dt);
     this.guardBar.update(dt);
+    this.spiritBar?.update(dt);
   }
 
   _updateBoss(dt) {

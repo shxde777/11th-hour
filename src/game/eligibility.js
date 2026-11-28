@@ -20,6 +20,8 @@
 export const GAMEPLAY_SWITCHES = Object.freeze([
   ['stage', 'the training room', []],
   ['tech', 'a technique forced on or off', []],
+  ['technique', 'a technique forced via the address', []],
+  ['techGauge', 'spirit gauge forced via the address', []],
   ['lab', 'the Lab', []],
   ['training', 'the Training panel', []],
   ['cutStop', 'the blade stops on what it hits', ['0']],

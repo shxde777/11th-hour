@@ -5,6 +5,56 @@ verification, open issues / next steps. Keep entries short; link commits/PRs whe
 
 ---
 
+## 2026-11-28 — Spirit Gauge, Technique Slot, and Usable Boss Rewards
+
+**Goal:** deliver the active technique system and boss rewards tracked in ROADMAP M2: Spirit meter (`SP`), dedicated cross-device input (`KeyV` / D-pad Right / touch `TECH`), Craft Armory `TECHNIQUE` tab, usable **Paper Double** decoy with boss target indirection, plus **Skybreak Cut** (Halcyon) and **Veiled Shell** (Bai Wuji).
+
+- **Catalog & Persistence:** added `src/game/techniques.js`, extended `src/game/unlocks.js` (`?tech=paper|skybreak|veil`) and `src/game/cosmetics.js` (`TECHNIQUE` tab, `activeTechnique()`, `selectTechnique()`, honoring `FREE_ARMORY` preview and `{ free: false }` boss progression).
+- **Runtime & AI Indirection:** added `src/entities/player/technique.js` (`PlayerTechnique`) using an isolated PRNG stream and world-atlas glyph particles, wired Spirit gain and interception in `src/entities/player/player.js`, added decoy aggro sensing & blow absorption in `DuelistBrain` and `Dragon`, and mounted HUD `SP` bar + touch `TECH` control.
+- **Boss Rewards & Verification:** updated `foxfire.js`, `halcyon.js`, `veil.js`, `ThousandFox`, `Halcyon`, and `Untouched` defeat hooks (`victoryNote`), synced docs/changelog, and verified `glyphcheck.mjs`, `changelogcheck.mjs`, `records.mjs`, `integ.mjs`, `fox.mjs`, `city.mjs`, `veil.mjs`, and `npm run build`.
+
+---
+
+## 2026-11-28 — Spirit Gauge, Technique Slot, and Usable Boss Rewards
+
+**Goal:** deliver the active technique system and boss rewards tracked in ROADMAP M2: Spirit meter (`SP`), dedicated cross-device input (`KeyV` / D-pad Right / touch `TECH`), Craft Armory `TECHNIQUE` tab, usable **Paper Double** decoy with boss target indirection, plus **Skybreak Cut** (Halcyon) and **Veiled Shell** (Bai Wuji).
+
+- **Catalog & Persistence:** added `src/game/techniques.js`, extended `src/game/unlocks.js` (`?tech=paper|skybreak|veil`) and `src/game/cosmetics.js` (`TECHNIQUE` tab, `activeTechnique()`, `selectTechnique()`, honoring `FREE_ARMORY` preview and `{ free: false }` boss progression).
+- **Runtime & AI Indirection:** added `src/entities/player/technique.js` (`PlayerTechnique`) using an isolated PRNG stream and world-atlas glyph particles, wired Spirit gain and interception in `src/entities/player/player.js`, added decoy aggro sensing & blow absorption in `DuelistBrain` and `Dragon`, and mounted HUD `SP` bar + touch `TECH` control.
+- **Boss Rewards & Verification:** updated `foxfire.js`, `halcyon.js`, `veil.js`, `ThousandFox`, `Halcyon`, and `Untouched` defeat hooks (`victoryNote`), synced docs/changelog, and verified `glyphcheck.mjs`, `changelogcheck.mjs`, `records.mjs`, `integ.mjs`, `fox.mjs`, `city.mjs`, `veil.mjs`, and `npm run build`.
+
+---
+
+## 2026-11-28 — Craft-style Armory, modular gear slots, 12 armor metals, and live 3D orbit preview
+
+**Goal:** evolve the Title Screen Armory into a Craft-style workshop inspired by interactive ASCII character inspection: mix-and-match all 8 gear slots, 12 armor metal finishes, and a live turn/zoom/pan 3D hero viewport without altering combat gameplay.
+
+- **Armor Metals & Cosmetics:** added `src/entities/player/gear/metals.js` (`ARMOR_METALS` for As Forged, Iron, Steel, Bronze, Silver, Gold, Moonsteel, Nightglass, Bloodiron, Ossite, Emberstone, and Dragonscale). Extended `src/game/cosmetics.js` (`CRAFT_TABS`, `selectSlot`, `selectMetal`, `activeLoadout`, `activeMetal`, `reset`) while keeping `FREE_ARMORY = true` preview and `{ free: false }` progression rules intact.
+- **Live 3D Stage & Tinting:** added `src/ui/armoryPreview.js` driving zero-allocation `game.viewOverride` centered inside the Armory viewport (`Drag / RMB - turn · Wheel - zoom · MMB - move`) with dark studio isolation; wired `Player.setMetal()` + `_applyTint()` (`src/entities/player/player.js`), `src/main.js`, and `src/ui/hud.js`.
+- **Craft Modal UI & Tests:** upgraded `TitleMenu._buildArmory` / `refreshGear` (`src/ui/titleMenu.js`) and responsive layout rules (`src/ui/titleMenuStyle.js`), updated docs/changelog, and verified `glyphcheck.mjs`, `changelogcheck.mjs`, `records.mjs`, `integ.mjs`, and `npm run build`.
+
+---
+
+## 2026-11-28 — Spirit Gauge, Technique Slot, and Usable Boss Rewards
+
+**Goal:** deliver the active technique system and boss rewards tracked in ROADMAP M2: Spirit meter (`SP`), dedicated cross-device input (`KeyV` / D-pad Right / touch `TECH`), Craft Armory `TECHNIQUE` tab, usable **Paper Double** decoy with boss target indirection, plus **Skybreak Cut** (Halcyon) and **Veiled Shell** (Bai Wuji).
+
+- **Catalog & Persistence:** added `src/game/techniques.js`, extended `src/game/unlocks.js` (`?tech=paper|skybreak|veil`) and `src/game/cosmetics.js` (`TECHNIQUE` tab, `activeTechnique()`, `selectTechnique()`, honoring `FREE_ARMORY` preview and `{ free: false }` boss progression).
+- **Runtime & AI Indirection:** added `src/entities/player/technique.js` (`PlayerTechnique`) using an isolated PRNG stream and world-atlas glyph particles, wired Spirit gain and interception in `src/entities/player/player.js`, added decoy aggro sensing & blow absorption in `DuelistBrain` and `Dragon`, and mounted HUD `SP` bar + touch `TECH` control.
+- **Boss Rewards & Verification:** updated `foxfire.js`, `halcyon.js`, `veil.js`, `ThousandFox`, `Halcyon`, and `Untouched` defeat hooks (`victoryNote`), synced docs/changelog, and verified `glyphcheck.mjs`, `changelogcheck.mjs`, `records.mjs`, `integ.mjs`, `fox.mjs`, `city.mjs`, `veil.mjs`, and `npm run build`.
+
+---
+
+## 2026-11-28 — Spirit Gauge, Technique Slot, and Usable Boss Rewards
+
+**Goal:** deliver the active technique system and boss rewards tracked in ROADMAP M2: Spirit meter (`SP`), dedicated cross-device input (`KeyV` / D-pad Right / touch `TECH`), Craft Armory `TECHNIQUE` tab, usable **Paper Double** decoy with boss target indirection, plus **Skybreak Cut** (Halcyon) and **Veiled Shell** (Bai Wuji).
+
+- **Catalog & Persistence:** added `src/game/techniques.js`, extended `src/game/unlocks.js` (`?tech=paper|skybreak|veil`) and `src/game/cosmetics.js` (`TECHNIQUE` tab, `activeTechnique()`, `selectTechnique()`, honoring `FREE_ARMORY` preview and `{ free: false }` boss progression).
+- **Runtime & AI Indirection:** added `src/entities/player/technique.js` (`PlayerTechnique`) using an isolated PRNG stream and world-atlas glyph particles, wired Spirit gain and interception in `src/entities/player/player.js`, added decoy aggro sensing & blow absorption in `DuelistBrain` and `Dragon`, and mounted HUD `SP` bar + touch `TECH` control.
+- **Boss Rewards & Verification:** updated `foxfire.js`, `halcyon.js`, `veil.js`, `ThousandFox`, `Halcyon`, and `Untouched` defeat hooks (`victoryNote`), synced docs/changelog, and verified `glyphcheck.mjs`, `changelogcheck.mjs`, `records.mjs`, `integ.mjs`, `fox.mjs`, `city.mjs`, `veil.mjs`, and `npm run build`.
+
+---
+
 ## 2026-11-28 — Craft-style Armory, modular gear slots, 12 armor metals, and live 3D orbit preview
 
 **Goal:** evolve the Title Screen Armory into a Craft-style workshop inspired by interactive ASCII character inspection: mix-and-match all 8 gear slots, 12 armor metal finishes, and a live turn/zoom/pan 3D hero viewport without altering combat gameplay.

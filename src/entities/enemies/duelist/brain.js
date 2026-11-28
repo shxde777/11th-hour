@@ -303,7 +303,7 @@ export class DuelBrain {
   }
 
   _sense() {
-    const d = this.d, pl = d.game.player, p = pl?.position;
+    const d = this.d, real = d.game.player, pl = real?.targetFor?.(d) ?? real, p = pl?.position;
     if (!p || !Number.isFinite(p.x + p.z)) return null;
     const dx = p.x - d.position.x, dz = p.z - d.position.z;
     // the hero's own movement (his intent, not his displacement: steady through a hit-stop), capped
@@ -313,7 +313,7 @@ export class DuelBrain {
       vx *= 9 / v;
       vz *= 9 / v;
     }
-    return { dx, dz, dist: Math.hypot(dx, dz), ang: Math.atan2(dx, dz), p, vx, vz };
+    return { dx, dz, dist: Math.hypot(dx, dz), ang: Math.atan2(dx, dz), p, vx, vz, decoy: !!pl.decoy };
   }
 
   /** Where the hero will be `secs` from now if he keeps moving (relative to him): leads every
@@ -1325,6 +1325,10 @@ export class DuelBrain {
       if (s && this._inZone(b.def.zone, s, !!b.def.air)) {
         if (b.cover) {
           b.done = true; // the cover took it: the hero behind it is untouched
+          continue;
+        }
+        if (s.decoy && d.game.player?.tech?.absorbDecoyBlow?.(d)) {
+          b.done = true;
           continue;
         }
         const r = d.hitPlayer({

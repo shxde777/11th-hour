@@ -19,6 +19,8 @@ import { CONTACT, ContactBody, contactOn, findContact, newPin, pinAt, pinStep } 
 import { HitReact } from '../enemies/duelist/react.js';
 import { impactK } from '../../combat/impact.js';
 import { Flurry } from './flurry.js';
+import { PlayerTechnique } from './technique.js';
+import { TECHNIQUE_TUNE } from '../../game/techniques.js';
 import { riposteMode, startRiposteCut, riposteTakeHit, riposteCutLanded, riposteContact } from './riposteCut.js';
 import { newDeathblowState, armDeathblow, tickDeathblow, deathblowTakeHit, deathblowLanded } from './deathblow.js';
 import { deathblowFxUpdate, deathblowFxClear } from '../../combat/deathblowFx.js';
@@ -363,6 +365,7 @@ export class Player {
       flurryAny: false, // true: every perfect dodge is answered with the flurry (DEFENSE.flurry.on 'any')
       streak: (n) => this._debugStreak(n),
       flurry: (strikes = 3, art = null) => this._debugFlurry(strikes, art),
+      spirit: (v) => this.tech?.setSpirit(v, false) ?? 0,
     };
 
     this.anim = new HeroAnimator(this.rig, this, null, { freeHand: true });
@@ -371,6 +374,7 @@ export class Player {
     this.slashFx = new SlashFx(this); // every swing's instant slash line (slashFx.js; ?slash=arc: the crescent)
     this.mystic = new SwordMystic(this); // the sword's green flame (on by default; ?mystic=0 = nothing drawn)
     this.flurry = new Flurry(this, TUNE);
+    this.tech = new PlayerTechnique(this);
     // camera lean (model.js LEAN): visual only; hits and the dragon's aim use unleaned positions
     this.lean = installLean(this.object3d, this.drawScale);
     this.sweep = new SwordSweep(this.rig.sword, (v) => this.unlean(v));
@@ -389,6 +393,19 @@ export class Player {
   // ------------------------------------------------------------------ contract
   get alive() {
     return this.state !== 'dead' && this.hp > 0;
+  }
+
+  get spirit() {
+    return this.tech?.spirit ?? 0;
+  }
+
+  get maxSpirit() {
+    return this.tech?.maxSpirit ?? TECHNIQUE_TUNE.max;
+  }
+
+  /** Pooled target snapshot for enemies when Paper Double decoy draws aggro; null otherwise. */
+  targetFor(attacker) {
+    return this.tech?.targetFor(attacker) ?? null;
   }
 
   /** RMB held and able to block (a blue-tell guard-stagger keeps the guard up). */
@@ -500,7 +517,7 @@ export class Player {
       return RESULT.DODGED;
     }
 
-    const dmg = Math.max(0, fin(hit.damage, 0));
+    let dmg = Math.max(0, fin(hit.damage, 0));
     const kb = clamp(fin(hit.knockback, 0), 0, 14);
     const burn = clamp(fin(hit.burn, 0), 0, 15);
     const knockdown = !!hit.knockdown;
@@ -551,6 +568,10 @@ export class Player {
       this._trade(attacker, { tell, attack, last: hit.last !== false, late: true });
       return RESULT.CLASHED;
     }
+    // (d3) Veiled Shell active barrier intercepts the incoming blow (or cushions stream ticks)
+    const ward = this.tech?.interceptHit?.(hit);
+    if (ward?.handled) return ward.result;
+    if (Number.isFinite(ward?.scale)) dmg *= ward.scale;
     // (e) block / (f) guard break
     // (`hit.around`: a foe's flurry comes from every side in turn: a raised guard meets it from any)
     if (this.blocking && (hit.around || this._inArc(DEFENSE.blockArc, hasFrom, fx, fz, hasAtk ? ap : null))) {
@@ -768,6 +789,7 @@ export class Player {
     this.guardWait = 0;
     this.riposte.att = null;
     this.flurry.clear();
+    this.tech?.reset();
     this.tradeT = -Infinity;
     this.quickUntil = -Infinity;
     this.deflect.n = 0;
@@ -948,6 +970,7 @@ export class Player {
 
     this.stateT += dt;
     this._tickRiposte(dt);
+    this.tech?.update(dt);
     if (this.hp <= 0 && this.state !== 'dead') this._die(); // hp zeroed from outside: never stuck half-dead
     // RMB press: raise the guard from anything that can guard (cancels windups, recoveries, a charge
     // or a held light). Pressed mid-swing / mid-roll, the request waits while RMB stays held, so the
@@ -1020,6 +1043,7 @@ export class Player {
     if (inp.actPressed('dodge')) this._buffer('roll');
     if (inp.actPressed('flask')) this._buffer('heal');
     if (inp.actPressed('lockOn')) this._toggleLock();
+    if (inp.actPressed('technique')) this._buffer('technique');
 
     // attack (LMB / R1 / ATTACK): a press starts a light attack at once. heavy (RMB / R2 / HEAVY): a
     // press starts the chain's heavy branch (combat.js heavyAfter); held past CHARGE.hold it is the
@@ -1299,6 +1323,10 @@ export class Player {
       this.buf.action = null;
       return this._startHeal();
     }
+    if (a === 'technique' && this.tech?.canTrigger?.()) {
+      this.buf.action = null;
+      return this.tech.trigger();
+    }
     return false;
   }
 
@@ -1460,6 +1488,7 @@ export class Player {
     // clashPeek, before his onParried counts it; 0: off, or no blade / body of a duelist's: audio.js rings it)
     const clash = !light && typeof hit?.attacker?.clashPeek === 'function' ? hit.attacker.clashPeek() | 0 : 0;
     this._emit('player:parry', { tell, attack, chain: D.n, clash, light, perfect: !!perfect, last, flare: moment, feel: PM?.mode ?? 'today', beat: PM?.beat ?? '' });
+    this.tech?.gain(light ? (perfect ? TECHNIQUE_TUNE.gain.parryBulletPerfect : TECHNIQUE_TUNE.gain.parryBullet) : (perfect ? TECHNIQUE_TUNE.gain.perfectParry : TECHNIQUE_TUNE.gain.parry));
   }
 
   /** The riposte a parried last blow asked for: starts as the parry's freeze ends, if the hero is
@@ -1885,6 +1914,7 @@ export class Player {
       this.bladeFlare = Math.max(this.bladeFlare, TUNE.bladeFlare.hit[1]);
       this._emit('player:counter', { attack: o.attack ?? null, damage: dealt, draw: drawK, link, links, last });
     } else if (!crush) this._bounce(att, TUNE.tradePush);
+    this.tech?.gain(TECHNIQUE_TUNE.gain.clash);
     return { heavy, crush, counter };
   }
 
@@ -2108,6 +2138,7 @@ export class Player {
     // (`feel`: the look's mode, for the screen: flow.js)
     this._emit('player:perfectDodge', { attack, tell, streak: this.streak, feel: PM?.mode ?? 'today' });
     this._emit('player:ghostep', { x: p.x, z: p.z });
+    this.tech?.gain(TECHNIQUE_TUNE.gain.perfectDodge);
   }
 
   /** Bone segments (world) of the current pose for the Ghostep afterimage. */
@@ -2377,6 +2408,7 @@ export class Player {
     this.fx.parry(this._v.x, 0.35, this._v.z, true, 4, Math.sin(this.yaw), Math.cos(this.yaw));
     this.game.shake?.(0.35);
     this._emit('player:mikiri', { attack: typeof attack === 'string' ? attack : 'strike' });
+    this.tech?.gain(TECHNIQUE_TUNE.gain.mikiri);
     try {
       att.onMikiri?.({ attack });
     } catch (err) {
@@ -2559,6 +2591,7 @@ export class Player {
       if (!chain) {
         this._emit('player:perfectDodge', { attack, tell, streak: this.streak });
         this._emit('player:ghostep', { x: p.x, z: p.z });
+        this.tech?.gain(TECHNIQUE_TUNE.gain.perfectDodge);
       }
     }
     this._plungeAnimSync();
@@ -3290,6 +3323,7 @@ export class Player {
     this.blockStunT = 0;
     this._streakEnd();
     this.parryRun = 0;
+    this.tech?.reset();
     this._setLock(false);
     // killed on the ground (falling or lying in the knockdown): he dies where he lies
     const down = this.state === 'knockdown' && this.stateT < TUNE.knockdownDur - TUNE.getUpIframes + 0.1;
@@ -3923,7 +3957,10 @@ export class Player {
     this._emit('player:hitDragon', { damage: dealt, part, point, heavy, crit, kind: d.kind, guarded, combo: d.combo ?? 1, weight: viaShards ? null : d.contact ?? (heavy ? 'slam' : 'light'), shards: viaShards });
     // turned by a guard: the guard draws the clash and sets its own freeze; no cut, no sparks of his
     if (guarded) return;
-    if (dealt > 0) this._guardGain(heavy ? GUARD.hit.heavy : GUARD.hit.light);
+    if (dealt > 0) {
+      this._guardGain(heavy ? GUARD.hit.heavy : GUARD.hit.light);
+      this.tech?.gain(TECHNIQUE_TUNE.gain.hit);
+    }
     // (the steel flares at its own contact: not when the shards hit and the blade is in the ground)
     if (!viaShards) this.bladeFlare = Math.max(this.bladeFlare, heavy || crit ? TUNE.bladeFlare.hit[1] : TUNE.bladeFlare.hit[0]);
     // the contact, for the animator and other areas: when (the attack clock: anim.js attackPose's bite;

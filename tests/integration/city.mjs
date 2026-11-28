@@ -373,7 +373,7 @@ async function scenarioLevels() {
   assert(['?level=city', '?lab&level=CITY', '?level=halcyon', '?level=plaza', '?level=neon', '?level=saviour', '?level=tomorrow'].every((q) => levelFromSearch(q) === LVL), '?level=city / halcyon / plaza / neon / saviour / tomorrow pick the level (case-insensitive)');
   for (const k of ['arrive', 'stir', 'phase2', 'phase3', 'victory', 'fallen', 'restReset', 'again', 'rise']) assert(!!LVL.text[k], `the level has its ${k} line`);
   assert(LVL.name === 'Halcyon Plaza' && LVL.text.victory === 'THE SAVIOUR FALLS' && LVL.text.phase2 === 'THE SMILE DROPS' && LVL.text.phase3 === 'NO ONE IS WATCHING', `${LVL.name}: ${LVL.sub}`);
-  assert(LVL.reward === undefined, 'no reward ships (the owner has not chosen one: ADR-161)');
+  assert(LVL.reward && LVL.reward.id === 'skybreakCut' && LVL.reward.name === 'Skybreak Cut' && LVL.reward.usable === true, 'Halcyon Plaza teaches Skybreak Cut');
   assert(CONFIG.world.dragonBound === 13.5 && CONFIG.world.arenaRadius === PLAZA.r && CONFIG.world.bossTriggerZ === PLAZA.entryZ, 'applyLevel merged the plaza layout into CONFIG.world');
   const G = build();
   const d = G.game.dragon;
@@ -907,11 +907,16 @@ async function scenarioFlow() {
   assert(game.state === 'dead', 'he can kill the hero');
   run(G, 12, () => { if (((game.realTime * 60) | 0) % 30 === 0) input.tap('Enter'); }, () => game.state === 'explore');
   assert(game.state === 'explore' && d.mode === 'sleep' && d.phase === 1, `after the death he hovers asleep again (${game.state}, ${d.mode})`);
+  const { Unlocks } = await imp('src/game/unlocks.js');
+  const uStore = new Map();
+  game.unlocks = new Unlocks({ getItem: (k) => uStore.get(k) ?? null, setItem: (k, v) => uStore.set(k, String(v)) }, '');
+  assert(!game.unlocks.has('skybreakCut') && d.victoryNote() === null, 'Skybreak Cut not learned before Halcyon falls');
   game.flow.debug.toState('boss');
   run(G, 0.5);
   d.debug.kill();
   run(G, 8, null, () => game.state === 'victory');
   assert(game.state === 'victory' && game.flow._text('victory') === 'THE SAVIOUR FALLS', `killed: victory (${game.state})`);
+  assert(game.unlocks.has('skybreakCut') && d.victoryNote() === 'YOU LEARNED SKYBREAK CUT', 'his death teaches Skybreak Cut: YOU LEARNED SKYBREAK CUT');
 }
 
 // ================================================================== scenario: pace (copied from duel.mjs PACE)

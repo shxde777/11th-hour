@@ -164,6 +164,7 @@ export class Halcyon extends Duelist {
       this._ptsOk = false;
       this._partPrev = '';
     }
+    this._learned = false;
     super.reset();
     this.position.y = 6; // asleep he hovers high over the plaza, arms folded
     this.game.world?.forest?.setPhase?.(1);
@@ -529,9 +530,16 @@ export class Halcyon extends Duelist {
 
   /** The kill: his eyes gutter out into smoke as he kneels (the death clip tries to rise twice). */
   _die() {
+    const fresh = this.mode !== 'dying' && this.mode !== 'dead';
     this.terrain?.drop();
     this.flight?.stop();
     super._die();
+    if (fresh) this._learned = !!this.game.unlocks?.grant?.('skybreakCut');
+  }
+
+  /** The victory's one line (flow.js): only the fight that taught it. */
+  victoryNote() {
+    return this._learned ? 'YOU LEARNED SKYBREAK CUT' : null;
   }
 }
 

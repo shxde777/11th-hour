@@ -80,12 +80,14 @@ async function boot() {
   } catch {
     records = new Records(null);
   }
-  const cosmetics = new Cosmetics(ls, records, location.search);
-  // the hero's outfit, blade, modular slot overrides & armor metal (`gcd.cosmetics.v1` / URL params)
+  const unlocks = new Unlocks(ls, location.search);
+  const cosmetics = new Cosmetics(ls, records, location.search, { unlocks });
+  // the hero's outfit, blade, modular slot overrides, metal coating & technique (`gcd.cosmetics.v1` / URL params)
   const heroLook = cosmetics.activeLook();
   const swordLook = cosmetics.activeSword();
   const metalLook = cosmetics.activeMetal();
   const heroLoadout = cosmetics.activeLoadout();
+  const technique = cosmetics.activeTechnique();
 
   const canvas = document.getElementById('game');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -124,6 +126,7 @@ async function boot() {
     swordLook,
     metalLook,
     heroLoadout,
+    technique,
     // the outfit, slot, metal & sword options: live Armory & Lab switching
     heroLooks: LOOK_IDS.map((id) => ({ id, name: HERO_LOOKS[id].name })),
     pickHeroLook(id, opts = {}) {
@@ -206,6 +209,24 @@ async function boot() {
       }
       return true;
     },
+    pickTechnique(id, opts = {}) {
+      if (opts?.fromArmory) {
+        if (!this.cosmetics?.selectTechnique?.(id)) return false;
+        this.technique = this.cosmetics.activeTechnique();
+      } else {
+        this.technique = id ?? null;
+      }
+      try {
+        if (opts?.fromArmory) {
+          const u = new URL(location.href);
+          u.searchParams.delete('technique');
+          history.replaceState(history.state, '', u.toString());
+        }
+      } catch {
+        /* no history */
+      }
+      return true;
+    },
     resetCosmetics() {
       this.cosmetics?.reset?.();
       this.player.look = this.cosmetics?.activeLook?.() ?? 'shroud';
@@ -215,6 +236,7 @@ async function boot() {
       this.swordLook = this.cosmetics?.activeSword?.() ?? 'today';
       this.metalLook = this.player.metal;
       this.heroLoadout = this.player.loadout;
+      this.technique = this.cosmetics?.activeTechnique?.() ?? null;
       return true;
     },
     renderer,
@@ -271,8 +293,8 @@ async function boot() {
   await step('world');
   game.world = new World(game);
   await step('hero');
-  // what the hero has learned (ADR-146: One Breath, the Sheathed's reward; ?tech=draw|none)
-  game.unlocks = new Unlocks();
+  // what the hero has learned (ADR-146: One Breath, the Long Second, Paper Double, Skybreak Cut, Veiled Shell)
+  game.unlocks = unlocks;
   game.audio = new AudioEngine(game);
   game.player = new Player(game);
   game.fx.streak = new StreakFx(game); // the streak on the hero and in the world (player/streakFx.js)

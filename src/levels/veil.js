@@ -26,6 +26,7 @@ export const VEIL = Object.freeze({
   }),
   buildSet: createVeiledCrossing,
   createBoss: (game) => new Untouched(game),
+  reward: Object.freeze({ id: 'veiledWard', name: 'Veiled Shell', line: 'Wrap in a rotating barrier that absorbs one blow and blasts enemies back.', usable: true }),
   text: Object.freeze({
     arrive: ['The stair ends in a crossing no one crosses any more: broken towers, a black sky pressed low. Someone stands in the middle of it.', 'Rest at the bonfire to restore your flasks.'],
     stir: 'The man in the middle of the crossing turns his covered eyes toward you…',

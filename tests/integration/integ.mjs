@@ -109,6 +109,8 @@ const PAYLOAD = {
   'player:heal': { amount: 'n', flasks: 'n' },
   'player:footstep': { x: 'n', z: 'n', sprint: 'b' },
   'player:lockOn': { on: 'b' },
+  'player:spirit': { spirit: 'n', max: 'n' },
+  'player:technique': { id: 's', phase: 's' },
   'dragon:roar': { strength: 'n' },
   'dragon:windup': { name: 's' },
   'dragon:attack': { name: 's' },
@@ -15479,6 +15481,107 @@ async function scenarioWyrmHead() {
   return G;
 }
 
+// ================================================================== scenario: technique gauge & rewards
+async function scenarioTech() {
+  out('\n== scenario TECH (spirit gauge, Paper Double, Skybreak Cut, Veiled Shell, HUD, touch/pad) ==');
+  const { Cosmetics } = await imp('src/game/cosmetics.js');
+  const { Unlocks } = await imp('src/game/unlocks.js');
+  const { TECHNIQUE_TUNE } = await imp('src/game/techniques.js');
+  const { ACTIONS } = await imp('src/core/bindings.js');
+
+  const act = ACTIONS.find((a) => a.id === 'technique');
+  assert(!!act && act.kb?.[0] === 'KeyV' && act.pad?.[0] === 15, 'ACTIONS binds technique to KeyV and pad 15 (D-pad Right)');
+
+  const G = build({ realInput: true });
+  const { game, counts } = G;
+  const p = game.player, d = game.dragon, hud = game.hud, c = (n) => counts[n] || 0;
+  const frames = (s) => { for (let i = 0, n = Math.max(1, Math.round(s / DT)); i < n; i++) G.tick(DT); };
+  const key = (code) => { fireWin('keydown', { code, repeat: false }); frames(0.05); fireWin('keyup', { code }); frames(0.05); };
+
+  const unlocks = new Unlocks(null, '');
+  const cosmetics = new Cosmetics(null, null, '', { unlocks });
+  game.unlocks = unlocks;
+  game.cosmetics = cosmetics;
+  game.technique = cosmetics.activeTechnique();
+
+  fightSetup(G);
+  settle(G);
+  place(G, 6);
+  assert(p.spirit === 0 && p.maxSpirit === TECHNIQUE_TUNE.max, `player starts with 0/${TECHNIQUE_TUNE.max} spirit`);
+  assert(hud.spiritBar && hud.techBadge, 'HUD exposes SP bar and active technique badge');
+
+  // parry + perfect dodge + sword hit fill Spirit; respawn clears it
+  p._parry(TELL.NORMAL, 'bite', d.position.x, d.position.z, false, false, null);
+  assert(p.spirit === TECHNIQUE_TUNE.gain.parry, `parry builds +${TECHNIQUE_TUNE.gain.parry} spirit (${p.spirit})`);
+  p._parry(TELL.NORMAL, 'bite', d.position.x, d.position.z, false, true, null);
+  assert(p.spirit === TECHNIQUE_TUNE.gain.parry + TECHNIQUE_TUNE.gain.perfectParry, `perfect parry builds +${TECHNIQUE_TUNE.gain.perfectParry} spirit (${p.spirit})`);
+  settle(G);
+
+  // Paper Double: lures Dragon sense + absorbs blow in Foxfire blast
+  cosmetics.selectTechnique('paperDouble');
+  game.technique = cosmetics.activeTechnique();
+  p.debug.spirit(80);
+  frames(0.05);
+  assert(Math.round(hud.spiritBar.target * 100) === 80, `HUD spiritBar updates to current spirit (${hud.spiritBar.target})`);
+  const px0 = p.position.x, pz0 = p.position.z;
+  const hp0 = d.hp, post0 = d.posture, t0 = c('player:technique');
+  key('KeyV');
+  assert(c('player:technique') === t0 + 1 && p.spirit === 30 && p.tech.decoy.active, 'KeyV activates Paper Double and spends 50 spirit');
+  const distHop = Math.hypot(p.position.x - px0, p.position.z - pz0);
+  assert(distHop > 0.6 && p.isInvulnerable(), `Paper Double backsteps hero (${distHop.toFixed(2)} m) with brief i-frames`);
+  frames(0.05);
+  const tgt = p.targetFor(d);
+  assert(tgt && tgt.decoy === true && Math.hypot(tgt.position.x - px0, tgt.position.z - pz0) < 0.25, 'targetFor redirects boss aim to the decoy position');
+  assert(Math.hypot(d.sense.pos.x - px0, d.sense.pos.z - pz0) < 0.25, 'Dragon sense tracks the Paper Double decoy');
+  p.tech.absorbDecoyBlow(d, { damage: 25 });
+  assert(!p.tech.decoy.active && d.hp < hp0 && d.posture > post0 && p.targetFor(d) === null, 'Paper Double absorbs incoming blow, blasts keeper HP/posture, and releases aggro');
+  frames(1.2);
+
+  // Skybreak Cut: high-speed blink slash across arena
+  cosmetics.selectTechnique('skybreakCut');
+  game.technique = cosmetics.activeTechnique();
+  settle(G);
+  place(G, 9);
+  p.debug.spirit(100);
+  const hp1 = d.hp, post1 = d.posture, pStartZ = p.position.z;
+  key('KeyV');
+  frames(0.45);
+  assert(p.spirit === 35 && Math.abs(p.position.z - pStartZ) > 2.5 && d.hp < hp1 && d.posture > post1, 'Skybreak Cut blinks toward target, spends 65 spirit, and deals slash damage + posture');
+  frames(1.0);
+
+  // Veiled Shell: negates even a RED blow with 0 HP lost and blasts back
+  cosmetics.selectTechnique('veiledWard');
+  game.technique = cosmetics.activeTechnique();
+  settle(G);
+  place(G, 3);
+  p.debug.spirit(100);
+  p.guard = 40;
+  key('KeyV');
+  assert(p.spirit === 45 && p.tech.ward.active, 'Veiled Shell activates ward and spends 55 spirit');
+  const pHp0 = p.hp, hp2 = d.hp, post2 = d.posture;
+  const res = d.hitPlayer({ damage: 32, knockback: 3, tell: TELL.RED, attack: 'stomp', from: d.position });
+  assert(res !== RESULT.HIT && p.hp === pHp0 && !p.tech.ward.active && d.hp < hp2 && d.posture > post2 && p.guard > 40, 'Veiled Shell blocks RED blow with 0 damage, blasts keeper, and restores guard');
+
+  // Respawn resets Spirit and active effects cleanly
+  p.respawn(CONFIG.world.playerSpawn.x, CONFIG.world.playerSpawn.z);
+  assert(p.spirit === 0 && !p.tech.decoy.active && !p.tech.ward.active && !p.tech.flash.active, 'respawn clears spirit gauge and active technique states');
+
+  // Touch TECH button present and triggers @technique
+  game.touch?.setActive?.(true);
+  frames(0.05);
+  const tb = game.touch?.btn?.technique;
+  assert(!!tb, 'touch layer mounts TECH button');
+  if (tb) {
+    tb.el.dispatch('pointerdown', { pointerType: 'touch', pointerId: 91 });
+    assert(game.input.act('technique') && game.input.down('@technique'), 'touch TECH button activates @technique');
+    tb.el.dispatch('pointerup', { pointerType: 'touch', pointerId: 91 });
+  }
+  game.touch?.setActive?.(false);
+  frames(0.05);
+
+  return G;
+}
+
 const SCENARIOS = {
   wyrmhead: scenarioWyrmHead,
   wyrmanatomy: scenarioWyrmAnatomy,
@@ -15528,6 +15631,7 @@ const SCENARIOS = {
   cut: scenarioBladeStop,
   win: scenarioWin,
   die: scenarioDie,
+  tech: scenarioTech,
   touch: scenarioTouch,
   pad: scenarioPad,
   remap: scenarioRemap,

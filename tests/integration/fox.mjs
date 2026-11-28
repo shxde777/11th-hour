@@ -385,7 +385,7 @@ async function scenarioLevels() {
   for (const k of ['arrive', 'stir', 'phase2', 'phase3', 'victory', 'fallen', 'restReset', 'again', 'rise']) assert(!!LVL.text[k], `the level has its ${k} line`);
   assert(LVL.name === 'The Foxfire Terrace' && LVL.text.victory === 'THE FOX IS UNMASKED', `${LVL.name}: ${LVL.sub}`);
   const R = LVL.reward;
-  assert(R && R.id === 'paperDouble' && R.name === 'Paper Double' && typeof R.line === 'string' && R.usable === false, 'its fixed reward is recorded and not usable yet (ADR-148)');
+  assert(R && R.id === 'paperDouble' && R.name === 'Paper Double' && typeof R.line === 'string' && R.usable === true, 'its fixed reward Paper Double is active and usable');
   assert(CONFIG.world.dragonBound === 12.2 && CONFIG.world.arenaRadius === 14.5 && CONFIG.world.bossTriggerZ === 14.6, 'applyLevel merged the terrace\'s layout into CONFIG.world');
   const G = build();
   const d = G.game.dragon;
@@ -1022,11 +1022,16 @@ async function scenarioFlow() {
   assert(game.state === 'dead', 'he can kill the hero');
   run(G, 12, () => { if (((game.realTime * 60) | 0) % 30 === 0) input.tap('Enter'); }, () => game.state === 'explore');
   assert(game.state === 'explore' && d.mode === 'sleep' && d.phase === 1 && d.clones.live === 0, `after the death he sits again, no self left (${game.state}, ${d.mode})`);
+  const { Unlocks } = await imp('src/game/unlocks.js');
+  const uStore = new Map();
+  game.unlocks = new Unlocks({ getItem: (k) => uStore.get(k) ?? null, setItem: (k, v) => uStore.set(k, String(v)) }, '');
+  assert(!game.unlocks.has('paperDouble') && d.victoryNote() === null, 'Paper Double not learned before he falls');
   game.flow.debug.toState('boss');
   run(G, 0.5);
   d.debug.kill();
   run(G, 8, null, () => game.state === 'victory');
   assert(game.state === 'victory' && game.flow._text('victory') === 'THE FOX IS UNMASKED', `killed: victory (${game.state})`);
+  assert(game.unlocks.has('paperDouble') && d.victoryNote() === 'YOU LEARNED PAPER DOUBLE', 'his death teaches Paper Double: YOU LEARNED PAPER DOUBLE');
 }
 
 // ================================================================== scenario: pace (copied from duel.mjs PACE)

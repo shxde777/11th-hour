@@ -475,7 +475,8 @@ export class Duelist {
     // (no burst of his own: the hero's parry draws the one clash, on the crossing of the two blades)
     this.flash = Math.max(this.flash, 0.5);
     this.jolt = Math.max(this.jolt, tell === TELL.BLUE ? 0.75 : 0.55); // the turned blow jars him
-    this.addPosture((POSTURE.parry[tell] ?? POSTURE.parry.normal) * (this.game.player?.deflect?.perfect ? POSTURE.perfect : 1) * this._clashMult());
+    const parryBonus = this.game.player?.weaponFx?.parryPostureBonus ?? 0;
+    this.addPosture(((POSTURE.parry[tell] ?? POSTURE.parry.normal) + parryBonus) * (this.game.player?.deflect?.perfect ? POSTURE.perfect : 1) * this._clashMult());
     if (this.mode !== 'act' || !a) return; // the parry broke his posture (broken) or the move is gone
     if (a) a.parried = (a.parried ?? 0) + 1;
     // the blade lock: a PERFECT parry of a blow marked `lock` crosses the blades

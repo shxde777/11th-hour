@@ -630,6 +630,8 @@ export function buildHero(U, loadout = DEFAULT_LOADOUT, { self = false } = {}) {
     if (h?.flask) handles.flask = h.flask;
     if (h?.offHand) handles.offHand = h.offHand;
   }
+  const weaponItem = worn.find(({ slot }) => slot === 'weapon')?.item ?? null;
+  const weaponDims = weaponItem?.dims ?? DIM;
   // what an empty slot leaves the animator and the player (they read these every frame): no coat
   // panels, no streamers, the gem's marker joint at its usual spot on the weapon joint (its glow
   // sprite and glints, player.js), and the body's own flask
@@ -656,6 +658,8 @@ export function buildHero(U, loadout = DEFAULT_LOADOUT, { self = false } = {}) {
     // sword hand, and (optional) the sword fingers; open and fingers hang on arms.L.wrist. The
     // animator shows one of them (`twoHand` and the grip gap, `hs`; gear/README.md)
     offHand: handles.offHand,
+    weaponDims,
+    weaponItem,
     loadout: equipped,
     slots,
     materials: M,

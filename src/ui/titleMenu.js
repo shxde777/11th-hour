@@ -395,7 +395,8 @@ export class TitleMenu {
           b.dataset.cosmetic = `slot:${this.armoryTab}:${key}`;
           b.disabled = !item.unlocked;
           el('span', 'gm-arm-name', item.name, b);
-          const sub = item.unlocked ? `${item.set} · ${item.active ? 'EQUIPPED' : 'EQUIP'}` : item.hint;
+          const meta = item.summary ? item.summary : item.set;
+          const sub = item.unlocked ? `${meta} · ${item.active ? 'EQUIPPED' : 'EQUIP'}` : item.hint;
           el('span', 'gm-arm-sub', sub, b);
         }
       }

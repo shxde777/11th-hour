@@ -1,8 +1,12 @@
-import { SLOTS, getItem } from '../entities/player/gear/index.js';
-import { DEFAULT_LOOK, HERO_LOOKS, LOOK_IDS } from '../entities/player/gear/looks.js';
-import { SWORD_PARAM } from '../entities/player/gear/moonblade.js';
+import { SLOTS, SWORD_PARAM, getItem } from '../entities/player/gear/index.js';
+import { DEFAULT_LOOK, HERO_LOOKS } from '../entities/player/gear/looks.js';
+import { MAGE_LOOKS } from '../entities/player/gear/mage.js';
+import { getWeaponSpec } from '../entities/player/gear/arsenal.js';
 import { ARMOR_METALS, METAL_IDS, DEFAULT_METAL } from '../entities/player/gear/metals.js';
 import { ACTIVE_TECHNIQUES, ACTIVE_TECHNIQUE_IDS, DEFAULT_TECHNIQUE, PASSIVE_TECHNIQUES, getTechnique } from './techniques.js';
+
+const ALL_LOOKS = Object.freeze({ ...HERO_LOOKS, ...MAGE_LOOKS });
+const ALL_LOOK_IDS = Object.freeze(Object.keys(ALL_LOOKS));
 
 // Progression-gated cosmetics & technique loadout (Armory). Evaluates unlocks dynamically from
 // Records & Unlocks, and persists the chosen outfit preset, modular gear slots, weapon, armor
@@ -32,22 +36,35 @@ const SWORD_NAMES = Object.freeze({
   sheet: 'Moonlit Sheet',
   ribbon: 'Ribbon Blade',
   crescent: 'Crescent Moonblade',
+  'sword-dagger': 'Paired Sword & Dagger',
+  daggers: 'Shadow Twin Daggers',
+  poison: 'Venomfang (Poison Sword)',
+  blood: 'Crimson Leech (Blood Sword)',
+  greatsword: 'Colossus Greatsword',
+  spear: 'Moonpiercer Spear',
+  odachi: 'Ashwind Odachi',
+  wand: 'Starcaller Wand',
+  staff: 'Astral Greatstaff',
 });
 
 const SWORD_BY_ITEM = Object.freeze(Object.fromEntries(Object.entries(SWORD_PARAM).map(([k, v]) => [v, k])));
 const NULLABLE_SLOTS = new Set(['head', 'shoulders', 'waist', 'back']);
 const NONE_LABELS = Object.freeze({ head: 'Bare Head', shoulders: 'Unarmored', waist: 'None', back: 'None' });
-const SET_LABELS = Object.freeze({ shroud: 'Shroud', wanderer: 'Wanderer', base: 'Undersuit', moon: 'Moonlit', swallow: 'Swallow', warden: 'Warden' });
+const SET_LABELS = Object.freeze({ shroud: 'Shroud', wanderer: 'Wanderer', base: 'Undersuit', moon: 'Moonlit', swallow: 'Swallow', warden: 'Warden', mage: 'Arcanist', arsenal: 'Arsenal' });
 
 const SLOT_IDS = Object.freeze({
-  head: Object.freeze(['shroud.hood', null, 'moon.crown', 'moon.crownShaded', 'swallow.tail', 'swallow.tailShaded', 'warden.band', 'warden.bandShaded']),
-  shoulders: Object.freeze([null, 'wanderer.pauldron', 'warden.pauldron']),
-  chest: Object.freeze(['shroud.tunic', 'wanderer.coat', 'base.chest', 'moon.robe', 'swallow.jacket', 'warden.cuirass']),
-  arms: Object.freeze(['shroud.arms', 'wanderer.arms', 'base.arms', 'moon.sleeves', 'swallow.arms', 'warden.arms']),
-  waist: Object.freeze(['wanderer.skirt', null, 'moon.skirt', 'swallow.tails', 'warden.skirt']),
-  legs: Object.freeze(['wanderer.legs', 'base.legs', 'warden.legs']),
-  back: Object.freeze(['shroud.cloak', 'wanderer.cape', null, 'swallow.scarf', 'warden.mantle']),
-  weapon: Object.freeze(['wanderer.sword', 'moon.sheet', 'moon.ribbon', 'moon.crescent']),
+  head: Object.freeze(['shroud.hood', null, 'moon.crown', 'moon.crownShaded', 'swallow.tail', 'swallow.tailShaded', 'warden.band', 'warden.bandShaded', 'mage.hat', 'mage.hatShaded']),
+  shoulders: Object.freeze([null, 'wanderer.pauldron', 'warden.pauldron', 'mage.pauldrons']),
+  chest: Object.freeze(['shroud.tunic', 'wanderer.coat', 'base.chest', 'moon.robe', 'swallow.jacket', 'warden.cuirass', 'mage.robe']),
+  arms: Object.freeze(['shroud.arms', 'wanderer.arms', 'base.arms', 'moon.sleeves', 'swallow.arms', 'warden.arms', 'mage.arms']),
+  waist: Object.freeze(['wanderer.skirt', null, 'moon.skirt', 'swallow.tails', 'warden.skirt', 'mage.skirt']),
+  legs: Object.freeze(['wanderer.legs', 'base.legs', 'warden.legs', 'mage.boots']),
+  back: Object.freeze(['shroud.cloak', 'wanderer.cape', null, 'swallow.scarf', 'warden.mantle', 'mage.cape']),
+  weapon: Object.freeze([
+    'wanderer.sword', 'moon.sheet', 'moon.ribbon', 'moon.crescent',
+    'arsenal.swordDagger', 'arsenal.twinDaggers', 'arsenal.poisonSword', 'arsenal.bloodSucker',
+    'arsenal.greatsword', 'arsenal.spear', 'arsenal.katana', 'arsenal.wand', 'arsenal.staff',
+  ]),
 });
 
 const clears = (r, id) => Number(r?.best?.(id)?.clears ?? 0) > 0;
@@ -68,6 +85,8 @@ const OUTFIT_RULES = Object.freeze({
   'swallow-shade': { hint: 'Clear Foxfire Terrace or Windless Grove', check: (r) => clears(r, 'fox') || clears(r, 'grove') },
   warden: { hint: 'Clear Obsidian Throne or Veiled Crossing', check: (r) => clears(r, 'starless') || clears(r, 'veil') },
   'warden-shade': { hint: 'Clear Obsidian Throne or Veiled Crossing', check: (r) => clears(r, 'starless') || clears(r, 'veil') },
+  arcanist: { hint: 'Clear Hall of Falling Script or Veiled Crossing', check: (r) => clears(r, 'code') || clears(r, 'veil') },
+  'arcanist-shade': { hint: 'Clear Hall of Falling Script or Veiled Crossing', check: (r) => clears(r, 'code') || clears(r, 'veil') },
 });
 
 const SWORD_RULES = Object.freeze({
@@ -75,6 +94,15 @@ const SWORD_RULES = Object.freeze({
   sheet: { hint: 'Clear any 3 worlds', check: (r) => clearedCount(r) >= 3 },
   ribbon: { hint: 'Earn Rank A or S on any boss', check: (r) => hasGrade(r, ['A', 'S']) },
   crescent: { hint: 'Earn Rank S on any boss or clear Boss Rush', check: rushOrRankS },
+  'sword-dagger': { hint: 'Earn Rank A or S on any boss', check: (r) => hasGrade(r, ['A', 'S']) },
+  daggers: { hint: 'Clear Foxfire Terrace or Windless Grove', check: (r) => clears(r, 'fox') || clears(r, 'grove') },
+  poison: { hint: 'Clear Windless Grove or Foxfire Terrace', check: (r) => clears(r, 'grove') || clears(r, 'fox') },
+  blood: { hint: 'Clear Ashfall Courtyard or Obsidian Throne', check: (r) => clears(r, 'ash') || clears(r, 'starless') },
+  greatsword: { hint: 'Clear Obsidian Throne', check: (r) => clears(r, 'starless') },
+  spear: { hint: 'Clear Skybreak Ring or Cinderwood Hollow', check: (r) => clears(r, 'ring') || clears(r, 'cinderwood') },
+  odachi: { hint: 'Clear Windless Grove', check: (r) => clears(r, 'grove') },
+  wand: { hint: 'Clear Hall of Falling Script', check: (r) => clears(r, 'code') },
+  staff: { hint: 'Clear Halcyon Plaza or Veiled Crossing', check: (r) => clears(r, 'city') || clears(r, 'veil') },
 });
 
 const FREE_RULE = Object.freeze({ hint: '', check: () => true });
@@ -100,6 +128,7 @@ function ruleForSlotItem(slot, itemId) {
   if (itemId.startsWith('moon.')) return itemId === 'moon.crownShaded' ? OUTFIT_RULES['robe-shade'] : OUTFIT_RULES.robe;
   if (itemId.startsWith('swallow.')) return itemId === 'swallow.tailShaded' ? OUTFIT_RULES['swallow-shade'] : OUTFIT_RULES.swallow;
   if (itemId.startsWith('warden.')) return itemId === 'warden.bandShaded' ? OUTFIT_RULES['warden-shade'] : OUTFIT_RULES.warden;
+  if (itemId.startsWith('mage.')) return itemId === 'mage.hatShaded' ? OUTFIT_RULES['arcanist-shade'] : OUTFIT_RULES.arcanist;
   return FREE_RULE;
 }
 
@@ -123,7 +152,7 @@ function parseUrlOverrides(search) {
   const matchedTech = ACTIVE_TECHNIQUE_IDS.find((id) => id.toLowerCase() === rawTech.toLowerCase()) ?? null;
   const urlTechnique = rawTech.toLowerCase() === 'none' ? null : matchedTech ?? undefined;
   return {
-    urlLook: Object.hasOwn(HERO_LOOKS, rawLook) ? rawLook : null,
+    urlLook: Object.hasOwn(ALL_LOOKS, rawLook) ? rawLook : null,
     urlSword: Object.hasOwn(SWORD_PARAM, rawSword) ? rawSword : null,
     urlMetal: Object.hasOwn(ARMOR_METALS, rawMetal) ? rawMetal : null,
     urlTechnique,
@@ -146,7 +175,7 @@ function loadSaved(storage) {
     if (!raw) return fallback;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return fallback;
-    const look = typeof parsed.look === 'string' && Object.hasOwn(HERO_LOOKS, parsed.look) ? parsed.look : DEFAULT_LOOK;
+    const look = typeof parsed.look === 'string' && Object.hasOwn(ALL_LOOKS, parsed.look) ? parsed.look : DEFAULT_LOOK;
     const sword = typeof parsed.sword === 'string' && Object.hasOwn(SWORD_PARAM, parsed.sword) ? parsed.sword : DEFAULT_SWORD;
     const metal = typeof parsed.metal === 'string' && Object.hasOwn(ARMOR_METALS, parsed.metal) ? parsed.metal : DEFAULT_METAL;
     const slots = sanitizeSlots(parsed.slots);
@@ -192,7 +221,7 @@ export class Cosmetics {
   }
 
   isLookUnlocked(id) {
-    if (!Object.hasOwn(HERO_LOOKS, id)) return false;
+    if (!Object.hasOwn(ALL_LOOKS, id)) return false;
     return this.free || !!OUTFIT_RULES[id]?.check(this.records);
   }
 
@@ -246,7 +275,7 @@ export class Cosmetics {
 
   /** Effective 8-slot gear loadout merged from the active Look, modular slot overrides, and active sword. */
   activeLoadout() {
-    const base = HERO_LOOKS[this.activeLook()]?.loadout ?? HERO_LOOKS[DEFAULT_LOOK].loadout;
+    const base = ALL_LOOKS[this.activeLook()]?.loadout ?? HERO_LOOKS[DEFAULT_LOOK].loadout;
     const out = {};
     for (const slot of SLOTS) {
       if (slot === 'weapon') continue;
@@ -331,9 +360,9 @@ export class Cosmetics {
   outfits() {
     const active = this.activeLook();
     const hasCustomArmor = !this.urlLook && Object.keys(this.slots).some((s) => s !== 'weapon');
-    return LOOK_IDS.map((id) => ({
+    return ALL_LOOK_IDS.map((id) => ({
       id,
-      name: id === DEFAULT_LOOK ? 'Wanderer' : HERO_LOOKS[id].name,
+      name: id === DEFAULT_LOOK ? 'Wanderer' : ALL_LOOKS[id].name,
       unlocked: this.isLookUnlocked(id),
       hint: OUTFIT_RULES[id]?.hint ?? '',
       active: !hasCustomArmor && id === active,
@@ -342,14 +371,19 @@ export class Cosmetics {
 
   swords() {
     const active = this.activeSword();
-    return Object.keys(SWORD_PARAM).map((id) => ({
-      id,
-      itemId: SWORD_PARAM[id],
-      name: SWORD_NAMES[id] ?? id,
-      unlocked: this.isSwordUnlocked(id),
-      hint: SWORD_RULES[id]?.hint ?? '',
-      active: id === active,
-    }));
+    return Object.keys(SWORD_PARAM).map((id) => {
+      const itemId = SWORD_PARAM[id];
+      const spec = getWeaponSpec(itemId);
+      return {
+        id,
+        itemId,
+        name: SWORD_NAMES[id] ?? spec?.name ?? id,
+        summary: spec?.summary ?? '',
+        unlocked: this.isSwordUnlocked(id),
+        hint: SWORD_RULES[id]?.hint ?? spec?.unlockHint ?? '',
+        active: id === active,
+      };
+    });
   }
 
   metals() {
@@ -378,10 +412,13 @@ export class Cosmetics {
         ? (slot === 'weapon' ? SWORD_NAMES[SWORD_BY_ITEM[itemId]] ?? item?.name : item?.name) ?? itemId
         : NONE_LABELS[slot] ?? 'None';
       const rule = ruleForSlotItem(slot, itemId);
+      const wSpec = slot === 'weapon' && itemId ? getWeaponSpec(itemId) : null;
+      const summary = wSpec?.summary ?? (item?.magePerk ? '+8% Spell · +12% SP' : '');
       return {
         slot,
         id: itemId,
         name,
+        summary,
         set: prefix ? SET_LABELS[prefix] ?? prefix : 'Bare',
         unlocked: this.isSlotUnlocked(slot, itemId),
         hint: rule.hint ?? '',

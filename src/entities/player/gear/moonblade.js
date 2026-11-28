@@ -72,13 +72,13 @@ function poly(pts, z) {
  * halves carry ink sub-ids 0 / 1 (the ridge prints as a line). Each grid computes its own normals
  * (hard facets).
  */
-export function bladeGeometry(spec) {
-  const tip = SWORD_DIMS.drawnTip, forteZ = SWORD_DIMS.forte, P = spec.profile, N = spec.notch;
+export function bladeGeometry(spec, dims = SWORD_DIMS) {
+  const tip = dims.drawnTip, forteZ = dims.forte, P = spec.profile, N = spec.notch;
   const z0 = P[0][0];
   const hw0 = (z) => poly(P, z);
   const hw = (z, side) => {
     let w = hw0(z);
-    for (const [zn, s] of spec.notches) {
+    for (const [zn, s] of spec.notches ?? []) {
       if (s !== side || z <= zn || z >= zn + N.len) continue;
       const t = z < zn + N.lead ? (z - zn) / N.lead : 1 - (z - zn - N.lead) / (N.len - N.lead);
       w -= N.depth * clamp01(t);
@@ -101,9 +101,9 @@ export function bladeGeometry(spec) {
   const uniq = (zs) => [...new Set(zs.map((z) => Math.round(z * 1e6) / 1e6))].sort((a, b) => a - b);
   const Z = uniq([
     ...P.map(([z]) => z).filter((z) => z >= forteZ && z <= tip),
-    ...spec.notches.flatMap(([zn]) => [zn, zn + N.lead, zn + N.len]),
+    ...(spec.notches ?? []).flatMap(([zn]) => [zn, zn + N.lead, zn + N.len]),
     forteZ, tip,
-    ...Array.from({ length: 6 }, (_, i) => tip - 0.2 + i * 0.04),
+    ...Array.from({ length: 6 }, (_, i) => Math.max(forteZ, tip - 0.2) + i * 0.04),
   ]).filter((z) => z >= forteZ && z <= tip);
   const Zf = uniq([...P.map(([z]) => z).filter((z) => z >= z0 && z <= forteZ), z0, forteZ]);
   const row = (rows, t) => rows[Math.round(t * (rows.length - 1))];

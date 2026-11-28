@@ -5,6 +5,17 @@ verification, open issues / next steps. Keep entries short; link commits/PRs whe
 
 ---
 
+## 2026-11-28 — Expanded Weapon Arsenal, Status Weapons, and Battlemage Gear
+
+**Goal:** expand weapon variety and RPG build identity across melee, dual-wield, status, heavy, reach, and ranged caster playstyles inside the Craft Armory and live fights while preserving default gameplay & `integ.mjs` invariants.
+
+- **9 New Weapons (`src/entities/player/gear/arsenal.js`):** parameterized `bladeGeometry` (`moonblade.js`) to support per-weapon `dims` and built `arsenal.swordDagger` (sword + offhand parrying dagger), `arsenal.twinDaggers`, `arsenal.poisonSword` (*Venomfang* — emerald acid palette + stacking Poison DoT), `arsenal.bloodSucker` (*Crimson Leech* — crimson palette + 22% HP drain), `arsenal.greatsword` (*Colossus*), `arsenal.spear` (*Moonpiercer*), `arsenal.katana` (*Ashwind Odachi*), `arsenal.wand` (*Starcaller Wand* with focusing crystal), and `arsenal.staff` (*Astral Greatstaff*).
+- **7-Slot Arcanist Mage Set (`src/entities/player/gear/mage.js`):** sculpted Witch-King Hat (`mage.hat` / `mage.hatShaded`), Runic Halo Mantle (`mage.pauldrons`), Spellbinder Robes (`mage.robe`), Sleeves & Floating Grimoire Tome (`mage.arms`), Starweave Vestments (`mage.skirt`), Runeweave Boots (`mage.boots`), and Astral Scroll Cloak (`mage.cape`), exposed as `MAGE_LOOKS` (`arcanist`, `arcanist-shade`) and `mageSynergy()` (+8% spell dmg / +12% Spirit per piece) without modifying `HERO_LOOKS` / `LOOK_IDS`.
+- **Combat Engine & Visuals (`src/entities/player/weaponFx.js`, `player.js`, `combat.js`, `anim.js`, `swordMystic.js`, `fx.js`, `technique.js`, `cosmetics.js`, `titleMenu.js`):** implemented zero-allocation `PlayerWeaponEffects` with deterministic private PRNG, pooled 24-slot ASCII spell projectiles hitting `hurtSpheres` via `takeHit()`, Poison DoT tick shutdown on dead/title states, vampiric HP siphon without firing Flask `player:heal`, weapon speed/damage/reach/poise/parry/crit scaling, and dynamic blade shader/trail/flame palette switching that restores vanilla defaults cleanly.
+- **Verification:** added runtime `SCENARIOS.arsenal` + `SCENARIOS.cosmetics` checks in `tests/integration/records.mjs`, captured WebGL2 Edge screenshots across Armory presets & live Wand projectiles, and verified full `glyphcheck`, `changelogcheck`, `autoq`, `records`, `bosshero`, `integ`, and `npm run build`.
+
+---
+
 ## 2026-11-28 — 3D ASCII Armory Showcase
 
 **Goal:** fix the dark, wireframe-like Armory 3D hero preview so the hero renders as crisp, high-contrast sculpted 3D ASCII typography with vivid cloth/metal colors, head-to-boots framing, and technique-colored ASCII blade flame while keeping combat rendering untouched.
@@ -6302,40 +6313,4 @@ his raised sword-finger hid under the hat's brim (now forward beside the jian). 
 two P2 first windups under 0.7 s (Swallow, Riposte → 0.78); TIMING caught the spins landing 150 ms
 late (their step moved into the windup). The WIN bot found three leaks: no guard while winding up,
 a 0.25 s re-raise after a flinch that let a chain flinch-lock him, and a crush threshold (18) the
-slam and every charged thrust passed; then a break was worth ~1250 of his 2000 HP (break crit 2.2 →
-1.5, HP 3000, the executed reaction 2.0 → 1.3 s and he gives ground).
-
-**Verification:** `npm test` ALL PASSED (the wyrm suite unchanged, DUEL ALL PASSED, glyph check),
-`npm run build` ok (1748 KB). In the browser: both levels boot with no new console errors; the title
-picker, the Lab row, the courtyard from above and at the game camera, the disciple from eight angles
-(ASCII), film strips of Plum Thrust, Swallow Flicks and Crane Spins; the phone preset (852 x 393, LOW).
-
-**Rebased onto #13 / #14** (the two-handed hero): my ADRs became 050–053. The new swings missed his
-back after a Ghostep from the wyrm's 3.2 m, so an attacker may now set the distance (`ghostepBehind`,
-his 1.5 m), and the probes showed him too soft (70 % kept 4 flasks): his blows × 1.35, idle gaps a
-little shorter.
-
-**Measured:** phone preset, Ashfall: 51 draw calls a frame in the duel (the wyrm fight: 56), ~360k
-triangles (Cinderwood ~690k: the thinner grass). WIN: 50–54 s on three seeds; probe 85 %: wins in
-54 s (1 hit); 70 %: wins in 70–75 s with 1 / 0 flasks left; 60 %: dies with him at 10 %.
-
-**Not checked / open:**
-- No human has played it; nothing ran on a phone. Is the guard readable? Are the feints fair?
-- Only three moves were looked at frame by frame; the other moves and the reactions (stagger, recoil,
-  broken, executed, death, the intro's salute, the Kindling) were checked by the tests, not by eye.
-- His hits are zones, not his blade: a pose edit can drift from them unseen.
-- No sounds of his own beyond the cues and the clangs. The reward is the next PR.
-- The duel suite copies the main suite's harness (`build`, the input mock): share it once the
-  parallel edits to `integ.mjs` have landed.
-
-**Next:** the owner tries `?level=ash` on the Vercel preview (desktop and phone); then the technique
-system and his reward.
-
----
-
-## 2026-11-12 — Session 17: attack variants, a flowing chain, hair that reads, a fuller cloak
-
-**Owner** (with a phone screenshot): "i can't tell the yellow color in front of his face is his
-hair ... the side angle/view also seems like the character is way too skinny ... something about
-his left clicks is meh to me so lets try to make his attack animations and motions cooler and
 ... [truncated for diff preview]

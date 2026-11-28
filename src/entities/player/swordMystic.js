@@ -184,6 +184,8 @@ const cellAt = (I, J, n, ci, cj) => {
 const cmax = (c) => Math.max(c[0], c[1], c[2]);
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const armoryPal = (game) => {
+  const wp = game?.player?.weaponFx?.palette?.flamePal ?? game?.player?.rig?.weaponItem?.weapon?.palette?.flamePal ?? null;
+  if (wp) return wp;
   if (!game?.armoryPreview?.active) return GREEN;
   const tid = game.player?.technique?.activeId?.() ?? game.cosmetics?.activeTechnique?.() ?? null;
   return TECH_PAL[tid] ?? GREEN;
@@ -353,8 +355,9 @@ export class SwordMystic {
   /** Strokes that leave the upper steel and climb (the batch snaps them to his grid: cell by cell),
    *  green cooling as they go: the flame's tongues tearing off. */
   _licks(e, t, fdt) {
-    const g = this.game;
-    const K = FLAME.lick, z0 = DIM.forte + 0.1, z1 = (DIM.drawnTip ?? DIM.steelTip) - 0.02;
+    const g = this.game, WD = this.player?.rig?.weaponDims ?? DIM;
+    const tipL = WD.drawnTip ?? WD.steelTip;
+    const K = FLAME.lick, z0 = Math.min(WD.forte + 0.08, tipL * 0.42), z1 = tipL - 0.02;
     this.acc = Math.min(MYSTIC.budget, this.acc + fdt * this._k(K.rate, t));
     if (this.acc < 1) return;
     const w = this._wind(), lb = this.lb;
@@ -396,8 +399,8 @@ export class SwordMystic {
       sp.k = '';
       return;
     }
-    const P = this.player, q = P.position, u = S.u, w = S.w;
-    const tipZ = (DIM.drawnTip ?? DIM.steelTip) - 0.03;
+    const P = this.player, WD = P?.rig?.weaponDims ?? DIM, q = P.position, u = S.u, w = S.w;
+    const tipZ = (WD.drawnTip ?? WD.steelTip) - 0.03;
     const tx = e[8] * tipZ + e[12], ty = e[9] * tipZ + e[13], tz = e[10] * tipZ + e[14];
     if (sp.k !== S.kind) {
       sp.k = S.kind;
@@ -448,7 +451,8 @@ export class SwordMystic {
     const d = Math.abs(st - this.stowWas);
     this.stowWas = st;
     if (!(d > 1e-4) || !this.lb) return;
-    const K = SPELL.stow, zt = (DIM.drawnTip ?? DIM.steelTip) - 0.02, z0 = DIM.forte * 0.5;
+    const WD = this.player?.rig?.weaponDims ?? DIM;
+    const K = SPELL.stow, zt = (WD.drawnTip ?? WD.steelTip) - 0.02, z0 = WD.forte * 0.5;
     this.stowAcc = Math.min(40, this.stowAcc + d * K.n);
     while (this.stowAcc >= 1) {
       this.stowAcc -= 1;
@@ -527,7 +531,8 @@ export class SwordMystic {
       if (proj(q.x, q.y + S.head, q.z)) byTop = PRJ.py;
     }
     // the steel's cells, forte → point (each once)
-    const zt = DIM.drawnTip ?? DIM.steelTip, z1 = DIM.forte + (zt - DIM.forte) * len, z0 = DIM.forte + (z1 - DIM.forte) * S.from;
+    const WD = P?.rig?.weaponDims ?? DIM;
+    const zt = WD.drawnTip ?? WD.steelTip, f0 = Math.min(WD.forte, zt * 0.35), z1 = f0 + (zt - f0) * len, z0 = f0 + (z1 - f0) * S.from;
     let n = 0;
     for (let s = 0; s <= 24 && n < CI.length; s++) {
       const u = s / 24, zz = z0 + (z1 - z0) * u;

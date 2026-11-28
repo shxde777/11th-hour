@@ -106,7 +106,8 @@ export class PlayerTechnique {
   gain(amount) {
     if (!(amount > 0) || !this.p.alive) return 0;
     const prev = this.spirit;
-    this.setSpirit(prev + amount);
+    const mult = this.p?.weaponFx?.spiritMult ?? 1;
+    this.setSpirit(prev + amount * mult);
     return this.spirit - prev;
   }
 

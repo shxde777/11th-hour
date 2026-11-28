@@ -19,6 +19,15 @@ export const RELEASES = [
     entries: [
       {
         date: '2026-11-28',
+        title: 'New Weapon Arsenal (Poison Sword, Blood Sucker Sword, Paired Sword & Dagger, Heavy Blades) & Battlemage Gear',
+        notes: [
+          'Added nine new weapons to the Armory: Paired Sword and Dagger, Shadow Twin Daggers, Venomfang Poison Sword, Crimson Leech Blood Sucker Sword, Colossus Greatsword, Moonpiercer Spear, Ashwind Odachi Katana, Starcaller Wand, and Astral Greatstaff.',
+          'Added real combat mechanics per weapon: Venomfang stacks pulsing Poison damage over time, Crimson Leech siphons health back on every strike, Paired Sword and Dagger boosts parry speed and posture gain, Greatsword crushes heavy posture, Spear extends reach, and Daggers accelerate speed and critical damage.',
+          'Added a full Battlemage archetype with the Starcaller Wand and Astral Greatstaff firing glowing ASCII arcane bolts and piercing star orbs, paired with the seven-piece Arcanist Mage armor set featuring a pointed witch-king hat, flowing robes, and an orbiting floating grimoire tome that boosts spell damage and Spirit gain.',
+        ],
+      },
+      {
+        date: '2026-11-28',
         title: '3D ASCII Armory Showcase: monospace character sculpture, studio lighting, and technique blade flames',
         notes: [
           'Upgraded the Armory 3D hero viewport into a crisp high-contrast ASCII sculpture with sculpted silhouette strokes, dense metallic highlights, and vivid armor cloth and metal colors.',

@@ -681,6 +681,60 @@ SCENARIOS.cosmetics = async () => {
 
   // cosmetic URL switches do not void Eligibility
   assert(new Eligibility('?heroLook=warden&sword=crescent&metal=dragonscale').eligible, 'cosmetic switches never void run eligibility');
+
+  // Arsenal weapons & Mage gear registration, stats, and 3D hero build
+  const { getItem, SWORD_PARAM: SW_PARAM } = await imp('src/entities/player/gear/index.js');
+  const { buildHero } = await imp('src/entities/player/model.js');
+  const expectedWeapons = [
+    'arsenal.swordDagger',
+    'arsenal.twinDaggers',
+    'arsenal.poisonSword',
+    'arsenal.bloodSucker',
+    'arsenal.greatsword',
+    'arsenal.spear',
+    'arsenal.katana',
+    'arsenal.wand',
+    'arsenal.staff',
+  ];
+  const expectedMage = ['mage.hat', 'mage.hatShaded', 'mage.pauldrons', 'mage.robe', 'mage.arms', 'mage.skirt', 'mage.boots', 'mage.cape'];
+  for (const wid of expectedWeapons) {
+    const it = getItem(wid);
+    assert(it && it.slot === 'weapon' && it.weapon && it.dims, `weapon registered cleanly: ${wid}`);
+  }
+  for (const mid of expectedMage) {
+    const it = getItem(mid);
+    assert(it && typeof it.build === 'function' && it.magePerk, `mage gear registered cleanly: ${mid}`);
+  }
+  assert(Boolean(SW_PARAM.poison && SW_PARAM.blood && SW_PARAM.wand && SW_PARAM.staff && SW_PARAM.daggers && SW_PARAM['sword-dagger'] && SW_PARAM.greatsword && SW_PARAM.spear && SW_PARAM.odachi), 'SWORD_PARAM exposes URL keys for all arsenal weapons');
+  const { createSharedUniforms } = await imp('src/render/shaderLib.js');
+  const testU = createSharedUniforms();
+  const mageRig = buildHero(testU, {
+    head: 'mage.hat',
+    shoulders: 'mage.pauldrons',
+    chest: 'mage.robe',
+    arms: 'mage.arms',
+    waist: 'mage.skirt',
+    legs: 'mage.boots',
+    back: 'mage.cape',
+    weapon: 'arsenal.wand',
+  }, { self: true });
+  const countUsed = (root) => {
+    const ms = new Set();
+    let tris = 0;
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      ms.add(o.material);
+      tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+    });
+    return { mats: ms.size, tris };
+  };
+  const mStats = countUsed(mageRig.root);
+  assert(mageRig && mStats.mats <= 21 && mStats.tris <= 27000 && mageRig.weaponDims?.drawnTip < 0.75 && getItem('arsenal.poisonSword').weapon?.poison?.maxStacks === 3 && getItem('arsenal.bloodSucker').weapon?.lifesteal?.ratio > 0, `Mage & Wand rig builds cleanly (mats ${mStats.mats}, tris ${mStats.tris}) and exposes custom weapon dims/perks`);
+  for (const wid of expectedWeapons) {
+    const r = buildHero(testU, { head: 'mage.hatShaded', chest: 'mage.robe', arms: 'mage.arms', waist: 'mage.skirt', legs: 'mage.boots', back: 'mage.cape', weapon: wid }, { self: true });
+    const st = countUsed(r.root);
+    assert(r && st.mats <= 21 && st.tris <= 27000 && r.slots.weapon.length > 0, `rig builds cleanly with ${wid} (mats ${st.mats}, tris ${st.tris})`);
+  }
 };
 
 // ---------------------------------------------------------------- TitleMenu Armory drawer
@@ -1230,6 +1284,222 @@ SCENARIOS.settingsUi = async () => {
   // press B (button 1) closes SettingsPanel only
   pad.buttons[1].pressed = true; gp.update(1 / 60); pad.buttons[1].pressed = false; gp.update(1 / 60);
   assert(!settingsUi.on && game.state === 'paused', 'gamepad B closes SettingsPanel without unpausing');
+  setLook('menu', null);
+};
+
+// ---------------------------------------------------------------- Arsenal & Mage runtime verification
+SCENARIOS.arsenal = async () => {
+  out('\n== scenario ARSENAL (Poison DoT, Blood Lifesteal, Mage bolts, Greatsword/Spear/Daggers stats, Arcanist Mage look, palette revert & Armory UI) ==');
+  const { createSharedUniforms } = await imp('src/render/shaderLib.js');
+  const { Colliders } = await imp('src/world/colliders.js');
+  const { resolveOn } = await imp('src/world/edge.js');
+  const { GlyphParticles } = await imp('src/render/particles.js');
+  const { LightPool } = await imp('src/render/lights.js');
+  const { Player } = await imp('src/entities/player/player.js');
+  const { Cosmetics } = await imp('src/game/cosmetics.js');
+  const { Records } = await imp('src/game/records.js');
+  const { MAGE_LOADOUT, mageSynergy } = await imp('src/entities/player/gear/mage.js');
+  const { HERO_INK } = await imp('src/entities/player/model.js');
+  const { DEFAULT_LOADOUT } = await imp('src/entities/player/gear/index.js');
+  const { setLook } = globalThis.__lookMod;
+
+  resetWindow();
+  setLook('menu', 'c');
+  const U = createSharedUniforms();
+  const events = new Events();
+  const emitted = [];
+  const origEmit = events.emit.bind(events);
+  events.emit = (n, d) => { emitted.push([n, d]); return origEmit(n, d); };
+
+  const colliders = new Colliders();
+  let spawns = 0;
+  const fxAdd = new GlyphParticles(U, { max: 1200, additive: true });
+  const origSpawn = fxAdd.spawn.bind(fxAdd);
+  fxAdd.spawn = (o) => { spawns++; return origSpawn(o); };
+  const fxAlpha = new GlyphParticles(U, { max: 400, additive: false });
+
+  const hits = [];
+  const boss = {
+    state: 'combat',
+    mode: 'act',
+    hp: 600,
+    maxHp: 600,
+    position: new THREE.Vector3(0, 0, 5),
+    hurtSpheres: [{ x: 0, y: 1.2, z: 5, r: 1.5, part: 'chest' }],
+    isTargetable: () => boss.state !== 'dead',
+    takeHit(info) {
+      hits.push(info);
+      const dmg = Number.isFinite(info?.damage) ? info.damage : 0;
+      boss.hp = Math.max(0, boss.hp - dmg);
+      return dmg;
+    },
+  };
+
+  const game = {
+    THREE,
+    CONFIG,
+    renderer: null,
+    scene: new THREE.Scene(),
+    fxScene: new THREE.Scene(),
+    camera: new THREE.PerspectiveCamera(CONFIG.camera.fov, 16 / 9, CONFIG.camera.near, CONFIG.camera.far),
+    pipeline: { finalMat: { uniforms: { uHurt: { value: 0 } } } },
+    U,
+    events,
+    input: {
+      enabled: true, anyPressed: false, wheel: 0, mouse: { ndcX: 0, ndcY: 0 },
+      down: () => false, pressed: () => false, released: () => false,
+      mouseDown: () => false, mousePressed: () => false, mouseReleased: () => false,
+      moveAxis: () => ({ x: 0, y: 0 }), act: () => false, actPressed: () => false, actReleased: () => false,
+    },
+    cameraRig: new CameraRig(new THREE.PerspectiveCamera(CONFIG.camera.fov, 16 / 9, CONFIG.camera.near, CONFIG.camera.far)),
+    lights: new LightPool(U),
+    fx: { alpha: fxAlpha, add: fxAdd },
+    world: {
+      colliders,
+      resolve: (pos, r, b, soft, who) => resolveOn(colliders, null, pos, r, b, soft, who),
+      setPusher() {}, clearPushers() {}, gust() {},
+      scorch: { burnCircle() {}, reset() {} },
+    },
+    dragon: boss,
+    state: 'explore',
+    time: 0,
+    realTime: 0,
+    timeScale: 1,
+    debugTimeScale: 1,
+    hitstop() {}, shake() {}, punch() {}, kick() {},
+    applyQuality() {},
+    settings: { quality: CONFIG.defaultQuality },
+    mouseGround: new THREE.Vector3(0, 0, 5),
+  };
+
+  const P = new Player(game);
+  P.position.set(0, 0, 0);
+  P.yaw = 0;
+
+  // 1. Default weapon palette baseline, finite geometry guard & custom palette revert check
+  const { ARSENAL_ITEMS } = await imp('src/entities/player/gear/arsenal.js');
+  for (const item of ARSENAL_ITEMS) {
+    P.setLoadout({ ...MAGE_LOADOUT, weapon: item.id });
+    let nanVerts = 0;
+    P.rig.root.traverse((o) => {
+      if (o.isMesh && o.geometry?.attributes?.position) {
+        const arr = o.geometry.attributes.position.array;
+        for (let i = 0; i < arr.length; i++) if (!Number.isFinite(arr[i])) { nanVerts++; break; }
+        o.geometry.computeBoundingSphere();
+        if (!Number.isFinite(o.geometry.boundingSphere?.radius)) nanVerts++;
+      }
+    });
+    assert(nanVerts === 0, `${item.id} + full Arcanist Mage rig has zero NaN vertices/boundingSpheres`);
+  }
+  P.setLoadout({ ...DEFAULT_LOADOUT });
+  P._updateMaterials(1 / 60);
+  const tipPart = HERO_INK.bladeTip.part;
+  const defInkY = HERO_INK.bladeTip.line[1];
+  P.setLoadout({ ...DEFAULT_LOADOUT, weapon: 'arsenal.poisonSword' });
+  P._updateMaterials(1 / 60);
+  assert(P.rig.materials.blade.userData.palBase !== null && U.uSelfPartInk.value[tipPart].y > defInkY, 'Venomfang overrides blade base & emerald bladeTip ink shader');
+  P.setLoadout({ ...DEFAULT_LOADOUT });
+  P._updateMaterials(1 / 60);
+  assert(P.rig.materials.blade.userData.palBase === null && Math.abs(U.uSelfPartInk.value[tipPart].y - defInkY) < 1e-4, 'reverting to Moon Blade clears palBase and restores default bladeTip ink cleanly');
+
+  // 2. Poison Sword DoT stack/tick + clean teardown on dead boss
+  P.setLoadout({ ...DEFAULT_LOADOUT, weapon: 'arsenal.poisonSword' });
+  const fakeAtk = {
+    def: { kind: 'slash', combo: 1, heavy: false },
+    damage: 25,
+    poise: 12,
+    t: 0.2,
+    hit: false,
+    rip: null,
+  };
+  const contactH = { sphere: boss.hurtSpheres[0], x: 0, y: 1.2, z: 4 };
+  P._applyHit({ ...fakeAtk }, contactH, true);
+  P._applyHit({ ...fakeAtk }, contactH, true);
+  assert(P.weaponFx.poison.active && P.weaponFx.poison.stacks === 2, 'Venomfang inflicts & stacks Poison DoT up to 2 stacks');
+  const hitsBeforeDot = hits.length;
+  for (let i = 0; i < 6; i++) P.update(0.1);
+  assert(hits.length > hitsBeforeDot && emitted.some(([n, d]) => n === 'player:hitDragon' && d?.kind === 'poison' && d?.damage > 0), 'Poison DoT ticks deal damage and emit poison player:hitDragon event');
+  const countAtDeath = hits.length;
+  boss.state = 'dead';
+  P.update(0.6);
+  assert(!P.weaponFx.poison.active && hits.length === countAtDeath, 'Poison DoT stops immediately once boss enters dead state');
+  boss.state = 'combat';
+
+  // 3. Blood Sucker Sword lifesteal without polluting Flask heal telemetry
+  P.setLoadout({ ...DEFAULT_LOADOUT, weapon: 'arsenal.bloodSucker' });
+  P.hp = 55;
+  emitted.length = 0;
+  P._applyHit({ ...fakeAtk, damage: 40 }, contactH, true);
+  assert(P.hp > 55 && !emitted.some(([n]) => n === 'player:heal'), 'Crimson Leech heals injured hero via lifesteal without firing Flask player:heal event');
+
+  // 4. Mage Arcanist look, 7-piece synergy, and Starcaller Wand / Astral Greatstaff projectiles
+  const syn0 = mageSynergy(DEFAULT_LOADOUT);
+  const synFull = mageSynergy(MAGE_LOADOUT);
+  assert(syn0.pieces === 0 && syn0.spellDmgMult === 1 && synFull.pieces === 7 && synFull.spellDmgMult > 1.5, 'mageSynergy rewards equipping all 7 Arcanist pieces');
+  assert(P.setLook('arcanist') && P.look === 'arcanist', 'Player.setLook equips Arcanist Mage look directly');
+  P.setLoadout({ ...MAGE_LOADOUT, weapon: 'arsenal.wand' });
+  hits.length = 0;
+  emitted.length = 0;
+  spawns = 0;
+  P.position.set(0, 0, 0);
+  P.yaw = 0;
+  P._swingStarted({ kind: 'slash', combo: 1, heavy: false }, 0);
+  assert(P.weaponFx._proj.some((pr) => pr.active), 'Starcaller Wand fires an active ASCII arcane bolt on swing start');
+  for (let i = 0; i < 12; i++) P.update(0.03);
+  assert(hits.length >= 1 && spawns > 0 && emitted.some(([n, d]) => n === 'player:hitDragon' && d?.kind === 'spell'), 'Wand bolt flies forward, spawns ASCII trail particles, and hits boss hurtSphere');
+
+  // Astral Greatstaff cleave salvo fires 3 piercing bolts
+  P.setLoadout({ ...MAGE_LOADOUT, weapon: 'arsenal.staff' });
+  P.weaponFx.reset();
+  P._swingStarted({ kind: 'cleave', combo: 1, heavy: true }, 1.0);
+  const activeOrbs = P.weaponFx._proj.filter((pr) => pr.active);
+  assert(activeOrbs.length === 3 && activeOrbs.every((pr) => pr.piercing), 'Astral Greatstaff cleave unleashes 3 piercing Astral Orbs');
+
+  // 5. Speed, reach, damage, poise & parry posture weapon differentiation
+  P.setLoadout({ ...DEFAULT_LOADOUT, weapon: 'arsenal.twinDaggers' });
+  const spdDagger = P._attackSpeed();
+  P.setLoadout({ ...DEFAULT_LOADOUT, weapon: 'arsenal.greatsword' });
+  const spdHeavy = P._attackSpeed();
+  hits.length = 0;
+  P._applyHit({ ...fakeAtk, def: { kind: 'slam', combo: 1, heavy: true }, damage: 30, poise: 20 }, contactH, true);
+  const gsHit = hits.at(-1);
+  assert(spdDagger > 1.25 && spdHeavy < 0.85, `Twin Daggers speed (${spdDagger.toFixed(2)}) > Colossus Greatsword speed (${spdHeavy.toFixed(2)})`);
+  assert(gsHit.damage > 38 && gsHit.poise > 40, 'Colossus Greatsword amplifies damage and crushes extra poise');
+
+  P.setLoadout({ ...DEFAULT_LOADOUT, weapon: 'arsenal.spear' });
+  assert(P.rig.weaponDims.bladeTip > 1.9, 'Moonpiercer Spear extends weaponDims reach to 1.98m');
+
+  P.setLoadout({ ...DEFAULT_LOADOUT, weapon: 'arsenal.swordDagger' });
+  P.guard = 40;
+  P._parry('normal', 'slash', 0, 5, false, false, null);
+  assert(P.guard >= 70 && P.weaponFx.parryPostureBonus === 20, 'Paired Sword & Dagger boosts parry guard recovery by +20 posture');
+
+  // 6. TitleMenu Armory UI equips all new weapons + Arcanist Mage look
+  const S = store();
+  const R = new Records(S);
+  const C = new Cosmetics(S, R, '');
+  const gear = {
+    snapshot: () => C.snapshot(),
+    pickLook: (id) => C.selectLook(id),
+    pickSword: (id) => C.selectSword(id),
+    pickSlot: (slot, id) => C.selectSlot(slot, id),
+    pickMetal: (id) => C.selectMetal(id),
+    pickTechnique: (id) => C.selectTechnique(id),
+    reset: () => C.reset(),
+    preview: { attach() {}, setActive() {}, setPreset() {} },
+  };
+  const T = new TitleScreen(ui, true, { levels: LEVELS.map((L) => ({ id: L.id, name: L.name, sub: L.sub, boss: L.boss })), current: 'cinderwood', pick() {}, begin() {} }, { open() {}, unseenCount: () => 0, onChange() {}, on: false }, { bestFor: () => null, startRush() {} }, gear);
+  T.navButtons.find((b) => b.dataset.level === 'gear').click();
+  const collect = (node, list = []) => { for (const ch of node?.children ?? []) { if (ch.tagName === 'BUTTON') list.push(ch); collect(ch, list); } return list; };
+  collect(T.menu.armoryEl).find((b) => b.dataset?.cosmetic === 'look:arcanist')?.click();
+  assert(C.activeLook() === 'arcanist' && C.activeLoadout().chest === 'mage.robe', 'Armory UI equips Arcanist Mage preset');
+  collect(T.menu.armoryEl).find((b) => b.dataset?.armoryTab === 'weapon')?.click();
+  for (const wid of ['arsenal.swordDagger', 'arsenal.poisonSword', 'arsenal.bloodSucker', 'arsenal.wand', 'arsenal.staff']) {
+    const b = collect(T.menu.armoryEl).find((x) => x.dataset?.cosmetic === `slot:weapon:${wid}`);
+    assert(!!b && !b.disabled, `Armory Weapon tab renders unlocked button for ${wid}`);
+    b.click();
+    assert(C.activeLoadout().weapon === wid, `clicking ${wid} in Armory equips it cleanly`);
+  }
   setLook('menu', null);
 };
 

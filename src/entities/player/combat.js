@@ -344,9 +344,10 @@ export function bandHit(spheres, ax, ay, az, bx, by, bz, rad, up, down, out) {
 export class SwordSweep {
   /** `unlean(v)` (optional) maps a visual world point onto the upright gameplay body before hit
    *  tests; a, b, pa, pb and point() stay visual (trails and sparks follow the drawn blade). */
-  constructor(sword, unlean = null) {
+  constructor(sword, unlean = null, dims = DIM) {
     this.sword = sword;
     this.unlean = unlean;
+    this.dims = dims ?? DIM;
     this.a = new THREE.Vector3(); // hilt, this frame
     this.b = new THREE.Vector3(); // tip, this frame
     this.pa = new THREE.Vector3(); // last frame
@@ -358,9 +359,10 @@ export class SwordSweep {
 
   /** Read the blade from the sword's (freshly updated) matrixWorld. */
   sample() {
+    const D = this.dims ?? DIM;
     const m = this.sword.matrixWorld;
-    this.a.set(0, 0, DIM.bladeBase).applyMatrix4(m);
-    this.b.set(0, 0, DIM.bladeTip + REACH.tipExt).applyMatrix4(m);
+    this.a.set(0, 0, D.bladeBase).applyMatrix4(m);
+    this.b.set(0, 0, D.bladeTip + REACH.tipExt).applyMatrix4(m);
     if (!Number.isFinite(this.a.x + this.a.y + this.a.z + this.b.x + this.b.y + this.b.z)) {
       this.valid = false;
       return false;
@@ -381,7 +383,8 @@ export class SwordSweep {
 
   /** Point `f` (0 hilt … 1 visible tip) along the current blade. */
   point(f, out) {
-    const k = (DIM.bladeTip - DIM.bladeBase) / (DIM.bladeTip + REACH.tipExt - DIM.bladeBase);
+    const D = this.dims ?? DIM;
+    const k = (D.bladeTip - D.bladeBase) / (D.bladeTip + REACH.tipExt - D.bladeBase);
     return out.lerpVectors(this.a, this.b, f * k);
   }
 

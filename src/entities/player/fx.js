@@ -280,7 +280,7 @@ export class PlayerFx {
     // and a little of the next, so the line is unbroken at any speed
     const tipStep = Math.hypot(b.x - pb.x, b.y - pb.y, b.z - pb.z) * at;
     const nSub = Math.min(TRAIL_SUB_MAX, Math.max(2, Math.ceil(tipStep / TRAIL_SUB_LEN)));
-    const T = crit ? ARC_TONE.crit : ARC_TONE[heavy || thrust ? 'heavy' : 'light'];
+    const T = crit ? ARC_TONE.crit : (this.weaponTrail ?? ARC_TONE[heavy || thrust ? 'heavy' : 'light']);
     const core = T.core, veil = T.veil, end = T.end;
     const linger = cleave ? 1.7 : heavy ? 1.3 : 1;
     const rows = thrust ? TRAIL_NONE : S.veil;
@@ -429,7 +429,8 @@ export class PlayerFx {
     const size = F.size * (heavy || crit ? F.heavy : 1) * calmS(CL, 'edge');
     const held = Number.isFinite(hold) && hold > 0, life = held ? Math.min(F.life, Math.max(F.lifeMin, hold)) : F.life;
     const aEnd = held ? F.alpha * F.holdEnd * eA : 0;
-    const zTop = DIM.drawnTip - 0.02, z0 = Math.max(DIM.forte, Math.min(zc, zTop - (F.n - 1) * F.step));
+    const tipZ = (this.rig?.weaponDims?.drawnTip ?? DIM.drawnTip);
+    const zTop = tipZ - 0.02, z0 = Math.max(this.rig?.weaponDims?.forte ?? DIM.forte, Math.min(zc, zTop - (F.n - 1) * F.step));
     for (let i = 0; i < F.n; i++) {
       const z = Math.min(zTop, z0 + i * F.step), xx = side * G.inset * hwAt(z);
       const x = e[0] * xx + e[8] * z + e[12], y = e[1] * xx + e[9] * z + e[13], wz = e[2] * xx + e[10] * z + e[14];
@@ -1471,10 +1472,11 @@ export class PlayerFx {
     const sw = this.rig?.sword;
     if (!fx || !sw || !(k > 0 || edge > 0)) return;
     const e = sw.matrixWorld.elements;
-    const tip = DIM.drawnTip ?? DIM.steelTip; // the drawn point (model.js), not anim's grass-clamp point
+    const WD = this.rig?.weaponDims ?? DIM;
+    const tip = WD.drawnTip ?? WD.steelTip; // the drawn point (model.js), not anim's grass-clamp point
     if (edge > 0) {
       // the edge line: from the forte up the leading (+X) edge, on the bevel (EDGE_GLINT.inset)
-      const z0 = DIM.forte, z1 = z0 + (tip - 0.02 - z0) * Math.min(1, edge), zc = (z0 + z1) * 0.5;
+      const z0 = WD.forte, z1 = z0 + (tip - 0.02 - z0) * Math.min(1, edge), zc = (z0 + z1) * 0.5;
       // (just off the steel, past its leading edge: on the steel it vanished into the lit blade the
       // game camera draws; a hair of dark between keeps the blade's own line and its direction)
       const xx = hwAt(zc) + STREAK_EDGE.off * (0.4 + 0.6 * far);

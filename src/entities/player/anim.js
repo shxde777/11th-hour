@@ -4445,9 +4445,10 @@ export class HeroAnimator {
 
   /** Keep the blade tip out of the ground: raise _bz's world pitch just enough. */
   _tipFloor(r) {
+    const L = (r.weaponDims ?? DIM).steelTip;
     r.body.localToWorld(_w.copy(r.sword.position));
     _v.copy(_bz).applyQuaternion(_qBody);
-    const need = (TIP_FLOOR - _w.y) / DIM.steelTip;
+    const need = (TIP_FLOOR - _w.y) / L;
     if (_v.y < need && need < 0.95) {
       const h = Math.sqrt(1 - need * need);
       let hl = Math.hypot(_v.x, _v.z);
@@ -4475,11 +4476,11 @@ export class HeroAnimator {
         leg.foot.getWorldPosition(L[o + 2]).applyMatrix4(_mB);
       }
     }
-    const G = r.sword.position;
+    const G = r.sword.position, tipL = (r.weaponDims ?? DIM).steelTip;
     for (let pass = 0; pass < 2; pass++) {
       for (let o = 0; o < 6; o += 3) {
-        this._clearSeg(G, L[o], L[o + 1], BLADE_CLEAR[0]);
-        this._clearSeg(G, L[o + 1], L[o + 2], BLADE_CLEAR[1]);
+        this._clearSeg(G, L[o], L[o + 1], BLADE_CLEAR[0], tipL);
+        this._clearSeg(G, L[o + 1], L[o + 2], BLADE_CLEAR[1], tipL);
       }
     }
   }
@@ -4488,8 +4489,8 @@ export class HeroAnimator {
    *  blade point is carried OUTWARD (away from the body's axis: in front of the legs when it lies
    *  across them, behind when it trails) until it clears: one consistent side, so a leg swinging
    *  through the blade's line pushes it along instead of flipping it front / back frame to frame. */
-  _clearSeg(G, a, b, R) {
-    const L = DIM.steelTip;
+  _clearSeg(G, a, b, R, tipL = DIM.steelTip) {
+    const L = tipL;
     _cD.copy(_bz).multiplyScalar(L); // blade segment G → G + _cD
     _cE.subVectors(b, a); // limb segment
     _cP.subVectors(G, a);

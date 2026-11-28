@@ -26,6 +26,11 @@ import { newDeathblowState, armDeathblow, tickDeathblow, deathblowTakeHit, death
 import { deathblowFxUpdate, deathblowFxClear } from '../../combat/deathblowFx.js';
 import { deathblowMatrixUpdate, deathblowMatrixClear } from '../../combat/deathblowMatrix.js';
 import { SwordMystic } from './swordMystic.js';
+import { PlayerWeaponEffects } from './weaponFx.js';
+import { MAGE_LOOKS } from './gear/mage.js';
+
+const ALL_LOOKS = { ...HERO_LOOKS, ...MAGE_LOOKS };
+const resolveAnyLook = (id) => (id && ALL_LOOKS[id]) ? ALL_LOOKS[id] : null;
 import { BREAK, SCAR } from '../../world/breakTuning.js';
 import { chipLook, cutStops } from '../../world/destructibles.js';
 import { mowSwing } from '../../world/grass.js';
@@ -201,10 +206,10 @@ export class Player {
     // the outfit (gear/looks.js; main.js reads `?heroLook=`): its loadout, and its colours on this
     // rig's own materials. ?sword= (the owner's pick of the sword looks, gear/moonblade.js) swaps the
     // outfit's weapon
-    this.look = getLook(game.heroLook)?.id ?? DEFAULT_LOOK;
+    this.look = resolveAnyLook(game.heroLook)?.id ?? DEFAULT_LOOK;
     this.metal = getMetal(game.metalLook)?.id ?? DEFAULT_METAL;
     const customLo = game.heroLoadout ?? game.cosmetics?.activeLoadout?.() ?? null;
-    const lo = customLo ?? HERO_LOOKS[this.look].loadout;
+    const lo = customLo ?? ALL_LOOKS[this.look].loadout;
     const sword = swordFromUrl() ?? (!customLo && game.swordLook ? SWORD_PARAM[game.swordLook] ?? null : null);
     this.rig = buildHero(game.U, sword ? { ...lo, weapon: sword } : lo, { self: true });
     game.onModelBuilt?.('player'); // (see Dragon: the headless sims reseed their random stream here)
@@ -375,9 +380,10 @@ export class Player {
     this.mystic = new SwordMystic(this); // the sword's green flame (on by default; ?mystic=0 = nothing drawn)
     this.flurry = new Flurry(this, TUNE);
     this.tech = new PlayerTechnique(this);
+    this.weaponFx = new PlayerWeaponEffects(this);
     // camera lean (model.js LEAN): visual only; hits and the dragon's aim use unleaned positions
     this.lean = installLean(this.object3d, this.drawScale);
-    this.sweep = new SwordSweep(this.rig.sword, (v) => this.unlean(v));
+    this.sweep = new SwordSweep(this.rig.sword, (v) => this.unlean(v), this.rig.weaponDims);
     // CONTACT (?contact=a): his body answers where a blow met it (the duelists' HitReact, drawn only: after
     // the sword's sweep is read, off again before the animator runs)
     this.hitReact = new HitReact(this);
@@ -790,6 +796,7 @@ export class Player {
     this.riposte.att = null;
     this.flurry.clear();
     this.tech?.reset();
+    this.weaponFx?.reset();
     this.tradeT = -Infinity;
     this.quickUntil = -Infinity;
     this.deflect.n = 0;
@@ -861,7 +868,9 @@ export class Player {
     this.anim.onFootstep = onFootstep;
     this.fx.rig = rig;
     this.sweep.sword = rig.sword;
+    this.sweep.dims = rig.weaponDims ?? DIM;
     this.sweep.valid = false;
+    this.weaponFx?.syncRig();
     markCaster(root);
     this.batch = batchRigid(this.game.U, root);
     this._updateMaterials(0);
@@ -899,7 +908,28 @@ export class Player {
         if (b.glowK != null && u.uArtGlowK) u.uArtGlowK.value = b.glowK;
       }
     }
-    tintHero(M, HERO_LOOKS[this.look]?.tint);
+    tintHero(M, ALL_LOOKS[this.look]?.tint);
+    const pal = rig?.weaponItem?.weapon?.palette ?? null;
+    if (pal) {
+      const bm = M.blade?.uniforms, tm = M.bladeTip?.uniforms, gm = M.gem?.uniforms;
+      if (bm) {
+        if (pal.bladeFill && bm.uArtFill?.value) bm.uArtFill.value.setRGB(...pal.bladeFill);
+        if (pal.bladeFill && bm.uBase?.value) bm.uBase.value.setRGB(...pal.bladeFill);
+        if (pal.bladeInk && bm.uInk?.value) bm.uInk.value.setRGB(...pal.bladeInk);
+        if (pal.emissive && bm.uEmissive?.value) bm.uEmissive.value.setRGB(...pal.emissive);
+      }
+      if (tm) {
+        if (pal.tipFill && tm.uArtFill?.value) tm.uArtFill.value.setRGB(...pal.tipFill);
+        if (pal.tipInk && tm.uInk?.value) tm.uInk.value.setRGB(...pal.tipInk);
+        if (pal.emissive && tm.uEmissive?.value) tm.uEmissive.value.setRGB(...pal.emissive);
+      }
+      if (gm) {
+        if (pal.gemFill && gm.uArtFill?.value) gm.uArtFill.value.setRGB(...pal.gemFill);
+        if (pal.gemInk && gm.uInk?.value) gm.uInk.value.setRGB(...pal.gemInk);
+        if (pal.gemEmissive && gm.uEmissive?.value) gm.uEmissive.value.setRGB(...pal.gemEmissive);
+      }
+    }
+    if (M.blade) M.blade.userData.palBase = pal?.bladeFill ? [...pal.bladeFill] : null;
     const metalTint = getMetal(this.metal)?.tint;
     if (metalTint) tintHero(M, metalTint);
   }
@@ -913,11 +943,11 @@ export class Player {
     return this.metal;
   }
 
-  /** Wear outfit option `id` (gear/looks.js): its loadout (the equipped weapon kept) and its colours.
+  /** Wear outfit option `id` (gear/looks.js or gear/mage.js): its loadout (the equipped weapon kept) and its colours.
    *  Throws on an unknown id and changes nothing. Build-time cost (setLoadout). */
   setLook(id) {
-    const L = getLook(id);
-    if (!L) throw new Error(`no hero look "${id}" (${LOOK_IDS.join(', ')})`);
+    const L = resolveAnyLook(id);
+    if (!L) throw new Error(`no hero look "${id}" (${Object.keys(ALL_LOOKS).join(', ')})`);
     const prev = this.look;
     this.look = L.id;
     try {
@@ -971,6 +1001,7 @@ export class Player {
     this.stateT += dt;
     this._tickRiposte(dt);
     this.tech?.update(dt);
+    this.weaponFx?.update(dt);
     if (this.hp <= 0 && this.state !== 'dead') this._die(); // hp zeroed from outside: never stuck half-dead
     // RMB press: raise the guard from anything that can guard (cancels windups, recoveries, a charge
     // or a held light). Pressed mid-swing / mid-roll, the request waits while RMB stays held, so the
@@ -1463,7 +1494,7 @@ export class Player {
       }
     }
     // every parry gives guard back at once (GUARD.parry)
-    this._guardGain((light ? GUARD.parryLight : GUARD.parry[tell] ?? GUARD.parry.normal) + (perfect ? GUARD.perfect : 0));
+    this._guardGain((light ? GUARD.parryLight : GUARD.parry[tell] ?? GUARD.parry.normal) + (perfect ? GUARD.perfect : 0) + (this.weaponFx?.parryPostureBonus ?? 0));
     // a perfect parry of a blow (not a bullet) readies the counter cut (DEFENSE.perfectParry)
     if (perfect && !light) this.quickUntil = this.time + DEFENSE.perfectParry.cutWindow;
     // (deathblow mode: a parried last blow recoils him and opens the counter cut's window, perfect or not)
@@ -1488,7 +1519,7 @@ export class Player {
     // clashPeek, before his onParried counts it; 0: off, or no blade / body of a duelist's: audio.js rings it)
     const clash = !light && typeof hit?.attacker?.clashPeek === 'function' ? hit.attacker.clashPeek() | 0 : 0;
     this._emit('player:parry', { tell, attack, chain: D.n, clash, light, perfect: !!perfect, last, flare: moment, feel: PM?.mode ?? 'today', beat: PM?.beat ?? '' });
-    this.tech?.gain(light ? (perfect ? TECHNIQUE_TUNE.gain.parryBulletPerfect : TECHNIQUE_TUNE.gain.parryBullet) : (perfect ? TECHNIQUE_TUNE.gain.perfectParry : TECHNIQUE_TUNE.gain.parry));
+    this.tech?.gain((light ? (perfect ? TECHNIQUE_TUNE.gain.parryBulletPerfect : TECHNIQUE_TUNE.gain.parryBullet) : (perfect ? TECHNIQUE_TUNE.gain.perfectParry : TECHNIQUE_TUNE.gain.parry)) + (this.weaponFx?.parrySpiritBonus ?? 0));
   }
 
   /** The riposte a parried last blow asked for: starts as the parry's freeze ends, if the hero is
@@ -3003,6 +3034,7 @@ export class Player {
   /** A swing really starts (a held light only once it is released): announce it, glint the gem. */
   _swingStarted(def, charge) {
     this._emit('player:attack', { kind: def.kind, combo: def.combo, charge, name: def.name ?? null });
+    this.weaponFx?.onSwingStarted(def, charge, this.atk);
     if (def.kind !== 'light') this.anim.kickCoat(def.dash ? 0.5 + 0.5 * charge : 0.45);
     this.rig.gem.getWorldPosition(this._gem);
     const gv = this.gemVel;
@@ -3149,7 +3181,8 @@ export class Player {
   _attackSpeed() {
     const a = this.atk;
     const quick = a?.quick && a.def && a.t < a.def.windup ? DEFENSE.perfectParry.cutSpeed : 1;
-    return clamp(fin(this.debug.attackSpeed, 1) * quick, 0.25, 4);
+    const wSpd = this.weaponFx?.speedMult ?? 1;
+    return clamp(fin(this.debug.attackSpeed, 1) * quick * wSpd, 0.25, 4);
   }
 
   _tickAttack(dt) {
@@ -3905,9 +3938,14 @@ export class Player {
     a.hit = true; // one hit per swing
 
     const d = a.def, heavy = !!d.heavy;
+    const wfx = this.weaponFx;
     const part = typeof h.sphere.part === 'string' ? h.sphere.part : 'body';
     const crit = this.critTimer > 0 || !!a.crit;
-    const damage = a.rip ? a.rip.damage : a.damage * (crit ? DEFENSE.ghostep.critMult : 1); // raw: the dragon applies part multipliers
+    const critMult = DEFENSE.ghostep.critMult + (wfx?.critMultBonus ?? 0);
+    const thrustMult = d.kind === 'thrust' ? (wfx?.thrustMult ?? 1) : 1;
+    const rawDmg = a.damage * (wfx?.dmgMult ?? 1) * thrustMult;
+    const damage = a.rip ? a.rip.damage : rawDmg * (crit ? critMult : 1); // raw: the dragon applies part multipliers
+    const rawPoise = a.poise * (wfx?.poiseMult ?? 1) + (heavy ? (wfx?.guardCrushBonus ?? 0) : (wfx?.guardCrushBonus ?? 0) * 0.5);
     const dir = { x: Math.sin(this.yaw), z: Math.cos(this.yaw) }; // the facing: the shove
     const C = !viaShards && this._contactPoint(dr, d.kind, this._cut) ? this._cut : null;
     const point = C ? { x: C.x, y: C.y, z: C.z } : { x: h.x, y: h.y, z: h.z };
@@ -3918,7 +3956,7 @@ export class Player {
     let dealt = damage;
     try {
       // (`reel` 2: a blow that throws a duelist out of what he is doing, the Rising Crescent)
-      const r = dr.takeHit(a.rip ? (a.rip.db ? deathblowTakeHit : riposteTakeHit)(this, point, { cut }) : { damage, part, point, dir, cut, poise: a.poise, heavy, crit, swing: true, ...(d.reel ? { reel: d.reel } : null), ...(limb ? { limb } : null) });
+      const r = dr.takeHit(a.rip ? (a.rip.db ? deathblowTakeHit : riposteTakeHit)(this, point, { cut }) : { damage, part, point, dir, cut, poise: rawPoise, heavy, crit, swing: true, ...(d.reel ? { reel: d.reel } : null), ...(limb ? { limb } : null) });
       if (Number.isFinite(r)) dealt = r;
     } catch (err) {
       console.error('[player] dragon.takeHit failed', err);
@@ -3960,6 +3998,7 @@ export class Player {
     if (dealt > 0) {
       this._guardGain(heavy ? GUARD.hit.heavy : GUARD.hit.light);
       this.tech?.gain(TECHNIQUE_TUNE.gain.hit);
+      wfx?.onHit(dealt, point, dir, heavy, d, dr);
     }
     // (the steel flares at its own contact: not when the shards hit and the blade is in the ground)
     if (!viaShards) this.bladeFlare = Math.max(this.bladeFlare, heavy || crit ? TUNE.bladeFlare.hit[1] : TUNE.bladeFlare.hit[0]);
@@ -4345,7 +4384,12 @@ export class Player {
     // far away the chevrons grow to fill their cells, so the ~4 px blade reads as a solid cyan line
     bu.uGlyphZoom.value = tu.uGlyphZoom.value = 0.72 - 0.26 * far;
     // … and the dark steel between them lights up too (gaps are base × light)
-    bu.uBase.value.setRGB(BLADE_BASE[0] + 0.2 * far, BLADE_BASE[1] + 0.36 * far, BLADE_BASE[2] + 0.5 * far);
+    const pb = M.blade.userData.palBase;
+    if (pb) {
+      bu.uBase.value.setRGB(pb[0] + 0.16 * far, pb[1] + 0.24 * far, pb[2] + 0.24 * far);
+    } else {
+      bu.uBase.value.setRGB(BLADE_BASE[0] + 0.2 * far, BLADE_BASE[1] + 0.36 * far, BLADE_BASE[2] + 0.5 * far);
+    }
     this.bladeFar = far;
     {
       // the flare where the game camera sees it: part 17's pass gains (the art pass compresses luma, so
@@ -4382,12 +4426,20 @@ export class Player {
         const sl = this.game.fx?.streak?.bladeLine, sk = sl > 0 && Number.isFinite(sl) ? 1 + sl / Math.max(1, g) : 1;
         const U = this.game.U, BL = this.game.armoryPreview?.active ? { line: 1.0, fill: 1.25, far: 1.0 } : TUNE.bladeLook, lk = (1 + F.line * (g - 1)) * BL.line * sk, rl = B.rimLine ?? B.line;
         const pf = U?.uSelfPartFill?.value?.[P], pi = U?.uSelfPartInk?.value?.[P], pr = U?.uSelfPartRim?.value?.[P];
+        const pal = this.weaponFx?.palette ?? this.rig?.weaponItem?.weapon?.palette ?? null;
         if (pf) {
           pf.x = (B.fillGain ?? 1) * g * BL.fill;
           pf.w = (B.farFill ?? 1) * BL.far;
         }
-        if (pi) pi.w = B.line[3] * lk;
-        if (pr) pr.w = rl[3] * lk;
+        if (pi) {
+          if (pal?.tipInk) { pi.x = pal.tipInk[0]; pi.y = pal.tipInk[1]; pi.z = pal.tipInk[2]; }
+          else { pi.x = B.line[0]; pi.y = B.line[1]; pi.z = B.line[2]; }
+          pi.w = B.line[3] * lk;
+        }
+        if (pr) {
+          if (pal?.rimInk) { pr.x = pal.rimInk[0]; pr.y = pal.rimInk[1]; pr.z = pal.rimInk[2]; pr.w = pal.rimInk[3] * lk; }
+          else { pr.x = rl[0]; pr.y = rl[1]; pr.z = rl[2]; pr.w = rl[3] * lk; }
+        }
       }
       // (after the write: the contact frame shows the full flare; game dt, so it holds through the freeze)
       this.bladeFlare = Math.max(0, this.bladeFlare - (Number.isFinite(dt) ? dt : 0) / F.fall);

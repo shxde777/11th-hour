@@ -1,0 +1,25 @@
+{
+  "name": "11th-hour",
+  "version": "0.4.0",
+  "license": "MIT",
+  "scripts": {
+    "dev": "node scripts/serve.mjs",
+    "build": "node scripts/build.mjs",
+    "hero-parts": "node scripts/blender/build-hero-parts.mjs",
+    "test": "node tests/run.mjs .",
+    "perf": "node scripts/perf.mjs"
+  },
+  "description": "11th hour: an ASCII wuxia boss rush in the browser",
+  "dependencies": {
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/shxde777/11th-hour.git"
+  },
+  "homepage": "https://github.com/shxde777/11th-hour#readme"
+}

@@ -580,12 +580,19 @@ SCENARIOS.menus = async () => {
 
 // ---------------------------------------------------------------- cosmetics unlock rules & store
 SCENARIOS.cosmetics = async () => {
-  out('\n== scenario COSMETICS (cosmetics.js: progression unlocks, persistence, URL override, blocked/corrupt storage) ==');
-  const { Cosmetics, COSMETICS_KEY } = await imp('src/game/cosmetics.js');
+  out('\n== scenario COSMETICS (cosmetics.js: free preview mode, progression unlocks, persistence, URL override, blocked/corrupt storage) ==');
+  const { Cosmetics, COSMETICS_KEY, FREE_ARMORY } = await imp('src/game/cosmetics.js');
   const rec = (o) => buildRecord({ kind: 'boss', maxHp: 160, gameVersion: 't', ...o });
   const S = store();
   const R = new Records(S);
-  const C0 = new Cosmetics(S, R, '');
+
+  // free preview mode (current default): every outfit and blade is unlocked immediately
+  const Cfree = new Cosmetics(store(), R, '');
+  assert(FREE_ARMORY === true && Cfree.outfits().every((o) => o.unlocked) && Cfree.swords().every((s) => s.unlocked), 'default free Armory unlocks all outfits and blades for preview');
+  assert(Cfree.selectLook('warden-shade') === true && Cfree.selectSword('crescent') === true, 'any outfit or blade can be equipped immediately in free mode');
+
+  // progression mode ({ free: false }): locked until earned
+  const C0 = new Cosmetics(S, R, '', { free: false });
   assert(C0.activeLook() === 'shroud' && C0.activeSword() === 'today', 'fresh records default to Wanderer + default longsword');
   assert(C0.isLookUnlocked('shroud') && !C0.isLookUnlocked('robe') && !C0.isLookUnlocked('swallow') && !C0.isLookUnlocked('warden'), 'only Wanderer outfit is unlocked initially');
   assert(C0.isSwordUnlocked('today') && !C0.isSwordUnlocked('sheet') && !C0.isSwordUnlocked('ribbon') && !C0.isSwordUnlocked('crescent'), 'only default sword is unlocked initially');
@@ -603,7 +610,7 @@ SCENARIOS.cosmetics = async () => {
   assert(C0.selectSword('ribbon') === true && C0.activeSword() === 'ribbon', 'unlocked blade selects and persists');
 
   // persistence across reload
-  const C1 = new Cosmetics(S, R, '');
+  const C1 = new Cosmetics(S, R, '', { free: false });
   assert(C1.activeLook() === 'robe-shade' && C1.activeSword() === 'ribbon', 'saved outfit and sword persist across reloads');
 
   // clearing Starless Lord with Rank S unlocks Moon Warden and Crescent
@@ -613,22 +620,22 @@ SCENARIOS.cosmetics = async () => {
   // Boss Rush clear alone also unlocks Crescent
   const Rrush = new Records(store());
   Rrush.add(buildRecord({ kind: 'rush', level: ['cinderwood'], timeMs: 300000, deaths: 6, damageTaken: 800, maxHp: 1280, flasksUsed: 4, gameVersion: 't' }));
-  const Crush = new Cosmetics(store(), Rrush, '');
+  const Crush = new Cosmetics(store(), Rrush, '', { free: false });
   assert(Crush.isSwordUnlocked('crescent'), 'clearing Boss Rush unlocks Crescent Moonblade');
 
   // explicit URL params override saved picks for that page load without overwriting saved storage
-  const Curl = new Cosmetics(S, R, '?heroLook=swallow&sword=crescent');
+  const Curl = new Cosmetics(S, R, '?heroLook=swallow&sword=crescent', { free: false });
   assert(Curl.activeLook() === 'swallow' && Curl.activeSword() === 'crescent', 'explicit ?heroLook= and ?sword= override saved defaults');
   assert(JSON.parse(S.getItem(COSMETICS_KEY)).look === 'robe-shade', 'URL override does not clobber stored preference');
 
   // corrupt / blocked / full storage never throw
   const bad = store();
   bad.setItem(COSMETICS_KEY, '{ bad json');
-  const Cbad = new Cosmetics(bad, R, '');
+  const Cbad = new Cosmetics(bad, R, '', { free: false });
   assert(Cbad.activeLook() === 'shroud' && Cbad.activeSword() === 'today', 'corrupt cosmetics storage falls back to defaults');
-  const Cblk = new Cosmetics(store({ blocked: true }), R, '');
+  const Cblk = new Cosmetics(store({ blocked: true }), R, '', { free: false });
   assert(Cblk.selectLook('robe') === true && Cblk.activeLook() === 'robe', 'blocked storage still updates in-memory selection');
-  const Cfull = new Cosmetics(store({ full: true }), R, '');
+  const Cfull = new Cosmetics(store({ full: true }), R, '', { free: false });
   assert(Cfull.selectSword('sheet') === true && Cfull.activeSword() === 'sheet', 'full storage still updates in-memory selection');
 
   // cosmetic URL switches do not void Eligibility
@@ -637,7 +644,7 @@ SCENARIOS.cosmetics = async () => {
 
 // ---------------------------------------------------------------- TitleMenu Armory drawer
 SCENARIOS.armory = async () => {
-  out('\n== scenario ARMORY (TitleMenu Armory drawer: locked hints, live outfit/blade selection, Esc & mutual exclusion) ==');
+  out('\n== scenario ARMORY (TitleMenu Armory drawer: free preview, locked hints, live outfit/blade selection, Esc & mutual exclusion) ==');
   const { fireWin } = await import('./shim.mjs');
   const { Cosmetics } = await imp('src/game/cosmetics.js');
   const { setLook } = globalThis.__lookMod;
@@ -645,7 +652,7 @@ SCENARIOS.armory = async () => {
   const levels = LEVELS.map((L) => ({ id: L.id, name: L.name, sub: L.sub, boss: L.boss }));
   const S = store();
   const R = new Records(S);
-  const C = new Cosmetics(S, R, '');
+  const C = new Cosmetics(S, R, '', { free: false });
   const picks = { looks: [], swords: [] };
   const gear = {
     snapshot: () => C.snapshot(),

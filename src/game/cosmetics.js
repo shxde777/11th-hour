@@ -8,6 +8,7 @@ import { SWORD_PARAM } from '../entities/player/gear/moonblade.js';
 
 export const COSMETICS_KEY = 'gcd.cosmetics.v1';
 export const DEFAULT_SWORD = 'today';
+export const FREE_ARMORY = true; // temporary free-preview mode so all outfits & blades can be tried immediately
 
 const SWORD_NAMES = Object.freeze({
   today: "Wanderer's Longsword",
@@ -73,9 +74,10 @@ function loadSaved(storage) {
 
 /** Manages unlocked outfits and blades alongside saved player cosmetic preferences. */
 export class Cosmetics {
-  constructor(storage = globalThis.localStorage ?? null, records = null, search = globalThis.location?.search ?? '') {
+  constructor(storage = globalThis.localStorage ?? null, records = null, search = globalThis.location?.search ?? '', opts = {}) {
     this.storage = storage;
     this.records = records;
+    this.free = Boolean(opts?.free ?? FREE_ARMORY);
     const saved = loadSaved(storage);
     this.look = saved.look;
     this.sword = saved.sword;
@@ -86,12 +88,12 @@ export class Cosmetics {
 
   isLookUnlocked(id) {
     if (!Object.hasOwn(HERO_LOOKS, id)) return false;
-    return !!OUTFIT_RULES[id]?.check(this.records);
+    return this.free || !!OUTFIT_RULES[id]?.check(this.records);
   }
 
   isSwordUnlocked(id) {
     if (!Object.hasOwn(SWORD_PARAM, id)) return false;
-    return !!SWORD_RULES[id]?.check(this.records);
+    return this.free || !!SWORD_RULES[id]?.check(this.records);
   }
 
   activeLook() {

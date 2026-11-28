@@ -27,9 +27,8 @@ npm run build      # rebuilds dist/index.html
 self-contained HTML file; recorded audio files sit in `dist/assets/audio/` when served over HTTP,
 and `file://` falls back to procedural WebAudio).
 
-**Armory (Outfits & Blades):** open **ARMORY** on the title screen to switch outfits and sword
-styles unlocked by clearing bosses, earning Rank A/S grades, or beating Boss Rush (saved locally in
-your browser).
+**Armory (Outfits & Blades):** open **ARMORY** on the title screen (top-right corner) to preview
+and equip any of the alternate outfits and sword styles right away (saved locally in your browser).
 
 ## Controls
 | | |

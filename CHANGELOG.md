@@ -5,11 +5,10 @@ versioning: [SemVer](https://semver.org/) (0.x = pre-alpha, anything may change)
 
 ## [Unreleased]
 - **Armory: unlockable outfits and blades on the title screen** (2026-11-28). *Added:* **ARMORY** drawer in
-  `TitleMenu` (`src/game/cosmetics.js`, `localStorage` `gcd.cosmetics.v1`) letting players equip alternate
-  outfits (`HERO_LOOKS`) and blades (`SWORD_PARAM`) unlocked via boss clears, Rank A/S grades, or Boss Rush,
-  with live rig previews and `.github/workflows/pages.yml` for GitHub Pages deployment. *Fixed:* removed the
-  shadowed duplicate `reach` key in `src/entities/enemies/wokenOne/tuning.js` so `npm run build` is
-  warning-free.
+  `TitleMenu` (`src/game/cosmetics.js`, `localStorage` `gcd.cosmetics.v1`, with `FREE_ARMORY = true` so all
+  outfits `HERO_LOOKS` and blades `SWORD_PARAM` are unlocked for free preview right away) with live rig previews
+  and `.github/workflows/pages.yml` for GitHub Pages deployment. *Fixed:* removed the shadowed duplicate `reach`
+  key in `src/entities/enemies/wokenOne/tuning.js` so `npm run build` is warning-free.
 - **11th hour: new name and MIT open-source release** (2026-11-28). *Changed:* renamed the game from
   `gcd` to **11th hour** across the browser tab, loading screen, title screen, package metadata, and
   documentation, and updated the hero and lore wording to the wanderer. *Added:* open-source [MIT

@@ -9,7 +9,7 @@ verification, open issues / next steps. Keep entries short; link commits/PRs whe
 
 **Goal:** surface the existing outfits (`HERO_LOOKS`) and blades (`SWORD_PARAM`) through an in-game Armory on the Title Screen, automate GitHub Pages builds, and clean up the duplicate `reach` key warning in `wokenOne/tuning.js`.
 
-- **Armory & Persistence:** added `src/game/cosmetics.js` (`Cosmetics`, `gcd.cosmetics.v1`) evaluating unlocks dynamically from `Records` (boss clears, 3-world clear, Rank A/S, Boss Rush) while preserving `?heroLook=` / `?sword=` URL overrides and `Eligibility`. Wired `game.cosmetics`, `game.pickSword`, `Player` sword initialization, `TitleMenu` **ARMORY** drawer, `TitleScreen.holdsStart()`, and controller dismissal (`gamepad.js`).
+- **Armory & Persistence:** added `src/game/cosmetics.js` (`Cosmetics`, `gcd.cosmetics.v1`) evaluating unlocks dynamically from `Records` (boss clears, 3-world clear, Rank A/S, Boss Rush), with `FREE_ARMORY = true` enabled for now so every outfit (`HERO_LOOKS`) and blade (`SWORD_PARAM`) can be equipped and previewed immediately, while preserving `?heroLook=` / `?sword=` URL overrides and `Eligibility`. Wired `game.cosmetics`, `game.pickSword`, `Player` sword initialization, `TitleMenu` **ARMORY** drawer, `TitleScreen.holdsStart()`, and controller dismissal (`gamepad.js`).
 - **GitHub Pages & Build Cleanup:** added `.github/workflows/pages.yml` deploying `dist/` to GitHub Pages on `main`; removed the dead overwritten `reach` property in `src/entities/enemies/wokenOne/tuning.js`.
 - **Tests:** added `cosmetics` and `armory` scenarios in `tests/integration/records.mjs`; verified `glyphcheck.mjs`, `changelogcheck.mjs`, `records.mjs`, `integ.mjs`, `woke.mjs`, and zero-warning `npm run build`.
 

@@ -22,7 +22,7 @@ export const RELEASES = [
         title: 'Armory: unlockable outfits and blades on the title screen',
         notes: [
           'Added the ARMORY menu on the title screen where you can view and equip alternate outfits and sword styles.',
-          'Unlock outfits and blades by defeating bosses, earning Rank A or S grades, or clearing Boss Rush; your equipped gear persists across sessions.',
+          'All outfits and blades are unlocked for free preview right now; your equipped gear persists across sessions.',
         ],
       },
       {

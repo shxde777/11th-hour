@@ -1,11 +1,12 @@
 import { SLOTS, SWORD_PARAM, getItem } from '../entities/player/gear/index.js';
 import { DEFAULT_LOOK, HERO_LOOKS } from '../entities/player/gear/looks.js';
 import { MAGE_LOOKS } from '../entities/player/gear/mage.js';
+import { ELDEN_LOOKS, ELDEN_ITEMS } from '../entities/player/gear/eldenSets.js';
 import { getWeaponSpec } from '../entities/player/gear/arsenal.js';
 import { ARMOR_METALS, METAL_IDS, DEFAULT_METAL } from '../entities/player/gear/metals.js';
 import { ACTIVE_TECHNIQUES, ACTIVE_TECHNIQUE_IDS, DEFAULT_TECHNIQUE, PASSIVE_TECHNIQUES, getTechnique } from './techniques.js';
 
-const ALL_LOOKS = Object.freeze({ ...HERO_LOOKS, ...MAGE_LOOKS });
+const ALL_LOOKS = Object.freeze({ ...HERO_LOOKS, ...MAGE_LOOKS, ...ELDEN_LOOKS });
 const ALL_LOOK_IDS = Object.freeze(Object.keys(ALL_LOOKS));
 
 // Progression-gated cosmetics & technique loadout (Armory). Evaluates unlocks dynamically from
@@ -45,25 +46,31 @@ const SWORD_NAMES = Object.freeze({
   odachi: 'Ashwind Odachi',
   wand: 'Starcaller Wand',
   staff: 'Astral Greatstaff',
+  ashjian: 'Ashen Jian',
+  redsaber: 'Blade of Red Light',
+  moonblade: 'Sleeping Blade',
+  seal: 'Golden Order Seal',
 });
 
 const SWORD_BY_ITEM = Object.freeze(Object.fromEntries(Object.entries(SWORD_PARAM).map(([k, v]) => [v, k])));
 const NULLABLE_SLOTS = new Set(['head', 'shoulders', 'waist', 'back']);
 const NONE_LABELS = Object.freeze({ head: 'Bare Head', shoulders: 'Unarmored', waist: 'None', back: 'None' });
-const SET_LABELS = Object.freeze({ shroud: 'Shroud', wanderer: 'Wanderer', base: 'Undersuit', moon: 'Moonlit', swallow: 'Swallow', warden: 'Warden', mage: 'Arcanist', arsenal: 'Arsenal' });
+const SET_LABELS = Object.freeze({ shroud: 'Shroud', wanderer: 'Wanderer', base: 'Undersuit', moon: 'Moonlit', swallow: 'Swallow', warden: 'Warden', mage: 'Arcanist', elden: 'Elden', arsenal: 'Arsenal' });
 
+const eldenFor = (s) => ELDEN_ITEMS.filter((i) => i.slot === s).map((i) => i.id);
 const SLOT_IDS = Object.freeze({
-  head: Object.freeze(['shroud.hood', null, 'moon.crown', 'moon.crownShaded', 'swallow.tail', 'swallow.tailShaded', 'warden.band', 'warden.bandShaded', 'mage.hat', 'mage.hatShaded']),
-  shoulders: Object.freeze([null, 'wanderer.pauldron', 'warden.pauldron', 'mage.pauldrons']),
-  chest: Object.freeze(['shroud.tunic', 'wanderer.coat', 'base.chest', 'moon.robe', 'swallow.jacket', 'warden.cuirass', 'mage.robe']),
-  arms: Object.freeze(['shroud.arms', 'wanderer.arms', 'base.arms', 'moon.sleeves', 'swallow.arms', 'warden.arms', 'mage.arms']),
-  waist: Object.freeze(['wanderer.skirt', null, 'moon.skirt', 'swallow.tails', 'warden.skirt', 'mage.skirt']),
-  legs: Object.freeze(['wanderer.legs', 'base.legs', 'warden.legs', 'mage.boots']),
-  back: Object.freeze(['shroud.cloak', 'wanderer.cape', null, 'swallow.scarf', 'warden.mantle', 'mage.cape']),
+  head: Object.freeze(['shroud.hood', null, 'moon.crown', 'moon.crownShaded', 'swallow.tail', 'swallow.tailShaded', 'warden.band', 'warden.bandShaded', 'mage.hat', 'mage.hatShaded', ...eldenFor('head')]),
+  shoulders: Object.freeze([null, 'wanderer.pauldron', 'warden.pauldron', 'mage.pauldrons', ...eldenFor('shoulders')]),
+  chest: Object.freeze(['shroud.tunic', 'wanderer.coat', 'base.chest', 'moon.robe', 'swallow.jacket', 'warden.cuirass', 'mage.robe', ...eldenFor('chest')]),
+  arms: Object.freeze(['shroud.arms', 'wanderer.arms', 'base.arms', 'moon.sleeves', 'swallow.arms', 'warden.arms', 'mage.arms', ...eldenFor('arms')]),
+  waist: Object.freeze(['wanderer.skirt', null, 'moon.skirt', 'swallow.tails', 'warden.skirt', 'mage.skirt', ...eldenFor('waist')]),
+  legs: Object.freeze(['wanderer.legs', 'base.legs', 'warden.legs', 'mage.boots', ...eldenFor('legs')]),
+  back: Object.freeze(['shroud.cloak', 'wanderer.cape', null, 'swallow.scarf', 'warden.mantle', 'mage.cape', ...eldenFor('back')]),
   weapon: Object.freeze([
     'wanderer.sword', 'moon.sheet', 'moon.ribbon', 'moon.crescent',
     'arsenal.swordDagger', 'arsenal.twinDaggers', 'arsenal.poisonSword', 'arsenal.bloodSucker',
     'arsenal.greatsword', 'arsenal.spear', 'arsenal.katana', 'arsenal.wand', 'arsenal.staff',
+    'arsenal.ashJian', 'arsenal.bloodSaber', 'arsenal.moonKatana', 'arsenal.sacredSeal',
   ]),
 });
 
@@ -87,6 +94,10 @@ const OUTFIT_RULES = Object.freeze({
   'warden-shade': { hint: 'Clear Obsidian Throne or Veiled Crossing', check: (r) => clears(r, 'starless') || clears(r, 'veil') },
   arcanist: { hint: 'Clear Hall of Falling Script or Veiled Crossing', check: (r) => clears(r, 'code') || clears(r, 'veil') },
   'arcanist-shade': { hint: 'Clear Hall of Falling Script or Veiled Crossing', check: (r) => clears(r, 'code') || clears(r, 'veil') },
+  carian: { hint: '', check: () => true },
+  wolf: { hint: '', check: () => true },
+  confessor: { hint: '', check: () => true },
+  crucible: { hint: '', check: () => true },
 });
 
 const SWORD_RULES = Object.freeze({
@@ -103,6 +114,10 @@ const SWORD_RULES = Object.freeze({
   odachi: { hint: 'Clear Windless Grove', check: (r) => clears(r, 'grove') },
   wand: { hint: 'Clear Hall of Falling Script', check: (r) => clears(r, 'code') },
   staff: { hint: 'Clear Halcyon Plaza or Veiled Crossing', check: (r) => clears(r, 'city') || clears(r, 'veil') },
+  ashjian: { hint: '', check: () => true },
+  redsaber: { hint: '', check: () => true },
+  moonblade: { hint: '', check: () => true },
+  seal: { hint: '', check: () => true },
 });
 
 const FREE_RULE = Object.freeze({ hint: '', check: () => true });
@@ -227,7 +242,7 @@ export class Cosmetics {
 
   isSwordUnlocked(id) {
     if (!Object.hasOwn(SWORD_PARAM, id)) return false;
-    return this.free || !!SWORD_RULES[id]?.check(this.records);
+    return this.free || !SWORD_RULES[id] || !!SWORD_RULES[id].check(this.records);
   }
 
   isMetalUnlocked(id) {

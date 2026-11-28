@@ -5,6 +5,28 @@ verification, open issues / next steps. Keep entries short; link commits/PRs whe
 
 ---
 
+## 2026-11-29 — Elden-Inspired RPG Expansion: Weapon Stances & Abilities, 6-Stat Leveling & 3-Branch Skill Tree, Spectral Warhorse, 4 Armor Sets & Boss Summoner
+
+**Goal:** deepen `11th hour` toward an Elden-Ring-inspired 3D ASCII action-RPG with weapon-class stances and abilities, EXP/Stat/Skill progression, a summonable Spectral Warhorse mount, detailed Skeleton Champions & Bone Mages, 4 full Elden armor sets, and a 9-Boss Summoner in `Testing Grounds` while keeping all 9 boss worlds, Lv 1 combat baseline, and existing tests intact.
+
+- **Weapon Classes, Stances, Procedural Clips & Active Abilities (`arsenalRelics.js`, `weaponClips.js`, `stances.js`, `weaponAbilities.js`, `weaponFx.js`, `swings.js`, `anim.js`, `player.js`):** added `arsenal.ashJian`, `arsenal.bloodSaber`, `arsenal.moonKatana`, and `arsenal.sacredSeal`; added category-specific fight stances (`greatsword`, `spear`, `dual`, `katana`, `mage`, `faith`) and 16 procedural swing clips; fixed `_updateProjectiles` enemy deduplication (`s._mob ?? dr`) so waves/bolts hit every pack mob; wired `Venom Miasma` DoT clouds, `Bloodflame` / `Moonveil` / `Moonlight` / `Vacuum` directional waves, `Earthshatter` slam shockwave, `3`-bolt Mage Wand salvos, and Sacred Seal `Lightning Spear` + `Wrath of Gold`.
+- **Progression, 6 Stats & 3-Branch Skill Tree (`progression.js`, `save.js`, `characterPanel.js`, `hud.js`, `titleMenu.js`, `screens.js`):** added persistent `Progression` (`gcd.progression.v1`) with mob/boss EXP, Lv 1–50 curves, 6 stats (`Vigor`, `Strength`, `Dexterity`, `Intelligence`, `Faith`, `Endurance`), 3-branch 12-node Skill Tree (`Blade & Posture`, `Sorcery & Sacred`, `Rider & Shadow`), `[C]` Tarnished Ledger modal, HUD `LV/EXP` bar, and Lv 1 neutral baseline (`1.0x / +0`).
+- **Spectral Warhorse Mount & Mounted Combat (`horseModel.js`, `horse.js`, `anim.js`, `player.js`, `hud.js`):** sculpted procedural 3D ASCII Spectral Warhorse (`FLAG.ART`) with `[G]` summon/dismount, 4-beat gallop animation, spectral double-jump, gallop trample hits, saddle pose, and full mounted weapon combat.
+- **Skeleton Overhaul, Rain Puddles/Sky Lightning, 4 Elden Armor Sets & Testing Boss Summoner (`skeletonModel.js`, `skeleton.js`, `weather.js`, `eldenSets.js`, `testingDirector.js`, `testingPanel.js`):** upgraded bone anatomy (`champion` & skull-staff `caster`), added `Lv 1–50` foe scaling, puddle ripples & sky lightning streaks, `carian` / `wolf` / `confessor` / `crucible` 7-slot outfits, and all 9 campaign bosses summonable inside `Testing Grounds`.
+
+---
+
+## 2026-11-29 — Elden-Inspired RPG Expansion: Weapon Stances & Abilities, 6-Stat Leveling & 3-Branch Skill Tree, Spectral Warhorse, 4 Armor Sets & Boss Summoner
+
+**Goal:** deepen `11th hour` toward an Elden-Ring-inspired 3D ASCII action-RPG with weapon-class stances and abilities, EXP/Stat/Skill progression, a summonable Spectral Warhorse mount, detailed Skeleton Champions & Bone Mages, 4 full Elden armor sets, and a 9-Boss Summoner in `Testing Grounds` while keeping all 9 boss worlds, Lv 1 combat baseline, and existing tests intact.
+
+- **Weapon Classes, Stances, Procedural Clips & Active Abilities (`arsenalRelics.js`, `weaponClips.js`, `stances.js`, `weaponAbilities.js`, `weaponFx.js`, `swings.js`, `anim.js`, `player.js`):** added `arsenal.ashJian`, `arsenal.bloodSaber`, `arsenal.moonKatana`, and `arsenal.sacredSeal`; added category-specific fight stances (`greatsword`, `spear`, `dual`, `katana`, `mage`, `faith`) and 16 procedural swing clips; fixed `_updateProjectiles` enemy deduplication (`s._mob ?? dr`) so waves/bolts hit every pack mob; wired `Venom Miasma` DoT clouds, `Bloodflame` / `Moonveil` / `Moonlight` / `Vacuum` directional waves, `Earthshatter` slam shockwave, `3`-bolt Mage Wand salvos, and Sacred Seal `Lightning Spear` + `Wrath of Gold`.
+- **Progression, 6 Stats & 3-Branch Skill Tree (`progression.js`, `save.js`, `characterPanel.js`, `hud.js`, `titleMenu.js`, `screens.js`):** added persistent `Progression` (`gcd.progression.v1`) with mob/boss EXP, Lv 1–50 curves, 6 stats (`Vigor`, `Strength`, `Dexterity`, `Intelligence`, `Faith`, `Endurance`), 3-branch 12-node Skill Tree (`Blade & Posture`, `Sorcery & Sacred`, `Rider & Shadow`), `[C]` Tarnished Ledger modal, HUD `LV/EXP` bar, and Lv 1 neutral baseline (`1.0x / +0`).
+- **Spectral Warhorse Mount & Mounted Combat (`horseModel.js`, `horse.js`, `anim.js`, `player.js`, `hud.js`):** sculpted procedural 3D ASCII Spectral Warhorse (`FLAG.ART`) with `[G]` summon/dismount, 4-beat gallop animation, spectral double-jump, gallop trample hits, saddle pose, and full mounted weapon combat.
+- **Skeleton Overhaul, Rain Puddles/Sky Lightning, 4 Elden Armor Sets & Testing Boss Summoner (`skeletonModel.js`, `skeleton.js`, `weather.js`, `eldenSets.js`, `testingDirector.js`, `testingPanel.js`):** upgraded bone anatomy (`champion` & skull-staff `caster`), added `Lv 1–50` foe scaling, puddle ripples & sky lightning streaks, `carian` / `wolf` / `confessor` / `crucible` 7-slot outfits, and all 9 campaign bosses summonable inside `Testing Grounds`.
+
+---
+
 ## 2026-11-28 — Rain & Storm Weather, Isolated Testing World & Weak Skeleton Mobs
 
 **Goal:** add atmospheric ASCII Rain/Storm weather, an isolated boss-free `Testing` sandbox world (`?level=testing`) with in-world controls, and original 3D ASCII Skeleton mobs for testing every weapon, skill, and status effect without disturbing the 9 boss worlds.

@@ -99,7 +99,12 @@ export class NameTags {
     const d = g.dragon;
     const isTest = !!d?.isTesting;
     if (isTest && this.dragon?.label) {
-      const want = d?.isTargetable?.() ? String(d.name || 'Risen Skeleton') : '';
+      const targ = d?.activeTarget;
+      const rawName = targ?.name || d?.name || 'Risen Skeleton';
+      const lv = targ?.level;
+      const want = d?.isTargetable?.()
+        ? (lv && lv > 1 && !String(rawName).startsWith('Lv.') ? `Lv.${lv} ${rawName}` : String(rawName))
+        : '';
       if (this.dragon.label.textContent !== want) this.dragon.label.textContent = want;
     }
     const awake = isTest ? !!d?.isTargetable?.() : !!(d?.state && !AWAKE_HIDDEN.has(d.state));

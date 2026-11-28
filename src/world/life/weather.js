@@ -728,6 +728,23 @@ export class Weather {
       q.alphaEnd = 0;
       q.col = pool.col(sg[Math.floor(this._fr() * sg.length)]);
       pool.spawn(q);
+
+      // Concentric water puddle ripple ring on ground under rain & storm
+      if (wet > 0.25 && this._fr() < (wet > 0.85 ? 0.65 : 0.42)) {
+        const rp = this._resetRec();
+        rp.x = x; rp.y = gy + 0.02; rp.z = z;
+        rp.vx = 0; rp.vy = 0; rp.vz = 0;
+        rp.gravity = 0;
+        rp.life = 0.28 + this._fr() * 0.16;
+        rp.size = 0.14;
+        rp.sizeEnd = 0.46 + wet * 0.24;
+        rp.color = F.splashColor ?? F.color;
+        rp.colorEnd = F.splashColorEnd ?? F.colorEnd ?? F.color;
+        rp.alpha = (F.splashAlpha ?? 0.32) * (0.45 + 0.45 * wet);
+        rp.alphaEnd = 0;
+        rp.col = pool.col(this._fr() < 0.5 ? 'o' : '°');
+        pool.spawn(rp);
+      }
     }
   }
 
@@ -879,11 +896,15 @@ export class Weather {
       if (perMin > 0.05 && this._preNow) {
         b.want = Math.max(b.want ?? 0, this._range(B.peak, this._dr) * this.life.k);
         b.again = this._dr() < B.double ? this._range(B.gap, this._dr) : -1;
+        this._spawnLightningStreak();
       }
     }
     if (b.again > 0) {
       b.again -= dt;
-      if (b.again <= 0) b.want = Math.max(b.want ?? 0, this._range(B.peak, this._dr) * 0.7 * this.life.k);
+      if (b.again <= 0) {
+        b.want = Math.max(b.want ?? 0, this._range(B.peak, this._dr) * 0.7 * this.life.k);
+        this._spawnLightningStreak();
+      }
     }
     // a soft rise (B.rise /s) toward what the bolt wants, and a slower fall
     b.want = (b.want ?? 0) > 0.002 ? b.want * Math.exp(-dt * B.decay) : 0;
@@ -893,6 +914,34 @@ export class Weather {
     if (!this._preNow) {
       this.flash = b.want = 0;
       b.again = -1;
+    }
+  }
+
+  /** Jagged ASCII lightning bolt arc across the storm sky horizon when thunder strikes. */
+  _spawnLightningStreak() {
+    const add = this.life.game?.fx?.add;
+    if (!add?.spawn) return;
+    const f = this.life.focus;
+    const baseX = f.x + (this._fr() - 0.5) * 28;
+    const baseZ = f.z - 11 - this._fr() * 14;
+    const glyphs = ['|', '/', '\\', '*', '+'];
+    let curX = baseX;
+    for (let i = 0; i < 8; i++) {
+      curX += (this._fr() - 0.5) * 1.4;
+      add.spawn({
+        x: curX,
+        y: 13.5 - i * 1.35,
+        z: baseZ,
+        vx: 0, vy: 0, vz: 0,
+        life: 0.14 + this._fr() * 0.08,
+        size: 0.65 - i * 0.04,
+        sizeEnd: 0.25,
+        glyph: glyphs[(i === 3 || i === 6) ? 3 : (i % 3)],
+        color: [1.85, 2.05, 2.65],
+        colorEnd: [0.55, 0.72, 1.35],
+        alpha: 0.95,
+        alphaEnd: 0,
+      });
     }
   }
 }

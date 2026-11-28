@@ -6473,6 +6473,9 @@ Player → hud/audio/fx/flow:
   meets the head, once per plunge; damage = what onPlunge returned; also a `player:hitDragon` with kind 'plunge' when
   it dealt damage), `player:roll {backstep}`, `player:heal {amount, flasks}`, `player:noFlask`, `player:died`,
   `player:spirit {spirit, max}`, `player:technique {id, phase, name}`,
+  `player:exp {gained, exp, next, level, source}` (EXP awarded from mob/boss kills or sandbox),
+  `player:levelUp {level, levelsGained, statPoints, skillPoints}` (level threshold crossed; grants +1 Stat Point and +1 Skill Point),
+  `player:mount {mounted}` (Spectral Warhorse summon/dismount toggle `[G]`),
   `player:footstep {x, z, sprint}` (a planted foot's touchdown while moving, and a dash's
   two bounding steps; also the plunge's and the flurry's touchdowns. With the living world's steps piece on
   the payload carries surface too (string, optional: grass, earth, stone, ash, obsidian, sand or leaf, what

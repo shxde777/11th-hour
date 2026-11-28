@@ -27,9 +27,12 @@ import { deathblowFxUpdate, deathblowFxClear } from '../../combat/deathblowFx.js
 import { deathblowMatrixUpdate, deathblowMatrixClear } from '../../combat/deathblowMatrix.js';
 import { SwordMystic } from './swordMystic.js';
 import { PlayerWeaponEffects } from './weaponFx.js';
+import { getCategoryMoveset } from './weaponAbilities.js';
+import { MountController, MOUNT_TUNE } from '../mount/horse.js';
 import { MAGE_LOOKS } from './gear/mage.js';
+import { ELDEN_LOOKS } from './gear/eldenSets.js';
 
-const ALL_LOOKS = { ...HERO_LOOKS, ...MAGE_LOOKS };
+const ALL_LOOKS = { ...HERO_LOOKS, ...MAGE_LOOKS, ...ELDEN_LOOKS };
 const resolveAnyLook = (id) => (id && ALL_LOOKS[id]) ? ALL_LOOKS[id] : null;
 import { BREAK, SCAR } from '../../world/breakTuning.js';
 import { chipLook, cutStops } from '../../world/destructibles.js';
@@ -381,6 +384,17 @@ export class Player {
     this.flurry = new Flurry(this, TUNE);
     this.tech = new PlayerTechnique(this);
     this.weaponFx = new PlayerWeaponEffects(this);
+    this.mount = new MountController(this);
+    this._onMountKey = (e) => {
+      if (e.code !== 'KeyG' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (!this.control || !this.alive) return;
+      if (this.game?.hud?.charUi?.on || this.game?.hud?.settingsUi?.on || this.game?.hud?.remapUi?.on) return;
+      e.preventDefault();
+      this.mount?.toggle?.();
+    };
+    globalThis.addEventListener?.('keydown', this._onMountKey);
     // camera lean (model.js LEAN): visual only; hits and the dragon's aim use unleaned positions
     this.lean = installLean(this.object3d, this.drawScale);
     this.sweep = new SwordSweep(this.rig.sword, (v) => this.unlean(v), this.rig.weaponDims);
@@ -394,9 +408,41 @@ export class Player {
     game.scene.add(this.object3d);
     const s = CONFIG.world.playerSpawn;
     this.respawn(s.x, s.z);
+    this.progMod = null;
+    this.progressionDmgMult = 1;
+    this.syncProgression(true);
+  }
+
+  /** Apply Attributes & Skill Tree bonuses cleanly without altering Lv 1 baseline defaults. */
+  syncProgression(initial = false) {
+    const D = this.game?.progression?.derived?.() ?? null;
+    this.progMod = D;
+    const targetMaxHp = TUNE.maxHp + (D?.maxHpBonus ?? 0);
+    const targetMaxGuard = GUARD.max + (D?.maxGuardBonus ?? 0);
+    const targetMaxFlasks = TUNE.maxFlasks + (D?.flaskBonus ?? 0);
+    if (this.maxHp !== targetMaxHp) {
+      const ratio = this.maxHp > 0 ? this.hp / this.maxHp : 1;
+      this.maxHp = targetMaxHp;
+      this.hp = initial || ratio >= 0.999 ? targetMaxHp : Math.max(1, Math.min(targetMaxHp, Math.round(targetMaxHp * ratio)));
+    }
+    if (this.maxGuard !== targetMaxGuard) {
+      const gRatio = this.maxGuard > 0 ? this.guard / this.maxGuard : 1;
+      this.maxGuard = targetMaxGuard;
+      this.guard = initial || gRatio >= 0.999 ? targetMaxGuard : Math.min(targetMaxGuard, targetMaxGuard * gRatio);
+    }
+    if (this.maxFlasks !== targetMaxFlasks) {
+      const diff = targetMaxFlasks - this.maxFlasks;
+      this.maxFlasks = targetMaxFlasks;
+      this.flasks = initial ? targetMaxFlasks : Math.max(0, Math.min(targetMaxFlasks, this.flasks + Math.max(0, diff)));
+    }
+    this.progressionDmgMult = D?.meleeMult ?? 1;
   }
 
   // ------------------------------------------------------------------ contract
+  get mounted() {
+    return !!this.mount?.mounted;
+  }
+
   get alive() {
     return this.state !== 'dead' && this.hp > 0;
   }
@@ -737,6 +783,7 @@ export class Player {
   }
 
   respawn(x, z) {
+    this.mount?.dismount?.();
     const s = CONFIG.world.playerSpawn;
     this.position.set(fin(x, s.x), 0, fin(z, s.z));
     this.yaw = Math.PI;
@@ -986,7 +1033,7 @@ export class Player {
     if (this.assist.t > 0) this.assist.t -= dt;
     // the guard meter refills by itself, whatever he is doing (GUARD)
     if (this.guardWait > 0) this.guardWait -= dt;
-    else if (this.guard < this.maxGuard && this.alive) this.guard = Math.min(this.maxGuard, this.guard + GUARD.regenRate * dt);
+    else if (this.guard < this.maxGuard && this.alive) this.guard = Math.min(this.maxGuard, this.guard + GUARD.regenRate * (this.progMod?.guardRegenMult ?? 1) * dt);
     if (this.streak > 0 && DEFENSE.flurry.keepStreak > 0) {
       this.streakT += dt;
       if (this.streakT > DEFENSE.flurry.keepStreak) this._streakEnd();
@@ -1002,6 +1049,7 @@ export class Player {
     this._tickRiposte(dt);
     this.tech?.update(dt);
     this.weaponFx?.update(dt);
+    this.mount?.update(dt);
     if (this.hp <= 0 && this.state !== 'dead') this._die(); // hp zeroed from outside: never stuck half-dead
     // RMB press: raise the guard from anything that can guard (cancels windups, recoveries, a charge
     // or a held light). Pressed mid-swing / mid-roll, the request waits while RMB stays held, so the
@@ -1334,21 +1382,24 @@ export class Player {
     if (!a) return false;
     if (a === 'roll' && allowRoll) {
       this.buf.action = null;
+      if (this.mounted) return this.mount.jump();
       return this._startRoll();
     }
     if (a === 'light' && allowAttack) {
       this.buf.action = null;
       if (this._tryExecution()) return true;
+      const set = getCategoryMoveset(this.weaponFx?._stats?.category);
       // out of a sprint: the bounding slash; out of a forward roll: the low rising cut
-      if (this.state === 'sprint' && Math.hypot(fin(this.groundVel.x), fin(this.groundVel.z)) > TUNE.runSpeed * 1.05) return this._startAttack(SPRINT_ATK);
-      if (this.state === 'roll' && !this.rollBack) return this._startAttack(ROLL_ATK);
-      return this._startAttack(LIGHT[0]);
+      if (this.state === 'sprint' && Math.hypot(fin(this.groundVel.x), fin(this.groundVel.z)) > TUNE.runSpeed * 1.05) return this._startAttack(set?.sprint ?? SPRINT_ATK);
+      if (this.state === 'roll' && !this.rollBack) return this._startAttack(set?.roll ?? ROLL_ATK);
+      return this._startAttack(set?.light?.[0] ?? LIGHT[0]);
     }
-    // a heavy on its own (out of a sprint or a roll too): the gap-closing thrust, HEAVY[0]
+    // a heavy on its own (out of a sprint or a roll too): the gap-closing thrust / category heavy
     if (a === 'heavy' && allowAttack) {
       this.buf.action = null;
       if (this._tryExecution()) return true;
-      return this._startAttack(HEAVY[0]);
+      const set = getCategoryMoveset(this.weaponFx?._stats?.category);
+      return this._startAttack(set?.heavy ?? HEAVY[0]);
     }
     if (a === 'heal' && allowHeal) {
       this.buf.action = null;
@@ -1371,11 +1422,13 @@ export class Player {
     const moving = I.len > 0.1;
     const sprint = moving && I.sprint;
     this.state = moving ? (sprint ? 'sprint' : 'run') : 'idle';
-    const sp = sprint ? TUNE.sprintSpeed : TUNE.runSpeed;
+    const sp = this.mounted
+      ? (sprint ? MOUNT_TUNE.gallopSpeed : MOUNT_TUNE.trotSpeed) * (this.progMod?.mountMult ?? 1)
+      : (sprint ? TUNE.sprintSpeed * (this.progMod?.sprintMult ?? 1) : TUNE.runSpeed);
     this.want.x = I.x * sp;
     this.want.z = I.z * sp;
     const moveYaw = moving ? Math.atan2(I.x, I.z) : this.yaw;
-    const target = sprint ? moveYaw : this._aimYaw(moveYaw);
+    const target = (sprint || this.mounted) && moving ? moveYaw : this._aimYaw(moveYaw);
     this.yaw = dampAngle(this.yaw, target, sprint ? 10 : TUNE.turnRate, dt);
   }
 
@@ -1495,6 +1548,9 @@ export class Player {
     }
     // every parry gives guard back at once (GUARD.parry)
     this._guardGain((light ? GUARD.parryLight : GUARD.parry[tell] ?? GUARD.parry.normal) + (perfect ? GUARD.perfect : 0) + (this.weaponFx?.parryPostureBonus ?? 0));
+    if (!light && (this.progMod?.parryHeal ?? 0) > 0 && this.alive) {
+      this.hp = Math.min(this.maxHp, this.hp + this.progMod.parryHeal);
+    }
     // a perfect parry of a blow (not a bullet) readies the counter cut (DEFENSE.perfectParry)
     if (perfect && !light) this.quickUntil = this.time + DEFENSE.perfectParry.cutWindow;
     // (deathblow mode: a parried last blow recoils him and opens the counter cut's window, perfect or not)
@@ -3132,7 +3188,9 @@ export class Player {
 
   /** Release the charge: the dashing cleave, whose travel, damage and posture grow with the charge. */
   _releaseCharge(holdT) {
-    this._startHeavy(CLEAVE, chargeStats(holdT, CLEAVE));
+    const set = getCategoryMoveset(this.weaponFx?._stats?.category);
+    const clv = set?.cleave ?? CLEAVE;
+    this._startHeavy(clv, chargeStats(holdT, clv));
   }
 
   /** Start a dashing heavy (`def.dash`: the cleave, the execution's thrust) with `st` = chargeStats. */
@@ -3182,7 +3240,8 @@ export class Player {
     const a = this.atk;
     const quick = a?.quick && a.def && a.t < a.def.windup ? DEFENSE.perfectParry.cutSpeed : 1;
     const wSpd = this.weaponFx?.speedMult ?? 1;
-    return clamp(fin(this.debug.attackSpeed, 1) * quick * wSpd, 0.25, 4);
+    const pSpd = this.progMod?.atkSpeedMult ?? 1;
+    return clamp(fin(this.debug.attackSpeed, 1) * quick * wSpd * pSpd, 0.25, 4);
   }
 
   _tickAttack(dt) {
@@ -3247,9 +3306,18 @@ export class Player {
         lv = (a.lunge * (smoothstep(l0, l1, t) - smoothstep(l0, l1, t - dt))) / dt;
       }
     }
-    this.want.x = Math.sin(this.yaw) * lv * sp;
-    this.want.z = Math.cos(this.yaw) * lv * sp;
-    a.shaped = shaped; // (_integrate lands the root's velocity on this step's shape)
+    if (this.mounted) {
+      // Mounted Combat: retain active trot/gallop directional velocity while swinging!
+      const I = this.intent;
+      const spM = (I.sprint ? MOUNT_TUNE.gallopSpeed : MOUNT_TUNE.trotSpeed) * (this.progMod?.mountMult ?? 1);
+      this.want.x = I.len > 0.05 ? I.x * spM : Math.sin(this.yaw) * lv * sp * 0.4;
+      this.want.z = I.len > 0.05 ? I.z * spM : Math.cos(this.yaw) * lv * sp * 0.4;
+      a.shaped = false;
+    } else {
+      this.want.x = Math.sin(this.yaw) * lv * sp;
+      this.want.z = Math.cos(this.yaw) * lv * sp;
+      a.shaped = shaped; // (_integrate lands the root's velocity on this step's shape)
+    }
 
     if (t >= W + A) {
       const r = (t - W - A) / R;
@@ -3258,13 +3326,16 @@ export class Player {
       if (b === 'light' && r >= fin(d.chain, 0)) {
         this.buf.action = null;
         if (this._tryExecution()) return;
-        const next = d.kind === 'light' ? LIGHT[d.combo % LIGHT.length] : LIGHT[0];
+        const set = getCategoryMoveset(this.weaponFx?._stats?.category);
+        const lights = set?.light ?? LIGHT;
+        const next = d.kind === 'light' ? lights[d.combo % lights.length] : lights[0];
         if (this._startAttack(next)) return;
       } else if (b === 'heavy' && r >= fin(d.chain, 0)) {
-        // the heavy branch: after the n-th light its own heavy (combat.js HEAVY); it ends the chain
+        // the heavy branch: after the n-th light its own heavy (or category heavy)
         this.buf.action = null;
         if (this._tryExecution()) return;
-        if (this._startAttack(heavyAfter(d))) return;
+        const set = getCategoryMoveset(this.weaponFx?._stats?.category);
+        if (this._startAttack(set?.heavy ?? heavyAfter(d))) return;
       } else if (b === 'heal' && r >= TUNE.rollCancel) {
         this.buf.action = null;
         if (this._startHeal()) return;
@@ -3307,7 +3378,8 @@ export class Player {
     if (!this.healApplied && t >= H.at) {
       this.healApplied = true;
       const before = this.hp;
-      this.hp = Math.min(this.maxHp, this.hp + H.amount);
+      const healAmt = (H.amount + (this.progMod?.flaskHealBonus ?? 0)) * (this.progMod?.healMult ?? 1);
+      this.hp = Math.min(this.maxHp, this.hp + healAmt);
       this._emit('player:heal', { amount: this.hp - before, flasks: this.flasks });
       const p = this.position;
       this.fx.healBurst(p.x, p.z);
@@ -3571,7 +3643,7 @@ export class Player {
       p.z = fin(oz, CONFIG.world.playerSpawn.z);
       v.x = v.z = this.kb.x = this.kb.z = 0;
     }
-    p.y = 0;
+    p.y = this.mounted ? fin(this.mount?.y, 0) : 0;
     this.groundVel.x = damp(this.groundVel.x, (p.x - ox) / dt, 20, dt);
     this.groundVel.z = damp(this.groundVel.z, (p.z - oz) / dt, 20, dt);
     if (!Number.isFinite(this.groundVel.x + this.groundVel.z)) this.groundVel.x = this.groundVel.z = 0;
@@ -3667,6 +3739,11 @@ export class Player {
       if (t >= W && prevT <= end + 0.04) {
         // the hit first: a cut that lands this frame draws its contact, not the arc's glint
         if (!a.hit && prevT <= end) this._tryHit(a);
+        // offhand twin-blade bonus follow-up slice in second half of active window
+        if ((d.offhandStrike || this.weaponFx?._stats?.offhandStrike) && !a.offHit && t >= W + d.active * 0.48 && prevT <= end) {
+          a.offHit = true;
+          this._tryOffhandHit(a);
+        }
         // the blade meets the world too (ADR-107): what it sweeps through is chipped, cut down, felled
         if (prevT <= end) this._cutWorld(a, sw, prevT);
         // (the arc bites as a cut lands: white-hot for 0.06 s of the attack clock after the contact)
@@ -3920,11 +3997,43 @@ export class Player {
     const spheres = dr.hurtSpheres;
     if (!Array.isArray(spheres) || !spheres.length) return;
     const h = this._hit;
-    if (!this.sweep.test(spheres, h, fin(a.def.up, REACH.up))) {
+    const upTol = fin(a.def.up, REACH.up) + (this.mounted ? 1.55 : 0);
+    if (!this.sweep.test(spheres, h, upTol)) {
       if (!a.rip) return;
       riposteContact(dr, h); // the planted riposte lands whatever the sweep found (its one blow)
     }
     this._applyHit(a, h);
+  }
+
+  /** Bonus left-hand offhand dagger follow-up slice for paired dual weapons. */
+  _tryOffhandHit(a) {
+    const dr = this.game.dragon;
+    if (!dr || typeof dr.takeHit !== 'function' || dr.state === 'dead' || dr.state === 'dying') return;
+    const spheres = dr.hurtSpheres;
+    if (!Array.isArray(spheres) || !spheres.length) return;
+    const h = this._hit;
+    if (!this.sweep.test(spheres, h, fin(a.def.up, REACH.up))) return;
+    const dmg = Math.max(4, Math.round(a.damage * 0.45 * (this.weaponFx?.dmgMult ?? 1)));
+    const pt = { x: h.x, y: h.y, z: h.z };
+    const dir = { x: Math.sin(this.yaw), z: Math.cos(this.yaw) };
+    const dealt = dr.takeHit({
+      damage: dmg,
+      part: h.sphere?.part || 'body',
+      point: pt,
+      dir,
+      poise: Math.round(a.poise * 0.45),
+      heavy: false,
+      crit: false,
+      swing: true,
+      ...(h.sphere?._mob ? { mob: h.sphere._mob } : null),
+    });
+    if (dealt > 0) {
+      this._emit('player:hitDragon', {
+        damage: dealt, part: h.sphere?.part || 'body', point: pt,
+        heavy: false, crit: false, kind: 'light', guarded: false, combo: a.def?.combo ?? 1, weight: 'light', shards: false,
+      });
+      this.weaponFx?.onHit(dealt, pt, dir, false, a.def, dr);
+    }
   }
 
   /**
@@ -3941,11 +4050,12 @@ export class Player {
     const wfx = this.weaponFx;
     const part = typeof h.sphere.part === 'string' ? h.sphere.part : 'body';
     const crit = this.critTimer > 0 || !!a.crit;
-    const critMult = DEFENSE.ghostep.critMult + (wfx?.critMultBonus ?? 0);
+    const critMult = DEFENSE.ghostep.critMult + (wfx?.critMultBonus ?? 0) + (this.progMod?.critAdd ?? 0);
     const thrustMult = d.kind === 'thrust' ? (wfx?.thrustMult ?? 1) : 1;
-    const rawDmg = a.damage * (wfx?.dmgMult ?? 1) * thrustMult;
+    const pMult = (this.progMod?.meleeMult ?? 1) * (heavy ? (this.progMod?.heavyMult ?? 1) : 1);
+    const rawDmg = a.damage * (wfx?.dmgMult ?? 1) * thrustMult * pMult;
     const damage = a.rip ? a.rip.damage : rawDmg * (crit ? critMult : 1); // raw: the dragon applies part multipliers
-    const rawPoise = a.poise * (wfx?.poiseMult ?? 1) + (heavy ? (wfx?.guardCrushBonus ?? 0) : (wfx?.guardCrushBonus ?? 0) * 0.5);
+    const rawPoise = (a.poise * (wfx?.poiseMult ?? 1) + (heavy ? (wfx?.guardCrushBonus ?? 0) : (wfx?.guardCrushBonus ?? 0) * 0.5)) * (this.progMod?.poiseMult ?? 1);
     const dir = { x: Math.sin(this.yaw), z: Math.cos(this.yaw) }; // the facing: the shove
     const C = !viaShards && this._contactPoint(dr, d.kind, this._cut) ? this._cut : null;
     const point = C ? { x: C.x, y: C.y, z: C.z } : { x: h.x, y: h.y, z: h.z };
@@ -4488,6 +4598,12 @@ export class Player {
     this.hp = 0;
     this._die();
     return true;
+  }
+
+  dispose() {
+    globalThis.removeEventListener?.('keydown', this._onMountKey);
+    this.mount?.dispose?.();
+    this.weaponFx?.clear?.();
   }
 
   _emit(name, data) {

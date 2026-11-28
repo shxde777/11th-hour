@@ -107,7 +107,10 @@ export const FH = {
   high: { l: [0.2, 0.3, -0.1], lp: [0.85, -0.3, 0.4], ld: [-10, 75], pn: [0.2, 0, 1], lk: 0 }, // RARE (the low sweep only): beside the head, never over the crown
 };
 
+import { WEAPON_SWING_CLIPS } from './weaponClips.js';
+
 export const SWINGS = {
+  ...WEAPON_SWING_CLIPS,
   // ---- hit 1: right to left ------------------------------------------------------------------
   /** The falling cut: cocked beside the head, a diagonal from high right across his chest down
    *  past the left hip. */

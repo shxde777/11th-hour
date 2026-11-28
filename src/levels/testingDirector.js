@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SkeletonMob, SKELETON_VARIANTS } from '../entities/enemies/skeleton/skeleton.js';
+import { LEVELS } from './index.js';
 
 const fin = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
@@ -17,6 +18,10 @@ export class TestingDirector {
     this.perMobPoison = true;
 
     this.mobs = [];
+    this.activeBoss = null;
+    this.activeBossId = null;
+    this._savedWorldCfg = null;
+    this.foeLevel = 1;
     this.activeTarget = null;
     this.aiMode = 'spar';
     this.autoRespawn = false;
@@ -51,7 +56,31 @@ export class TestingDirector {
   get livingCount() {
     let n = 0;
     for (const m of this.mobs) if (m.isTargetable()) n++;
+    if (this.activeBoss && !this._bossDead(this.activeBoss)) n++;
     return n;
+  }
+
+  get rig() {
+    return this.activeBoss && !this._bossDead(this.activeBoss) ? (this.activeBoss.rig ?? null) : null;
+  }
+
+  get drawnPoint() {
+    const b = this.activeBoss;
+    return b && !this._bossDead(b) && typeof b.drawnPoint === 'function' ? ((out) => b.drawnPoint(out)) : undefined;
+  }
+
+  get drawScale() {
+    const b = this.activeBoss;
+    return b && !this._bossDead(b) ? fin(b.drawScale, 1) : 1;
+  }
+
+  _bossDead(b) {
+    return !b || b.state === 'dead' || b.state === 'dying' || b.mode === 'dead' || b.hp <= 0;
+  }
+
+  setFoeLevel(lv) {
+    this.foeLevel = Math.max(1, Math.min(50, Math.round(fin(lv, 1))));
+    return this.foeLevel;
   }
 
   /** Ensure newly attached game.scene receives already-summoned mobs if any. */
@@ -63,14 +92,15 @@ export class TestingDirector {
   }
 
   /**
-   * Summon 1 or more Skeleton mobs (`skirmisher`, `warrior`, `dummy`) near the plaza
-   * or in front of the player so they are ready to strike immediately.
+   * Summon 1 or more Skeleton mobs (`skirmisher`, `warrior`, `dummy`, `champion`, `caster`)
+   * near the player so they are ready to spar immediately.
    */
-  summon({ variant = 'skirmisher', count = 1, aiMode = this.aiMode, nearPlayer = true } = {}) {
+  summon({ variant = 'skirmisher', count = 1, aiMode = this.aiMode, level = this.foeLevel, nearPlayer = true } = {}) {
     const g = this.game;
     const norm = SKELETON_VARIANTS[variant] ? variant : 'skirmisher';
     this._lastVariant = norm;
     const mode = norm === 'dummy' ? 'passive' : (aiMode || this.aiMode);
+    const foeLv = Math.max(1, Math.min(50, Math.round(fin(level, this.foeLevel))));
     const p = g?.player?.position;
     const yawP = fin(g?.player?.yaw, 0);
     const anchorX = nearPlayer && p ? p.x + Math.sin(yawP) * 5.2 : 0;
@@ -89,6 +119,7 @@ export class TestingDirector {
       const mob = new SkeletonMob(g, {
         variant: norm,
         aiMode: mode,
+        level: foeLv,
         x: sx,
         z: sz,
         yaw: faceYaw,
@@ -109,6 +140,66 @@ export class TestingDirector {
     return spawned;
   }
 
+  /**
+   * Summon any of the 9 main world Bosses inside the Testing arena for isolated practice.
+   * Restores clean arena state when cleared without affecting Campaign boss records.
+   */
+  summonBoss(levelId, { level = this.foeLevel } = {}) {
+    const g = this.game;
+    const idx = LEVELS.findIndex((L) => L.id === levelId || L.aliases?.includes(levelId));
+    if (idx < 0 || !g) return null;
+    const spec = LEVELS[idx];
+    this.clearAll();
+
+    if (g.CONFIG?.world) {
+      this._savedWorldCfg = { ...g.CONFIG.world };
+      Object.assign(g.CONFIG.world, {
+        arenaRadius: spec.world?.arenaRadius ?? g.CONFIG.world.arenaRadius ?? 18,
+        dragonBound: spec.world?.dragonBound ?? g.CONFIG.world.dragonBound ?? 20,
+        bossFloor: spec.world?.bossFloor ?? null,
+      });
+    }
+
+    const boss = spec.createBoss(g);
+    if (!boss) return null;
+    const p = g.player?.position;
+    const yawP = fin(g.player?.yaw, 0);
+    const sx = p ? p.x + Math.sin(yawP) * 7.8 : 0;
+    const sz = p ? p.z + Math.cos(yawP) * 7.8 : -4;
+    if (boss.position) {
+      boss.position.x = sx;
+      boss.position.z = sz;
+      boss.position.y = boss.position.y ?? 0;
+    }
+    if (typeof boss.yaw === 'number' && p) {
+      boss.yaw = Math.atan2(p.x - sx, p.z - sz);
+      if (boss.object3d) boss.object3d.rotation.y = boss.yaw;
+    }
+    g.world?.resolve?.(boss.position, fin(boss.radius, 0.7), g.CONFIG?.world?.dragonBound ?? 20, true);
+
+    const foeLv = Math.max(1, Math.min(50, Math.round(fin(level, this.foeLevel))));
+    if (foeLv > 1 && Number.isFinite(boss.maxHp)) {
+      const hpMult = 1 + (foeLv - 1) * 0.12;
+      boss.maxHp = Math.round(boss.maxHp * hpMult);
+      boss.hp = boss.maxHp;
+      if (Number.isFinite(boss.maxPosture)) boss.maxPosture = Math.round(boss.maxPosture * (1 + (foeLv - 1) * 0.06));
+    }
+    boss.level = foeLv;
+    boss.isBoss = true;
+    boss.bossId = spec.id;
+    boss.expReward = Math.round((520 + idx * 180) * (1 + (foeLv - 1) * 0.15));
+    boss._sandboxDeathEmitted = false;
+    if (boss.state === 'sleeping') boss.state = 'combat';
+    if (boss.mode === 'sleep') boss.mode = 'idle';
+
+    this._attachMob(boss);
+    this.activeBoss = boss;
+    this.activeBossId = spec.id;
+    this.activeTarget = null;
+    this._syncTargetStats(true);
+    return boss;
+  }
+
   clearAll() {
     this._pendingRespawn.length = 0;
     for (const m of this.mobs) {
@@ -116,6 +207,16 @@ export class TestingDirector {
       m.dispose();
     }
     this.mobs.length = 0;
+    if (this.activeBoss) {
+      this.activeBoss.object3d?.parent?.remove?.(this.activeBoss.object3d);
+      this.activeBoss.dispose?.();
+      this.activeBoss = null;
+      this.activeBossId = null;
+    }
+    if (this._savedWorldCfg && this.game?.CONFIG?.world) {
+      Object.assign(this.game.CONFIG.world, this._savedWorldCfg);
+      this._savedWorldCfg = null;
+    }
     this.activeTarget = null;
     this.state = 'explore';
     this.mode = 'idle';
@@ -135,6 +236,9 @@ export class TestingDirector {
 
   get hurtSpheres() {
     this._spheres.length = 0;
+    if (this.activeBoss && !this._bossDead(this.activeBoss)) {
+      for (const s of this.activeBoss.hurtSpheres ?? []) this._spheres.push(s);
+    }
     for (const m of this.mobs) {
       if (!m.isTargetable()) continue;
       for (const s of m.hurtSpheres) this._spheres.push(s);
@@ -144,6 +248,9 @@ export class TestingDirector {
 
   get bodyCircles() {
     this._circles.length = 0;
+    if (this.activeBoss && !this._bossDead(this.activeBoss)) {
+      for (const c of this.activeBoss.bodyCircles ?? []) this._circles.push(c);
+    }
     for (const m of this.mobs) {
       if (!m.isTargetable()) continue;
       for (const c of m.bodyCircles) this._circles.push(c);
@@ -175,26 +282,31 @@ export class TestingDirector {
   }
 
   _resolveTarget(preferred = null, point = null) {
-    if (preferred && typeof preferred.takeHit === 'function' && preferred.isTargetable()) return preferred;
+    if (preferred && typeof preferred.takeHit === 'function' && preferred.isTargetable?.()) return preferred;
     const near = this._nearestMob(point);
     if (near) return near;
-    return this.activeTarget && this.activeTarget.isTargetable() ? this.activeTarget : null;
+    if (this.activeBoss && !this._bossDead(this.activeBoss)) return this.activeBoss;
+    return this.activeTarget && this.activeTarget.isTargetable?.() ? this.activeTarget : null;
   }
 
   isTargetable() {
-    return this._livingMobs().length > 0;
+    return (this.activeBoss && !this._bossDead(this.activeBoss)) || this._livingMobs().length > 0;
   }
 
   lockPoint(out) {
     const t = this._resolveTarget(this.activeTarget);
     if (!t) return out.set(0, 1.2, -2);
-    return t.lockPoint(out);
+    if (typeof t.lockPoint === 'function') return t.lockPoint(out);
+    if (t.position) return out.set(t.position.x, t.position.y + 1.4, t.position.z);
+    return out.set(0, 1.2, -2);
   }
 
   nearestPoint(from, out) {
     const t = this._resolveTarget(this.activeTarget, from);
     if (!t) return out.set(0, 1.1, -2);
-    return t.nearestPoint(from, out);
+    if (typeof t.nearestPoint === 'function') return t.nearestPoint(from, out);
+    if (t.position) return out.set(t.position.x, t.position.y + 1.1, t.position.z);
+    return out.set(0, 1.1, -2);
   }
 
   parryContact(cv, last) {
@@ -235,8 +347,13 @@ export class TestingDirector {
     const prevHp = t.hp;
     const dealt = t.takeHit(info);
     if (dealt > 0) this._recordTelemetry(dealt);
-    if (prevHp > 0 && t.hp <= 0 && this.autoRespawn) {
-      this._pendingRespawn.push({ variant: t.variant, t: 1.6 });
+    if (prevHp > 0 && t.hp <= 0) {
+      if (t.isBoss && !t._sandboxDeathEmitted) {
+        t._sandboxDeathEmitted = true;
+        this.game?.events?.emit?.('dragon:death', { killer: 'player', kind: 'boss', bossId: t.bossId, level: t.level, exp: t.expReward });
+      } else if (!t.isBoss && this.autoRespawn) {
+        this._pendingRespawn.push({ variant: t.variant, t: 1.6 });
+      }
     }
     this._syncTargetStats(false);
     return dealt;
@@ -264,7 +381,9 @@ export class TestingDirector {
   }
 
   _syncTargetStats(showBar = false) {
-    const t = (this.activeTarget && this.activeTarget.isTargetable()) ? this.activeTarget : this._nearestMob();
+    const t = (this.activeTarget && (this.activeTarget.isBoss ? !this._bossDead(this.activeTarget) : this.activeTarget.isTargetable?.()))
+      ? this.activeTarget
+      : (this._nearestMob() ?? (this.activeBoss && !this._bossDead(this.activeBoss) ? this.activeBoss : null));
     this.activeTarget = t;
     const hud = this.game?.hud;
     if (!t) {
@@ -276,19 +395,20 @@ export class TestingDirector {
       if (hud?.bossOn) hud.hideBossBar?.();
       return;
     }
-    this.name = t.name;
+    const lvPrefix = (t.level && t.level > 1 && !String(t.name).startsWith('Lv.')) ? `Lv.${t.level} ` : '';
+    this.name = `${lvPrefix}${t.name}`;
     this.maxHp = t.maxHp;
     this.hp = t.hp;
     this.maxPosture = t.maxPosture;
     this.posture = t.posture;
-    this.broken = t.broken;
-    this.state = t.state === 'explore' ? 'combat' : t.state;
-    this.mode = t.mode;
-    this.position.copy(t.position);
+    this.broken = !!t.broken;
+    this.state = t.state === 'explore' ? 'combat' : (t.state ?? 'combat');
+    this.mode = t.mode ?? 'idle';
+    if (t.position) this.position.copy(t.position);
     if (showBar && hud && !hud.bossOn) {
-      hud.showBossBar(t.name);
+      hud.showBossBar(this.name);
     } else if (hud?.bossOn && hud.bossName) {
-      hud.bossName.textContent = String(t.name).toUpperCase();
+      hud.bossName.textContent = String(this.name).toUpperCase();
     }
   }
 
@@ -300,6 +420,26 @@ export class TestingDirector {
       if (this._pendingRespawn[i].t <= 0) {
         const job = this._pendingRespawn.splice(i, 1)[0];
         if (this.autoRespawn) this.summon({ variant: job.variant, count: 1, nearPlayer: true });
+      }
+    }
+
+    if (this.activeBoss) {
+      const b = this.activeBoss;
+      if (!this._attached || b.object3d?.parent !== this.game?.scene) this._attachMob(b);
+      if (b.hp > 0 && b.mode !== 'dead' && b.state !== 'dead') {
+        b.update?.(dt);
+      } else {
+        if (!b._sandboxDeathEmitted) {
+          b._sandboxDeathEmitted = true;
+          this.game?.events?.emit?.('dragon:death', { killer: 'player', kind: 'boss', bossId: b.bossId, level: b.level, exp: b.expReward });
+        }
+        b._deadT = (b._deadT ?? 0) + dt;
+        if (b._deadT >= 1.2) {
+          b.object3d?.parent?.remove?.(b.object3d);
+          b.dispose?.();
+          this.activeBoss = null;
+          this.activeBossId = null;
+        }
       }
     }
 

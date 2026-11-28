@@ -10,9 +10,11 @@ import { buildSkeletonModel, SKELETON_SCALE } from './skeletonModel.js';
 // boss rigs or Boss AI code.
 
 export const SKELETON_VARIANTS = Object.freeze({
-  skirmisher: { name: 'Risen Skeleton', hp: 180, posture: 45, speed: 2.9, scale: 1.06, hasShield: false, dmgMult: 1.0 },
-  warrior: { name: 'Bone Shieldbearer', hp: 420, posture: 85, speed: 2.4, scale: 1.14, hasShield: true, dmgMult: 1.15 },
-  dummy: { name: 'Sturdy Bone Dummy', hp: 1500, posture: 120, speed: 2.2, scale: 1.10, hasShield: false, dmgMult: 0.9 },
+  skirmisher: { name: 'Risen Skeleton', hp: 180, posture: 45, speed: 2.9, scale: 1.06, hasShield: false, ranged: false, dmgMult: 1.0, baseExp: 24 },
+  warrior: { name: 'Bone Shieldbearer', hp: 420, posture: 85, speed: 2.4, scale: 1.14, hasShield: true, ranged: false, dmgMult: 1.15, baseExp: 44 },
+  dummy: { name: 'Sturdy Bone Dummy', hp: 1500, posture: 120, speed: 2.2, scale: 1.10, hasShield: false, ranged: false, dmgMult: 0.9, baseExp: 32 },
+  champion: { name: 'Skeleton Champion', hp: 780, posture: 145, speed: 2.6, scale: 1.30, hasShield: false, ranged: false, dmgMult: 1.38, baseExp: 90 },
+  caster: { name: 'Skeleton Bone Mage', hp: 220, posture: 52, speed: 2.25, scale: 1.05, hasShield: false, ranged: true, dmgMult: 1.05, baseExp: 40 },
 });
 
 export const SKEL_MOVES = Object.freeze([
@@ -20,6 +22,16 @@ export const SKEL_MOVES = Object.freeze([
   { name: 'Rust Slash', tell: TELL.NORMAL, windup: 0.54, active: 0.18, recover: 0.50, damage: 12, poise: 12, range: 2.50, pose: 'slash' },
   { name: 'Tomb Lunge', tell: TELL.BLUE, windup: 0.66, active: 0.16, recover: 0.62, damage: 18, poise: 18, range: 2.95, flare: true, pose: 'lunge' },
   { name: 'Gravebreaker Slam', tell: TELL.RED, windup: 0.86, active: 0.18, recover: 0.78, damage: 24, poise: 28, range: 2.75, pose: 'slam' },
+]);
+
+export const CHAMP_MOVES = Object.freeze([
+  { name: 'Champion Greatslash', tell: TELL.NORMAL, windup: 0.68, active: 0.20, recover: 0.60, damage: 22, poise: 22, range: 3.15, pose: 'slash' },
+  { name: 'Gravebreaker Overhead', tell: TELL.RED, windup: 0.90, active: 0.20, recover: 0.82, damage: 30, poise: 34, range: 3.25, pose: 'slam' },
+  { name: 'Horncrown Rush', tell: TELL.BLUE, windup: 0.64, active: 0.18, recover: 0.62, damage: 24, poise: 24, range: 3.55, flare: true, pose: 'lunge' },
+]);
+
+export const CASTER_MOVES = Object.freeze([
+  { name: 'Soulfire Bolt', tell: TELL.BLUE, windup: 0.72, active: 0.16, recover: 0.75, damage: 16, poise: 14, range: 14.0, bolt: true, pose: 'cast' },
 ]);
 
 const WARN_COLORS = {
@@ -37,16 +49,22 @@ export class SkeletonMob {
     this.variant = SKELETON_VARIANTS[opts.variant] ? opts.variant : 'skirmisher';
     const V = SKELETON_VARIANTS[this.variant];
     this.V = V;
-    this.name = V.name;
+    this.level = clamp(Math.round(fin(opts.level, 1)), 1, 50);
+    const hpMult = 1 + (this.level - 1) * 0.14;
+    const postMult = 1 + (this.level - 1) * 0.08;
+    this.dmgScale = 1 + (this.level - 1) * 0.06;
+    this.expReward = Math.round((V.baseExp ?? 24) * (1 + (this.level - 1) * 0.25));
+    this.name = this.level > 1 ? `Lv.${this.level} ${V.name}` : V.name;
     this.kind = 'skeleton';
     this.aiMode = opts.aiMode ?? 'spar'; // 'passive' | 'spar' | 'active'
-    this.radius = 0.48;
+    this.radius = this.variant === 'champion' ? 0.58 : 0.48;
     this.execRange = 2.6;
     this.ghostepBehind = 1.6;
-    this.maxHp = Math.max(20, fin(opts.hp, V.hp));
+    this.maxHp = Math.max(20, Math.round(fin(opts.hp, V.hp) * hpMult));
     this.hp = this.maxHp;
     this.posture = 0;
-    this.maxPosture = Math.max(20, fin(opts.posture, V.posture));
+    this.maxPosture = Math.max(20, Math.round(fin(opts.posture, V.posture) * postMult));
+    this._bolts = [];
     this.postureTimer = 0;
     this.broken = false;
     this.brokenT = 0;
@@ -69,7 +87,7 @@ export class SkeletonMob {
 
     const U = opts.U ?? game?.U ?? null;
     this.rig = buildSkeletonModel(U, {
-      variant: this.variant === 'warrior' ? 'warrior' : 'skirmisher',
+      variant: this.variant,
       scale: V.scale ?? SKELETON_SCALE,
     });
     this.object3d = this.rig.root;
@@ -252,8 +270,9 @@ export class SkeletonMob {
   _die() {
     this._enterMode('dying');
     this.poison.active = false;
+    this._bolts.length = 0;
     this._spawnBoneSparks(this.position.x, 1.15, this.position.z, 18, false);
-    this.game?.events?.emit?.('dragon:death', { killer: 'player' });
+    this.game?.events?.emit?.('dragon:death', { killer: 'player', kind: 'skeleton', variant: this.variant, level: this.level, exp: this.expReward });
   }
 
   update(dt) {
@@ -317,9 +336,47 @@ export class SkeletonMob {
     }
 
     this._stepAi(dt);
+    this._updateBolts(dt);
     this._syncSpheres();
     this._animate(dt);
     this._syncMaterials();
+  }
+
+  _updateBolts(dt) {
+    if (!this._bolts.length) return;
+    const g = this.game, p = g?.player, add = g?.fx?.add;
+    const px = fin(p?.position?.x, 0), pz = fin(p?.position?.z, 0);
+    for (let i = this._bolts.length - 1; i >= 0; i--) {
+      const b = this._bolts[i];
+      b.life -= dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.z += b.vz * dt;
+      if (add?.spawn && Math.random() < Math.min(1, dt * 28)) {
+        add.spawn({
+          x: b.x, y: b.y, z: b.z, vx: 0, vy: 0.25, vz: 0,
+          life: 0.22, size: 0.26, sizeEnd: 0.06, glyph: '*+~'[i % 3],
+          color: [0.35, 1.85, 0.72], colorEnd: [0.1, 0.55, 0.2], alpha: 0.9, alphaEnd: 0,
+        });
+      }
+      if (p?.alive && Math.hypot(b.x - px, b.z - pz) < 0.75 && Math.abs(b.y - 1.15) < 1.1) {
+        p.hitPlayer?.({
+          attacker: this,
+          attack: 'Soulfire Bolt',
+          damage: b.damage,
+          poise: b.poise,
+          tell: TELL.BLUE,
+          flare: false,
+          last: true,
+          steel: false,
+          melee: false,
+          from: { x: b.x - b.vx * 0.1, y: b.y, z: b.z - b.vz * 0.1 },
+        });
+        this._bolts.splice(i, 1);
+        continue;
+      }
+      if (b.life <= 0) this._bolts.splice(i, 1);
+    }
   }
 
   _stepAi(dt) {
@@ -372,11 +429,27 @@ export class SkeletonMob {
       }
       if (!this._act.hitSent && this.stateT >= m.active * 0.35 && p && p.alive) {
         this._act.hitSent = true;
-        if (dist <= m.range) {
+        if (m.bolt) {
+          const aimX = fin(p.position?.x, 0) - this.position.x;
+          const aimZ = fin(p.position?.z, 0) - this.position.z;
+          const al = Math.hypot(aimX, aimZ) || 1;
+          const sp = 11.5;
+          this._bolts.push({
+            x: this.position.x + Math.sin(this.yaw) * 0.65,
+            y: 1.35,
+            z: this.position.z + Math.cos(this.yaw) * 0.65,
+            vx: (aimX / al) * sp,
+            vy: 0,
+            vz: (aimZ / al) * sp,
+            life: 1.5,
+            damage: Math.round(m.damage * this.V.dmgMult * (this.dmgScale ?? 1)),
+            poise: m.poise,
+          });
+        } else if (dist <= m.range) {
           const res = p.hitPlayer?.({
             attacker: this,
             attack: m.name,
-            damage: Math.round(m.damage * this.V.dmgMult),
+            damage: Math.round(m.damage * this.V.dmgMult * (this.dmgScale ?? 1)),
             poise: m.poise,
             tell: m.tell,
             flare: !!m.flare,
@@ -401,14 +474,23 @@ export class SkeletonMob {
       return;
     }
 
-    // Idle / Chase
+    // Idle / Chase (Bone Mage holds cast range ~7-10m)
     this._cooldown = Math.max(0, this._cooldown - dt);
-    if (dist > 2.25) {
+    const idealMin = this.V.ranged ? 4.8 : 0;
+    const idealMax = this.V.ranged ? 9.5 : 2.25;
+    if (dist > idealMax) {
       this.mode = 'chase';
       this.state = 'combat';
       const nx = dx / Math.max(0.01, dist), nz = dz / Math.max(0.01, dist);
       this.position.x += nx * this.V.speed * dt;
       this.position.z += nz * this.V.speed * dt;
+      g?.world?.resolve?.(this.position, this.radius, g.CONFIG?.world?.dragonBound ?? 24, true);
+    } else if (dist < idealMin) {
+      this.mode = 'chase';
+      this.state = 'combat';
+      const nx = dx / Math.max(0.01, dist), nz = dz / Math.max(0.01, dist);
+      this.position.x -= nx * (this.V.speed * 0.85) * dt;
+      this.position.z -= nz * (this.V.speed * 0.85) * dt;
       g?.world?.resolve?.(this.position, this.radius, g.CONFIG?.world?.dragonBound ?? 24, true);
     } else if (this._cooldown <= 0 && p && p.alive) {
       this._startAttack();
@@ -419,7 +501,7 @@ export class SkeletonMob {
   }
 
   _startAttack() {
-    const pool = this.aiMode === 'spar' ? SKEL_MOVES : SKEL_MOVES;
+    const pool = this.variant === 'champion' ? CHAMP_MOVES : this.V.ranged ? CASTER_MOVES : SKEL_MOVES;
     const move = pool[this._moveIdx % pool.length];
     this._moveIdx++;
     this._act = { move, hitSent: false, flashed: false };

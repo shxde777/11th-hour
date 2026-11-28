@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { clamp, lerp, smoothstep, damp, easeOutCubic, wrapAngle, TAU } from '../../core/math.js';
 import { DIM, BODY, HAIR_CLUSTERS, HERO_SCALE, sheetOffset } from './model.js';
 import { SWINGS, FH } from './swings.js';
-import { atEase, fencerGuard } from './stances.js';
+import { atEase, fencerGuard, applyWeaponCategoryStance } from './stances.js';
 import { idlesOld, idlesRef, idlesMode, easeArms, guardArms, newRests, tickRests, pickEase, actStart, lowRest, toLowRest, trailing, easeRests, fightRests, stowHidden, EASE_HABITS, EASE_TRICKS, FIGHT_ACTS, FIGHT_ACTS_REF, EASE_REF_EXTRA, IDLES } from './idles.js';
 import { refStand, refReady, refGuard, guardMode, REF_GUARD } from './refStance.js';
 import { offHandLook } from './offHand.js';
@@ -395,6 +395,7 @@ export function stand(p, A) {
     to3(p, P.lD, REST_LD[0], REST_LD[1], REST_LD[2], mv);
     to3(p, P.lN, REST_LN[0], REST_LN[1], REST_LN[2], mv);
   }
+  if (A.weaponCategory && A.weaponCategory !== 'sword') applyWeaponCategoryStance(p, P, A, A.weaponCategory);
 }
 
 /** The hero's blade (and, `arm`, the sword hand and its elbow) leaves where it was as this clip
@@ -447,6 +448,35 @@ function footCycle(p, i, side, u, A, w, fi) {
 /** A fast turn (the gameplay yaw snaps to the aim) reads as a body turn: the head and eyes lead,
  *  the chest follows, the hips trail behind (A.turnLag = how far the visual heading lags the
  *  root, ≤ 0 when turning left) while the planted feet catch up with steps. */
+function applyMountPose(p, A, busy) {
+  // Seat the Hero in the Spectral Warhorse saddle (~0.56 m above walk pelvis baseline)
+  const spNorm = clamp((A.speedS || 0) / 12, 0, 1);
+  const bob = Math.sin((A.time || 0) * (3.5 + spNorm * 7.5)) * (0.015 + 0.03 * spNorm);
+  p[P.bodyY] = 0.56 + bob;
+  p[P.bodyX] = 0;
+  p[P.bodyZ] = 0.02 * spNorm;
+  p[P.pelvX] = 0.04;
+  p[P.pelvZ] = 0;
+  p[P.footFlat] = 0.25;
+  // Spread thighs around horse barrel into stirrups
+  v3(p, P.rF, -0.32, 0.42, 0.08);
+  v3(p, P.lF, 0.32, 0.42, 0.08);
+  v3(p, P.rK, -0.68, 0.16, 1);
+  v3(p, P.lK, 0.68, 0.16, 1);
+  p[P.rFy] = -0.18;
+  p[P.lFy] = 0.18;
+  if (!busy) {
+    // Lean slightly forward into gallop, free hand holding spectral reins
+    p[P.spX] = 0.12 + 0.14 * spNorm;
+    p[P.hdX] = -0.04 - 0.08 * spNorm;
+    p[P.twoHand] = 0;
+    to3(p, P.lH, 0.14, -0.14, 0.34, 1);
+    to3(p, P.lP, 0.52, -0.45, -0.45, 1);
+    to3(p, P.lD, 0.0, -0.3, 0.9, 1);
+    p[P.lk] = 0.7;
+  }
+}
+
 export function turnTwist(p, A) {
   const L = A.turnLag;
   if (Math.abs(L) < 1e-4) return;
@@ -3436,10 +3466,13 @@ export class HeroAnimator {
       const force = pl.debug?.fightStance;
       const fight = typeof force === 'boolean' ? force : !!pl.lockOn || FIGHT_STATES.has(pl.game?.state);
       this.fightW = damp(fin(this.fightW), fight ? 1 : 0, FIGHT_EASE[fight ? 0 : 1], dt);
+      this.weaponCategory = pl.weaponFx?._stats?.category ?? 'sword';
+      this.mounted = !!pl.mounted;
     }
     this._idleLife(dt, sp);
     this.target[P.sd] = 0; // (only a one-handed swing's pose hangs the free hand: attackPose, offHand.js)
     this.poses[this.key](this.target, this);
+    if (this.mounted) applyMountPose(this.target, this, this.key === 'attack' || this.key === 'heavy' || this.key === 'charge');
     if (this.blendT < this.blendDur) {
       this.blendT += dt;
       const u = clamp(this.blendT / this.blendDur, 0, 1);
@@ -3454,7 +3487,7 @@ export class HeroAnimator {
     } else {
       this.cur.set(this.target);
     }
-    this._feet(dt);
+    if (!this.mounted) this._feet(dt);
     if (this.freeHand) this._sideLinger(dt);
     for (let i = 0; i < N; i++) {
       if (!Number.isFinite(this.cur[i])) {

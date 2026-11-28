@@ -255,9 +255,17 @@ function buildProfileWeapon(ctx, cfg) {
   mesh(sword, B.forte, M.armor);
   mesh(sword, B.core, M.blade);
   mesh(sword, B.edge, M.bladeTip);
+  // Sculpted fuller groove & spine rivets along blade flat
+  const bSpan = Math.max(0.2, D.drawnTip - D.forte - 0.14);
+  const fuller = sub(boxGeometry(0.008, 0.015, bSpan * 0.72, 0, 0, D.forte + bSpan * 0.42), 1);
+  mesh(sword, fuller, M.trim);
   buildWrapGrip(sword, M, mesh, -D.gripBack, D.guard - 0.01, cfg.gripRadius ?? 0.016, cfg.gripBands ?? 7);
 
   const H = swordHilt(D, { swept: cfg.swept !== false, gem: D.gem, rim: true, ring: !!cfg.pommelRing });
+  H.trim.push(
+    ring(0.021, 0.021, 0.008, 10).rotateX(Math.PI / 2).translate(0, 0, D.guard - 0.012),
+    ring(0.018, 0.018, 0.007, 10).rotateY(Math.PI / 2).translate(0, 0, -D.gripBack - 0.028)
+  );
   if (cfg.extraArmor) H.armor.push(...cfg.extraArmor(D));
   if (cfg.extraTrim) H.trim.push(...cfg.extraTrim(D));
   mesh(sword, mergeGeometries(H.armor), M.armor);
@@ -314,6 +322,9 @@ function buildKatana({ sword, M, mesh, joint }, dims) {
   const trim = [
     ring(0.044, 0.044, 0.004, 14).rotateX(Math.PI / 2).translate(0, 0, dims.guard + 0.004),
     ring(0.019, 0.019, 0.01, 10).rotateX(Math.PI / 2).translate(0, 0, dims.guard + 0.014),
+    ring(0.017, 0.017, 0.009, 10).rotateX(Math.PI / 2).translate(0, 0, -dims.gripBack - 0.055),
+    boxGeometry(0.012, 0.006, 0.018, 0, 0.016, -0.02),
+    boxGeometry(0.012, 0.006, 0.018, 0, -0.016, -0.10),
   ];
   const K = buildCurvedBladeGeo(dims, { curve: 0.048, width: 0.026, th: 0.009 });
   mesh(sword, mergeGeometries(tsuba), M.armor);
@@ -321,7 +332,12 @@ function buildKatana({ sword, M, mesh, joint }, dims) {
   mesh(sword, K.core, M.blade);
   mesh(sword, K.edge, M.bladeTip);
   mesh(sword, starGeometry(0.016, 0.022, 0.006, 0.018, 0.004), M.gem, 0, 0, dims.gem);
-  return { gem: joint(sword, 0, 0, dims.gem) };
+  const s0 = joint(sword, 0, 0, -dims.gripBack - 0.09);
+  mesh(s0, sub(tatterStrip(0.24, 0.032, { fork: true, curl: 0.14, seed: 841 }), 1), M.hem);
+  return {
+    gem: joint(sword, 0, 0, dims.gem),
+    streamers: [{ segs: [s0, joint(s0, 0, -0.24, 0)], len: [0.24, 0.04], out: 0.06, lag: 0.8, max: 2.4, weapon: true }],
+  };
 }
 
 function buildWand({ sword, arms, M, mesh, joint }, dims) {
@@ -481,8 +497,9 @@ export const ARSENAL_WEAPONS = Object.freeze({
       dmgMult: 0.96,
       poiseMult: 1.06,
       lifesteal: { ratio: 0.22, min: 4, max: 28, killBonus: 10 },
+      wave: { damage: 26, poise: 20, speed: 18, range: 13, color: [1.65, 0.20, 0.25], glyph: '=', splash: 0.65, lifesteal: 0.22 },
       palette: ARSENAL_PALETTES.blood,
-      summary: 'Lifesteal 22% HP · Crimson',
+      summary: 'Lifesteal 22% HP · Bloodflame Wave',
     },
     cfg: {
       pommelRing: true,
@@ -509,8 +526,9 @@ export const ARSENAL_WEAPONS = Object.freeze({
       dmgMult: 1.38,
       poiseMult: 1.55,
       guardCrushBonus: 18,
+      slamAoE: { radius: 2.9, damage: 46, poise: 40, kind: 'earthshatter', color: [1.55, 1.05, 0.45] },
       palette: ARSENAL_PALETTES.greatsword,
-      summary: '1.38x Dmg · 1.55x Posture · Long Reach',
+      summary: '1.38x Dmg · 1.55x Posture · Earthshatter',
     },
     cfg: {
       gripRadius: 0.019,
@@ -539,7 +557,8 @@ export const ARSENAL_WEAPONS = Object.freeze({
       dmgMult: 1.06,
       poiseMult: 1.12,
       thrustMult: 1.18,
-      summary: '1.98m Reach · +18% Thrusts',
+      wave: { damage: 30, poise: 24, speed: 22, range: 15, color: [0.55, 1.15, 1.85], glyph: '-', splash: 0.5 },
+      summary: '1.98m Reach · Moonlight Gust Heavy',
     },
     buildFn: buildSpear,
   },
@@ -548,7 +567,7 @@ export const ARSENAL_WEAPONS = Object.freeze({
     param: 'odachi',
     slot: 'weapon',
     name: 'Ashwind Odachi',
-    summary: 'Curved Long-Katana · 1.06x Spd · 1.08x Dmg',
+    summary: 'Curved Long-Katana · 1.06x Spd · Wind Slash Wave',
     unlockHint: 'Clear Windless Grove on Rank B or higher',
     dims: dimsWith({ drawnTip: 1.14, steelTip: 1.24, bladeTip: 1.72 }),
     weapon: {
@@ -557,8 +576,9 @@ export const ARSENAL_WEAPONS = Object.freeze({
       dmgMult: 1.08,
       poiseMult: 1.1,
       parrySpiritBonus: 5,
+      wave: { damage: 28, poise: 22, speed: 19, range: 14, color: [0.75, 0.95, 1.45], glyph: ')', splash: 0.65 },
       palette: ARSENAL_PALETTES.odachi,
-      summary: 'Curved 1.72m Reach · Iai Speed',
+      summary: 'Curved 1.72m Reach · Iai Wind Wave',
     },
     buildFn: buildKatana,
   },
@@ -650,8 +670,10 @@ export const ARSENAL_PARAM = Object.freeze(
   Object.fromEntries(Object.values(ARSENAL_WEAPONS).map((e) => [e.param, e.id]))
 );
 
+import { RELIC_WEAPONS } from './arsenalRelics.js';
+
 /** Look up weapon metadata object for a registered weapon item id (falls back safely for defaults). */
 export function getWeaponSpec(weaponId) {
   for (const w of ARSENAL_ITEMS) if (w.id === weaponId) return w;
-  return null;
+  return RELIC_WEAPONS[weaponId] ?? null;
 }

@@ -25,6 +25,7 @@ import { Eligibility } from './game/eligibility.js';
 import { HERO_LOOKS, LOOK_IDS, heroLookUrl } from './entities/player/gear/looks.js';
 import { SWORD_PARAM } from './entities/player/gear/index.js';
 import { Cosmetics } from './game/cosmetics.js';
+import { Progression } from './game/progression.js';
 import { SaveStore, resolveBootSettings } from './game/save.js';
 import { Hud } from './ui/hud.js';
 import { ArmoryPreview } from './ui/armoryPreview.js';
@@ -82,6 +83,7 @@ async function boot() {
     records = new Records(null);
   }
   const save = new SaveStore(ls);
+  const progression = new Progression(ls);
   const bootSettings = resolveBootSettings(save, location.search);
   const unlocks = new Unlocks(ls, location.search);
   const cosmetics = new Cosmetics(ls, records, location.search, { unlocks });
@@ -247,6 +249,8 @@ async function boot() {
       this.records?.reload?.();
       this.unlocks?.reload?.();
       this.cosmetics?.reload?.();
+      this.progression?.reload?.();
+      this.applyProgressionToPlayer?.();
       this.input?.bindings?.reload?.();
       this.touch?.reload?.();
       this.hud?.newsUi?.reload?.();
@@ -282,6 +286,10 @@ async function boot() {
     pipeline,
     U,
     events: new Events(),
+    progression,
+    applyProgressionToPlayer() {
+      this.player?.syncProgression?.();
+    },
     input: new Input(canvas),
     cameraRig: new CameraRig(camera),
     lights: new LightPool(U),
@@ -322,6 +330,44 @@ async function boot() {
   pipeline.registerParticles(game.fx.alpha);
   pipeline.registerParticles(game.fx.add);
   pipeline.registerFire(game.fx.fire);
+  game.progression.events = game.events;
+  game.events.on('dragon:death', (d) => {
+    if (game.state === 'title') return;
+    const isSkel = d?.kind === 'skeleton';
+    const baseExp = isSkel ? 24 : 680;
+    const exp = Number.isFinite(d?.exp) ? d.exp : baseExp;
+    game.progression.grantExp(exp, isSkel ? 'skeleton' : 'boss');
+    const healFrac = game.player?.progMod?.killHealFrac ?? 0;
+    if (healFrac > 0 && game.player?.alive) {
+      game.player.hp = Math.min(game.player.maxHp, game.player.hp + Math.round(game.player.maxHp * healFrac));
+    }
+    game.applyProgressionToPlayer();
+  });
+  game.events.on('player:levelUp', () => {
+    const p = game.player, add = game.fx?.add;
+    if (p && add?.spawn) {
+      for (let i = 0; i < 28; i++) {
+        const a = (i / 28) * Math.PI * 2;
+        add.spawn({
+          x: p.position.x + Math.cos(a) * 0.4,
+          y: p.position.y + 0.3,
+          z: p.position.z + Math.sin(a) * 0.4,
+          vx: Math.cos(a) * 2.2,
+          vy: 2.2 + (i % 4) * 0.8,
+          vz: Math.sin(a) * 2.2,
+          life: 0.72,
+          size: 0.32,
+          sizeEnd: 0.08,
+          glyph: '*+o^'[i % 4],
+          color: [2.0, 1.65, 0.45],
+          colorEnd: [1.0, 0.55, 0.1],
+          alpha: 0.95,
+          alphaEnd: 0,
+        });
+      }
+    }
+    game.applyProgressionToPlayer();
+  });
   game.fx.shed = new ShedDigits(game); // a struck or dissolving body sheds its letters (shedDigits.js)
   game.fx.ripple = new ImpactRipple(game); // a struck body's letters take the blow (impactRipple.js)
   game.fx.stamp = { clear: () => stampClear(game) }; // the hit printed at the contact (impactStamp.js)

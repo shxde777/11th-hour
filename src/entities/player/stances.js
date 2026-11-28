@@ -156,3 +156,76 @@ export function fencerGuard(p, P, A) {
   p[P.lFy] = 0.95;
   p[P.footFlat] = 0.95;
 }
+
+/**
+ * Per-weapon ready stance override applied cleanly ONLY when category !== 'sword',
+ * leaving the Wanderer's classic atEase & fencerGuard poses untouched.
+ */
+export function applyWeaponCategoryStance(p, P, A, category) {
+  if (!category || category === 'sword') return;
+  const fighting = (A?.fightW ?? 0) > 0.5;
+  if (category === 'greatsword') {
+    // Classic Soulslike Ultra-Greatsword rested over right shoulder
+    if (fighting) {
+      set3(p, P.rH, -0.14, 0.14, 0.08);
+      set3(p, P.rP, -0.65, -0.45, -0.35);
+      dir(p, P.swD, -138, 38);
+      set3(p, P.swF, 0.5, 0.7, 0.2);
+      p[P.twoHand] = 0.35;
+    } else {
+      set3(p, P.rH, -0.18, 0.22, 0.02);
+      set3(p, P.rP, -0.7, -0.35, -0.4);
+      dir(p, P.swD, -150, 32);
+      set3(p, P.swF, 0.6, 0.65, 0.2);
+    }
+    return;
+  }
+  if (category === 'spear') {
+    // Two-handed low polearm guard: left hand braced ahead on the haft
+    set3(p, P.rH, -0.14, -0.22, 0.16);
+    set3(p, P.rP, -0.6, -0.4, -0.5);
+    dir(p, P.swD, 5, fighting ? 16 : 25);
+    set3(p, P.swF, 0.2, 0.9, -0.2);
+    p[P.twoHand] = fighting ? 0.92 : 0.78;
+    return;
+  }
+  if (category === 'dual' || category === 'dagger') {
+    // Agile low assassin crouch with twin blades flared out-wide
+    p[P.bodyY] = (p[P.bodyY] ?? 0) - 0.07;
+    p[P.spX] = (p[P.spX] ?? 0) + 0.14;
+    set3(p, P.rH, -0.22, -0.20, 0.24);
+    set3(p, P.rP, -0.75, -0.4, -0.35);
+    dir(p, P.swD, -34, -12);
+    set3(p, P.lH, 0.28, -0.18, 0.26);
+    set3(p, P.lP, 0.72, -0.45, -0.32);
+    dir(p, P.lD, 34, -10);
+    p[P.lk] = 0.92;
+    return;
+  }
+  if (category === 'katana') {
+    // Eastern Chudan / Iai ready poise
+    if (fighting) {
+      set3(p, P.rH, -0.06, -0.14, 0.24);
+      set3(p, P.rP, -0.55, -0.55, -0.45);
+      dir(p, P.swD, 11, 13);
+      p[P.twoHand] = 0.88;
+    } else {
+      set3(p, P.rH, 0.12, -0.24, 0.16);
+      set3(p, P.rP, -0.45, -0.6, -0.55);
+      dir(p, P.swD, 29, -7);
+      set3(p, P.lH, 0.20, -0.22, 0.18);
+      p[P.lk] = 0.65;
+    }
+    return;
+  }
+  if (category === 'mage' || category === 'faith') {
+    // Elevated Scholarly Wand / Sacred Seal caster poise
+    set3(p, P.rH, 0.06, -0.06, 0.30);
+    set3(p, P.rP, -0.45, -0.65, -0.45);
+    dir(p, P.swD, 8, fighting ? 22 : 32);
+    set3(p, P.lH, 0.22, -0.10, 0.24);
+    set3(p, P.lP, 0.55, -0.55, -0.4);
+    dir(p, P.lD, 8, 20);
+    p[P.lk] = 0.72;
+  }
+}

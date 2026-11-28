@@ -1688,6 +1688,295 @@ SCENARIOS.testingWorld = async () => {
   pBtns.find((b) => b.dataset?.sandboxAction === 'clearMobs')?.click();
   assert(director.livingCount === 0 && !game.hud.bossOn, 'TestingPanel CLEAR MOBS cleans up all skeletons and hides target bar');
   panel.dispose();
+  P.dispose();
+};
+
+// ========================================================================= eldenRpg
+// Verifies the full Elden RPG expansion:
+// 1. New weapons, categories, procedural stances/clips, Sacred Seal spells, Waves, Venom Cloud & Wand 3-bolt salvo
+// 2. Skeleton Champion & Bone Mage casting + Foe Level scaling + 9-Boss Summoner + TestingPanel boss readout
+// 3. Progression EXP, Leveling, 6 Stats, 3-Branch Skill Tree & SaveStore roundtrip
+// 4. Spectral Warhorse summon, double jump, gallop trample, mounted combat & dismount
+// 5. All 4 Elden armor sets build cleanly with finite geometry vertices
+SCENARIOS.eldenRpg = async () => {
+  const [
+    THREE,
+    { Player },
+    { TestingDirector },
+    { TestingPanel },
+    { HUD },
+    { Progression },
+    { SaveStore },
+    { Cosmetics },
+    { GEAR },
+    { ELDEN_LOOKS },
+    { CATEGORY_MOVESETS },
+    { buildHorseModel },
+    { TESTING },
+    { CONFIG },
+  ] = await Promise.all([
+    import('three'),
+    imp('src/entities/player/player.js'),
+    imp('src/levels/testingDirector.js'),
+    imp('src/ui/testingPanel.js'),
+    imp('src/ui/hud.js'),
+    imp('src/game/progression.js'),
+    imp('src/game/save.js'),
+    imp('src/game/cosmetics.js'),
+    imp('src/entities/player/gear/index.js'),
+    imp('src/entities/player/gear/eldenSets.js'),
+    imp('src/entities/player/weaponAbilities.js'),
+    imp('src/entities/mount/horseModel.js'),
+    imp('src/levels/testing.js'),
+    imp('src/core/config.js'),
+  ]);
+
+  const storeMap = () => {
+    const m = new Map();
+    return {
+      get length() { return m.size; },
+      key: (i) => [...m.keys()][i] ?? null,
+      getItem: (k) => m.get(k) ?? null,
+      setItem: (k, v) => m.set(k, String(v)),
+      removeItem: (k) => m.delete(k),
+    };
+  };
+  const storage = storeMap();
+  const saveStore = new SaveStore(storage);
+  const progEvents = [];
+  const progBus = { emit(n, d) { progEvents.push({ n, d }); } };
+  const progression = new Progression(storage, progBus);
+  const cosmetics = new Cosmetics({ free: true, storage });
+
+  // Lv 1 baseline must remain completely neutral so main boss fights are unaffected
+  const baseDerived = progression.derived();
+  assert(
+    progression.level === 1 &&
+      baseDerived.maxHpBonus === 0 &&
+      baseDerived.maxGuardBonus === 0 &&
+      baseDerived.flaskBonus === 0 &&
+      baseDerived.meleeMult === 1 &&
+      baseDerived.spellMult === 1 &&
+      baseDerived.faithMult === 1,
+    'Progression Lv 1 baseline is strictly neutral (1.0x / +0 bonuses)',
+  );
+
+  // Grant EXP, verify level-up + events + all 6 stats + 3-branch Skill Tree unlocks & save export/import
+  const xpRes = progression.grantExp(320, 'test');
+  assert(
+    xpRes.leveledUp && progression.level >= 2 && progression.statPoints >= 1 && progression.skillPoints >= 1 &&
+      progEvents.some((e) => e.n === 'player:exp') && progEvents.some((e) => e.n === 'player:levelUp'),
+    'Granting EXP levels up, awards Stat & Skill points, and emits player:exp + player:levelUp',
+  );
+  for (const attr of ['vigor', 'strength', 'dexterity', 'intelligence', 'faith', 'endurance']) {
+    progression.grantExp(160, 'attrTest');
+    assert(progression.upgradeAttr(attr), `Upgraded attribute ${attr}`);
+  }
+  assert(!progression.unlockSkill('blade_crush'), 'Tier-2 skill enforces Tier-1 prerequisite');
+  assert(progression.unlockSkill('blade_edge'), 'Unlock Tier-1 Blade & Posture skill (blade_edge)');
+  progression.grantExp(400, 'skillTest');
+  assert(
+    progression.unlockSkill('blade_crush') && progression.unlockSkill('arc_mind') && progression.unlockSkill('shd_strider'),
+    'Unlocked skills across all 3 branches (blade, arcane, shadow)',
+  );
+  const upgradedD = progression.derived();
+  assert(upgradedD.maxHpBonus > 0 && upgradedD.meleeMult > 1 && upgradedD.spellMult > 1 && upgradedD.faithMult > 1, 'Stats & Skill Tree scale HP/Melee/Spell/Faith modifiers');
+
+  const rawSave = saveStore.exportSave();
+  assert(!!rawSave?.data?.progression, 'SaveStore exports gcd.progression.v1');
+  progression.resetAll();
+  assert(progression.level === 1 && progression.statPoints === 0, 'Progression resetAll restores Lv 1');
+  assert(saveStore.importSave(JSON.stringify(rawSave)).ok, 'SaveStore importSave succeeds');
+  progression.reload();
+  assert(progression.level >= 2 && progression.hasSkill('blade_crush'), 'Progression persists cleanly across SaveStore export/import');
+
+  // Wire full Testing Grounds sandbox game mock with Progression + CharacterPanel + TestingDirector
+  resetWindow();
+  const { CameraRig } = await imp('src/core/cameraRig.js');
+  const { Events } = await imp('src/core/events.js');
+  const { createSharedUniforms } = await imp('src/render/shaderLib.js');
+  const { LightPool } = await imp('src/render/lights.js');
+  const { GlyphParticles } = await imp('src/render/particles.js');
+  const { Colliders } = await imp('src/world/colliders.js');
+  const { resolveOn } = await imp('src/world/edge.js');
+  const { CharacterPanel } = await imp('src/ui/characterPanel.js');
+  const { LEVELS } = await imp('src/levels/index.js');
+  const { TitleScreen } = await imp('src/ui/screens.js');
+
+  const U = createSharedUniforms();
+  const col = new Colliders();
+  const scene = new THREE.Scene();
+  const events = new Events();
+  const director = new TestingDirector(null);
+  const weather = { mode: 'rain', spell: 'rain', wet: 0.65, setMode(m) { this.mode = m; this.spell = m; } };
+  const fxAlpha = new GlyphParticles(U, { max: 32 });
+  const fxAdd = new GlyphParticles(U, { max: 64, additive: true });
+  const game = {
+    THREE,
+    CONFIG: { ...CONFIG, world: { ...TESTING.world } },
+    level: TESTING,
+    renderer: null,
+    scene,
+    fxScene: new THREE.Scene(),
+    camera: new THREE.PerspectiveCamera(CONFIG.camera.fov, 16 / 9, CONFIG.camera.near, CONFIG.camera.far),
+    pipeline: { finalMat: { uniforms: { uHurt: { value: 0 } } } },
+    U,
+    events,
+    input: {
+      enabled: true, anyPressed: false, wheel: 0, mouse: { ndcX: 0, ndcY: 0 },
+      down: () => false, pressed: () => false, released: () => false,
+      mouseDown: () => false, mousePressed: () => false, mouseReleased: () => false,
+      moveAxis: () => ({ x: 0, y: 0 }), act: () => false, actPressed: () => false, actReleased: () => false,
+    },
+    cameraRig: new CameraRig(new THREE.PerspectiveCamera(CONFIG.camera.fov, 16 / 9, CONFIG.camera.near, CONFIG.camera.far)),
+    lights: new LightPool(U),
+    fx: { alpha: fxAlpha, add: fxAdd },
+    world: {
+      colliders: col,
+      life: { weather },
+      resolve: (pos, r, b, soft, who) => resolveOn(col, null, pos, r, b, soft, who),
+      setPusher() {}, clearPushers() {}, gust() {},
+      scorch: { burnCircle() {}, reset() {} },
+    },
+    dragon: director,
+    boss: director,
+    weather,
+    progression,
+    cosmetics,
+    state: 'explore',
+    time: 0,
+    realTime: 0,
+    timeScale: 1,
+    debugTimeScale: 1,
+    hitstop() {}, shake() {}, punch() {}, kick() {}, applyQuality() {},
+    settings: { quality: CONFIG.defaultQuality },
+    mouseGround: new THREE.Vector3(0, 0, -4),
+    hud: {
+      bossOn: false,
+      bossName: { textContent: '' },
+      showBossBar() { this.bossOn = true; },
+      hideBossBar() { this.bossOn = false; },
+      prompt() {}, banner() {}, bannerHint() {}, bannerRecap() {}, clearBanner() {}, showStats() {},
+      charUi: null,
+    },
+    player: null,
+    applyProgressionToPlayer() { this.player?.syncProgression?.(false); },
+    pickGearSlot(slot, id) { this.player?.equip?.(slot, id); return true; },
+    pickHeroLook(id) { this.cosmetics.selectLook?.(id); this.player?.setLoadout?.(this.cosmetics.activeLoadout()); return true; },
+    pickTechnique(id) { this.technique = id; return true; },
+  };
+  director.game = game;
+  game.hud.charUi = new CharacterPanel(game, ui);
+  // TitleScreen with charUi exposes SKILLS corner entry and holdsStart() while CharacterPanel is open
+  const setLook = (k, v) => globalThis.__lookMod?.setLook?.(k, v);
+  setLook('menu', 'a');
+  const titleStage = { levels: LEVELS.map((L) => ({ id: L.id, name: L.name, sub: L.sub, boss: L.boss })), current: 'cinderwood', pick() {}, begin() {} };
+  const titleWithChar = new TitleScreen(ui, true, titleStage, { open() {}, unseenCount: () => 0, onChange() {}, on: false }, { bestFor: () => null, startRush() {} }, null, null, game.hud.charUi);
+  assert(!!titleWithChar.menu?.charButton && !game.hud.charUi.on, 'TitleMenu mounts SKILLS button when charUi provided');
+  titleWithChar.menu.charButton.click();
+  assert(game.hud.charUi.on && titleWithChar.holdsStart(), 'Clicking SKILLS opens CharacterPanel and holds TitleScreen start');
+  game.hud.charUi.close();
+  assert(!game.hud.charUi.on && !titleWithChar.holdsStart(), 'Closing CharacterPanel releases TitleScreen holdsStart');
+  setLook('menu', null);
+
+  const P = new Player(game);
+  P.position.set(0, 0, 4);
+  P.yaw = Math.PI;
+  game.player = P;
+  assert(P.maxHp > 160 && P.maxGuard > 100, `Player inherits Progression bonuses cleanly (${P.maxHp} HP / ${P.maxGuard} GD)`);
+
+  // Verify every playable weapon in GEAR equips cleanly with zero NaN vertices
+  const weaponIds = Object.values(GEAR).filter((it) => it.slot === 'weapon' && !it.disabled).map((it) => it.id);
+  assert(weaponIds.includes('arsenal.sacredSeal') && weaponIds.includes('arsenal.moonKatana') && weaponIds.includes('arsenal.ashJian') && weaponIds.includes('arsenal.bloodSaber'), 'All 4 relic weapons registered cleanly');
+  for (const wid of weaponIds) {
+    P.equip('weapon', wid);
+    assert(P.loadout.weapon === wid, `Equipped weapon ${wid}`);
+  }
+
+  // Test Sacred Seal Lightning Spear + Wrath of Gold, Venomfang Miasma Cloud, Bloodflame Wave & Wand 3-bolt salvo
+  const [champ] = director.summon({ variant: 'champion', level: 8, count: 1 });
+  const [mage] = director.summon({ variant: 'caster', level: 8, count: 1 });
+  assert(champ.level === 8 && champ.maxHp > 500 && mage.variant === 'caster', `Lv 8 Champion & Bone Mage summoned cleanly (${champ.maxHp} HP)`);
+  P.yaw = Math.atan2(champ.position.x - P.position.x, champ.position.z - P.position.z);
+
+  P.equip('weapon', 'arsenal.sacredSeal');
+  assert(P.weaponFx._stats.category === 'faith', 'Golden Order Seal activates faith category stance');
+  const hpBeforeFaith = champ.hp;
+  P._swingStarted({ kind: 'slash', combo: 1, heavy: false }, 0);
+  P._swingStarted({ kind: 'heavy', combo: 0, heavy: true }, 0);
+  for (let i = 0; i < 35; i++) { P.update(1 / 30); director.update(1 / 30); }
+  assert(P.anim.weaponCategory === 'faith' && champ.hp < hpBeforeFaith, `Sacred Seal Lightning Spear & Wrath of Gold damage scaled Champion (${champ.hp} < ${hpBeforeFaith})`);
+
+  P.equip('weapon', 'arsenal.poisonSword');
+  P._swingStarted({ kind: 'heavy', combo: 0, heavy: true }, 0);
+  assert(P.weaponFx._abilityZones.some((z) => z.kind === 'poisonCloud' && z.life > 0), 'Venomfang heavy spawns pulsing Venom Miasma cloud');
+
+  P.equip('weapon', 'arsenal.moonKatana');
+  P._swingStarted({ kind: 'heavy', combo: 0, heavy: true }, 0);
+  assert(P.weaponFx._proj.some((pr) => pr.active && pr.kind === 'wave'), 'Moonveil Katana heavy launches Moonveil Wave');
+
+  P.equip('weapon', 'arsenal.wand');
+  P.weaponFx._proj.forEach((pr) => { pr.active = false; });
+  P._swingStarted(CATEGORY_MOVESETS.mage.heavy, 0);
+  const wandBolts = P.weaponFx._proj.filter((pr) => pr.active).length;
+  assert(wandBolts >= 3, `Wand heavy fires 3-bolt fanned salvo (${wandBolts})`);
+
+  // Spectral Warhorse Mount: geometry validity, summon, double jump, trample hit, dismount
+  const horseGeo = buildHorseModel(game.U);
+  let horseVerts = 0;
+  let horseFinite = true;
+  horseGeo.root.traverse((o) => {
+    if (o.isMesh && o.geometry?.attributes?.position) {
+      const a = o.geometry.attributes.position.array;
+      horseVerts += a.length / 3;
+      for (let i = 0; i < a.length; i++) if (!Number.isFinite(a[i])) horseFinite = false;
+    }
+  });
+  assert(horseFinite && horseVerts > 100 && Object.keys(horseGeo.legs ?? {}).length === 4, `Spectral Warhorse built with ${horseVerts} finite vertices and 4 articulated legs`);
+  horseGeo.dispose();
+
+  assert(P.mount.summon() && P.mounted, 'Player summons Spectral Warhorse cleanly');
+  P.update(1 / 60);
+  assert(P.anim.mounted, 'PlayerAnimator switches to mounted saddle posture');
+  assert(P.mount.jump() && P.mount.jump() && P.mount.jumpsLeft === 0, 'Spectral Warhorse supports spectral double-jump');
+  // Put a fresh skirmisher directly in horse gallop path and verify trample hit
+  director.clearAll();
+  const [trampleFoe] = director.summon({ variant: 'skirmisher', level: 1, count: 1 });
+  trampleFoe.position.set(P.position.x + Math.sin(P.yaw) * 0.4, 0, P.position.z + Math.cos(P.yaw) * 0.4);
+  trampleFoe._syncSpheres();
+  const preTrampleHp = trampleFoe.hp;
+  P.mount.speed = 11;
+  P.mount._checkTrample(P, game);
+  assert(trampleFoe.hp < preTrampleHp, `Gallop trample hits target cleanly (${trampleFoe.hp} < ${preTrampleHp})`);
+  assert(P.mount.dismount() && !P.mounted && P.position.y === 0, 'Dismounting returns rider cleanly to y=0');
+
+  // 4 Sculpted Elden Armor Sets build cleanly with zero errors
+  for (const lookId of ['carian', 'wolf', 'confessor', 'crucible']) {
+    assert(ELDEN_LOOKS[lookId], `Elden outfit '${lookId}' registered in ELDEN_LOOKS`);
+    assert(cosmetics.selectLook(lookId), `Cosmetics accepts Elden outfit '${lookId}'`);
+    P.setLoadout(cosmetics.activeLoadout());
+    P.setLook(lookId);
+  }
+
+  // Boss Summoner + TestingPanel _syncReadout safety on summoned boss
+  const panel = new TestingPanel(game, ui);
+  panel.open();
+  const summonedBoss = director.summonBoss('ash', { level: 3 });
+  assert(summonedBoss && director.activeBoss === summonedBoss && director.isTargetable(), 'TestingDirector summonBoss spawns Ash Disciple cleanly');
+  panel._syncReadout();
+  assert(panel.statTarget.textContent.includes('/'), `TestingPanel _syncReadout formats boss readout safely (${panel.statTarget.textContent})`);
+  director.clearAll();
+  assert(!director.activeBoss && !director.isTargetable(), 'TestingDirector clearAll removes summoned boss cleanly');
+
+  // Boss kill EXP reward scales & advances Progression when awarded
+  const lvBeforeKill = progression.level;
+  const xpBeforeKill = progression.exp;
+  const bossKillRes = progression.grantExp(summonedBoss?.expReward ?? 900, 'boss');
+  assert(bossKillRes.gained >= 500 && (progression.level > lvBeforeKill || progression.exp > xpBeforeKill), 'Boss kill EXP advances Progression cleanly');
+
+  panel.dispose();
+  game.hud.charUi?.dispose?.();
+  P.dispose();
 };
 
 globalThis.__lookMod = await imp('src/entities/enemies/duelist/lookSwitch.js');

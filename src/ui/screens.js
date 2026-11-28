@@ -54,8 +54,9 @@ export class TitleScreen {
    *  it and carries its unread badge. */
   /** records (optional): { bestFor(id) → { grade, marks, timeMs, clears } | null, startRush() } — each
    *  level's best under its button and the BOSS RUSH entry (ADR-179; ?recLook=, ui/recordLooks.js). */
-  constructor(parent, visible, stage = null, news = null, records = null, gear = null, settings = null) {
+  constructor(parent, visible, stage = null, news = null, records = null, gear = null, settings = null, charUi = null) {
     this.settingsUi = settings;
+    this.charUi = charUi;
     // ?menu=a|b|c: one of the new layouts (ui/titleMenu.js); none: the title as before
     this.menuLook = stage?.levels?.length > 1 ? menuNow() : null;
     if (this.menuLook) {
@@ -189,7 +190,12 @@ export class TitleScreen {
 
   /** The new layouts / classic title modal panels open: a key or click must not start the game. */
   holdsStart() {
-    return !!(this.menu?.drawerOn || this.menu?.armoryOn || this.settingsUi?.on);
+    return !!(this.menu?.drawerOn || this.menu?.armoryOn || this.settingsUi?.on || this.charUi?.on);
+  }
+
+  /** Open the Tarnished Ledger character/skill panel from Title Menu. */
+  openChar() {
+    return this.charUi?.open?.() ?? false;
   }
 
   /** The new layouts: the entry from `el` in direction (dx, dy) (ui/gamepad.js); null: none. */
@@ -317,6 +323,9 @@ export class PauseMenu {
     el('span', '', 'CONTROLS', this.btnControls);
     el('span', 'v', 'REMAP ›', this.btnControls);
     // full audio, screen shake, save backup & reset (ui/settingsPanel.js)
+    this.btnChar = button(panel, '', () => game.hud?.charUi?.open?.());
+    el('span', '', 'CHARACTER & SKILLS [C]', this.btnChar);
+    el('span', 'v', '›', this.btnChar);
     this.btnSettings = button(panel, '', () => (settings ?? game.hud?.settingsUi)?.open?.());
     el('span', '', 'SETTINGS & SAVE', this.btnSettings);
     el('span', 'v', '›', this.btnSettings);
@@ -362,7 +371,7 @@ export class PauseMenu {
     this.quitVal = el('span', 'v', '›', this.btnQuit);
     this.quitArmed = 0;
     // the buttons in order, for the gamepad's menu focus (ui/gamepad.js)
-    this.buttons = [resume, this.btnQuality, this.btnMute, this.btnCap, this.btnControls, this.btnSettings, this.btnFull, this.btnPadPos, this.btnPadSize, this.btnPadLayout, this.btnPadHold, this.btnNews, this.btnQuit].filter(Boolean);
+    this.buttons = [resume, this.btnQuality, this.btnMute, this.btnCap, this.btnControls, this.btnChar, this.btnSettings, this.btnFull, this.btnPadPos, this.btnPadSize, this.btnPadLayout, this.btnPadHold, this.btnNews, this.btnQuit].filter(Boolean);
     el('div', 'ab-sep', null, panel);
     controlsGrid(panel, 'kb').classList.add('kb-only');
     touchGrid(panel).classList.add('tp-only');

@@ -1,5 +1,6 @@
 import { clamp, lerp } from '../../core/math.js';
 import { mageSynergy } from './gear/mage.js';
+import { triggerWeaponAbility, updateWeaponAbilities, clearWeaponAbilities } from './weaponAbilities.js';
 
 // Combat effects, status engines, and pooled ASCII spell projectiles driven by the equipped
 // weapon and Mage gear synergy. Uses private PRNG streams and pre-allocated pools so combat stays
@@ -15,6 +16,7 @@ const POISON_GLYPHS = ['·', '~', '*', '+'];
 const BLOOD_GLYPHS = ['+', '*', '·', "'"];
 
 const DEFAULT_STATS = Object.freeze({
+  id: null,
   category: 'sword',
   speedMult: 1,
   dmgMult: 1,
@@ -30,6 +32,12 @@ const DEFAULT_STATS = Object.freeze({
   poison: null,
   lifesteal: null,
   caster: null,
+  bolt: null,
+  wave: null,
+  slamAoE: null,
+  faithScaling: false,
+  offhandStrike: false,
+  trailColor: null,
   palette: null,
   summary: '',
 });
@@ -65,9 +73,11 @@ export class PlayerWeaponEffects {
   /** Recompute weapon + Mage armor synergy stats cleanly whenever rig/loadout rebuilds. */
   syncRig() {
     const rig = this.p?.rig;
-    const w = rig?.weaponItem?.weapon ?? null;
+    const item = rig?.weaponItem ?? null;
+    const w = item?.weapon ?? null;
     const mage = mageSynergy(rig?.loadout);
     const s = this._stats;
+    s.id = item?.id ?? null;
     s.category = w?.category ?? 'sword';
     s.speedMult = fin(w?.speedMult, 1);
     s.dmgMult = fin(w?.dmgMult, 1);
@@ -75,16 +85,34 @@ export class PlayerWeaponEffects {
     s.parryPostureBonus = fin(w?.parryPostureBonus, 0);
     s.parrySpiritBonus = fin(w?.parrySpiritBonus, 0);
     s.critMultBonus = fin(w?.critMultBonus, 0);
-    s.spiritMult = fin(w?.spiritMult, 1) * mage.spiritMult;
+    s.spiritMult = fin(w?.spiritMult, 1) * mage.spiritMult * (this.p?.progMod?.spiritMult ?? 1);
     s.guardCrushBonus = fin(w?.guardCrushBonus, 0);
     s.thrustMult = fin(w?.thrustMult, 1);
     s.magePieces = mage.pieces;
-    s.spellDmgMult = mage.spellDmgMult;
+    s.spellDmgMult = mage.spellDmgMult * (this.p?.progMod?.spellMult ?? 1);
     s.poison = w?.poison ?? null;
     s.lifesteal = w?.lifesteal ?? null;
     s.caster = w?.caster ?? null;
+    s.bolt = w?.bolt ?? null;
+    s.wave = w?.wave ?? null;
+    s.slamAoE = w?.slamAoE ?? null;
+    s.faithScaling = !!w?.faithScaling;
+    s.offhandStrike = !!w?.offhandStrike;
+    s.trailColor = w?.trailColor ?? null;
     s.palette = w?.palette ?? null;
     s.summary = w?.summary ?? '';
+    if (this.p?.fx) {
+      if (Array.isArray(s.trailColor) && s.trailColor.length >= 3) {
+        const [r, g, b] = s.trailColor;
+        this.p.fx.weaponTrail = {
+          core: [r, g, b],
+          veil: [r * 0.45, g * 0.45, b * 0.45],
+          end: [r * 0.22, g * 0.22, b * 0.22],
+        };
+      } else {
+        this.p.fx.weaponTrail = null;
+      }
+    }
     return s;
   }
 
@@ -113,6 +141,7 @@ export class PlayerWeaponEffects {
       pr.active = false;
       pr.hitSet.clear();
     }
+    clearWeaponAbilities(this);
   }
 
   /** Apply on-hit Poison DoT stacks & Blood Lifesteal healing when a melee or spell blow lands. */
@@ -139,30 +168,34 @@ export class PlayerWeaponEffects {
       this._spawnPoisonFx(point?.x ?? p.position.x, fin(point?.y, 1.1), point?.z ?? p.position.z, 8);
     }
 
-    // Vampiric Lifesteal drain (Crimson Leech)
+    // Vampiric Lifesteal drain (Crimson Leech & Faith/Vow scaling)
     if (S.lifesteal && p.alive) {
       const L = S.lifesteal;
       const bonus = dr && (dr.hp <= 0 || dr.state === 'dead' || dr.mode === 'dead') ? fin(L.killBonus, 0) : 0;
-      const rawHeal = Math.round(dealt * L.ratio) + bonus;
+      const rawHeal = Math.round(dealt * L.ratio * (p.progMod?.healMult ?? 1)) + bonus;
       const heal = clamp(rawHeal, L.min, L.max + bonus);
       if (heal > 0) {
-        p.hp = clamp(p.hp + heal, 0, p.maxHp);
+        p.hp = clamp(p.hp + heal + (p.progMod?.killHealFrac ? Math.round(p.maxHp * 0.015) : 0), 0, p.maxHp);
         this._spawnBloodDrain(point?.x ?? p.position.x, fin(point?.y, 1.1), point?.z ?? p.position.z, heavy ? 10 : 6);
       }
     }
   }
 
-  /** Launch deterministic ASCII magic bolts/orbs when attacking with Mage weapons (Wand / Staff). */
+  /** Launch deterministic ASCII magic bolts/orbs & special weapon abilities on swing start. */
   onSwingStarted(def, charge = 0, atk = null) {
     const C = this._stats.caster;
-    if (!C || !def) return;
+    if (!def) return;
+    if (!C) {
+      triggerWeaponAbility(this, def, charge, atk);
+      return;
+    }
     const p = this.p, g = p.game;
     const yaw = p._aimYaw?.(p.yaw) ?? p.yaw;
     const sx = p.position.x + Math.sin(yaw) * 0.55;
     const sz = p.position.z + Math.cos(yaw) * 0.55;
     const sy = 1.25;
     const crit = !!atk?.crit || p.critTimer > 0;
-    const dmgScale = this._stats.spellDmgMult * (crit ? 1.35 : 1);
+    const dmgScale = this._stats.spellDmgMult * (p.progMod?.spellMult ?? 1) * (crit ? 1.35 : 1);
 
     // Target aim pitch toward boss chest/head height so flying wyrms get hit seamlessly
     let aimY = sy;
@@ -175,7 +208,7 @@ export class PlayerWeaponEffects {
     if (def.kind === 'cleave' || def.kind === 'slam' || def.heavy) {
       const isCleave = def.kind === 'cleave';
       const baseDmg = isCleave && Array.isArray(C.cleaveDmg) ? lerp(C.cleaveDmg[0], C.cleaveDmg[1], clamp(charge, 0, 1)) : C.heavyDmg;
-      const count = C.kind === 'staff' ? (isCleave ? 3 : 2) : (def.combo === 5 ? 5 : 1);
+      const count = C.kind === 'staff' ? (isCleave ? 3 : 2) : (def.combo >= 4 || def.special === 'salvo' || def.special === 'heavyCast' ? 3 : 1);
       const spread = count === 1 ? 0 : count === 2 ? 0.18 : count === 3 ? 0.34 : 0.62;
       for (let i = 0; i < count; i++) {
         const ang = count === 1 ? yaw : yaw + lerp(-spread, spread, i / (count - 1));
@@ -227,6 +260,7 @@ export class PlayerWeaponEffects {
     if (!(dt > 0)) return;
     this._updatePoison(dt);
     this._updateProjectiles(dt);
+    updateWeaponAbilities(this, dt);
   }
 
   _nearestAimPoint(spheres, x, z) {
@@ -272,6 +306,8 @@ export class PlayerWeaponEffects {
     slot.glyphs = o.glyphs;
     slot.color = o.color;
     slot.colorEnd = o.colorEnd;
+    slot.lifesteal = fin(o.lifesteal, 0);
+    slot.kind = o.kind ?? 'spell';
   }
 
   _updatePoison(dt) {
@@ -383,10 +419,11 @@ export class PlayerWeaponEffects {
       const rad = 0.55 + pr.splash * 0.45;
       for (let i = 0; i < spheres.length; i++) {
         const s = spheres[i];
-        if (!s || !(s.r > 0) || pr.hitSet.has(i)) continue;
+        const key = s?._mob ?? dr;
+        if (!s || !(s.r > 0) || pr.hitSet.has(key)) continue;
         const d = Math.hypot(s.x - pr.x, s.y - pr.y, s.z - pr.z);
         if (d > s.r + rad) continue;
-        pr.hitSet.add(i);
+        pr.hitSet.add(key);
         const dl = Math.hypot(pr.vx, pr.vz) || 1;
         this._hitDir.x = pr.vx / dl;
         this._hitDir.z = pr.vz / dl;
@@ -397,11 +434,13 @@ export class PlayerWeaponEffects {
           const r = dr.takeHit({
             damage: pr.damage,
             part,
+            mob: s._mob ?? null,
             point: this._hitPt,
             dir: this._hitDir,
             poise: pr.poise,
             heavy: pr.heavy,
             crit: pr.crit,
+            kind: pr.kind ?? 'magic',
             swing: false,
           });
           if (Number.isFinite(r)) dealt = r;

@@ -129,7 +129,7 @@ function boneSegment(length, rShaft = 0.018, rJoint = 0.028) {
   return mergeGeometries([cleanPart(shaft, 0), cleanPart(topKnob, 1), cleanPart(botKnob, 1)]);
 }
 
-function buildSkull(head, M) {
+function buildSkull(head, M, variant = 'skirmisher') {
   // Angular cranium + heavy brow ridge + sculpted zygomatic arches + mandible + hollow sockets
   const cranium = cleanPart(ellipsoidGeometry(0.084, 0.092, 0.095, { widthSegs: 12, heightSegs: 8 }).translate(0, 0.155, -0.008), 0);
   const brow = cleanPart(place(boxGeometry(0.142, 0.026, 0.044), 0, 0.168, 0.068, -0.14, 0, 0), 1);
@@ -155,6 +155,25 @@ function buildSkull(head, M) {
   for (let i = 0; i < 3; i++) neck.push(cleanPart(ring(0.034 - i * 0.002, 0.032 - i * 0.002, 0.018, 8).translate(0, 0.012 + i * 0.024, -0.015), 1));
   addMesh(head, mergeGeometries([...teeth, ...neck]), M.boneShade);
 
+  const skullRing = cleanPart(ring(0.036, 0.038, 0.018, 10).translate(0, 0.165, -0.01), 1);
+  addMesh(head, skullRing, M.boneShade);
+  if (variant === 'champion') {
+    // Horned Grave-Crown & heavy steel brow rim for Skeleton Champion
+    const crown = [
+      cleanPart(ring(0.09, 0.095, 0.022, 12).translate(0, 0.185, -0.008), 0),
+      cleanPart(spike(0.18, 0.022, [-0.08, 0.19, 0.01], [-0.45, 0.85, 0.12], [0, 1, 0], 0.35, 5), 1),
+      cleanPart(spike(0.18, 0.022, [0.08, 0.19, 0.01], [0.45, 0.85, 0.12], [0, 1, 0], 0.35, 5), 1),
+    ];
+    addMesh(head, mergeGeometries(crown), M.rustEdge);
+  } else if (variant === 'caster') {
+    // Spectral Bone Mage diadem with floating arcane soul crest
+    const diadem = [
+      cleanPart(ring(0.088, 0.09, 0.014, 14).translate(0, 0.175, 0.005), 0),
+      cleanPart(place(kiteGeometry(0.024, 0.055, 0.016, { zNeg: 0.4 }), 0, 0.225, 0.075), 1),
+    ];
+    addMesh(head, mergeGeometries(diadem), M.eye);
+  }
+
   // Eerie soul-fire pinpoints inside the recessed dark eye sockets
   const eyes = mergeGeometries([
     cleanPart(place(ellipsoidGeometry(0.011, 0.009, 0.011, { widthSegs: 6, heightSegs: 4 }), -0.034, 0.148, 0.083), 0),
@@ -176,15 +195,18 @@ function buildRibcageAndSpine(pelvis, spine, chest, M) {
     cleanPart(tatterStrip(0.075, 0.24, 2, { curve: -0.05, flare: 0.04, slant: -0.04, seed: 9 }).translate(0, 0.01, -0.065), 1),
   ]), M.tatter);
 
-  // Lumbar spine vertebrae along spine joint
+  // Lumbar spine vertebrae along spine joint (sharper spinous fin processes)
   const spineVerts = [];
   for (let i = 0; i < 4; i++) {
     spineVerts.push(cleanPart(ring(0.036, 0.034, 0.026, 8).translate(0, 0.035 + i * 0.052, -0.028), 0));
-    spineVerts.push(cleanPart(place(boxGeometry(0.016, 0.028, 0.034), 0, 0.035 + i * 0.052, -0.062), 1));
+    spineVerts.push(cleanPart(place(boxGeometry(0.014, 0.030, 0.040), 0, 0.035 + i * 0.052, -0.064, -0.18, 0, 0), 1));
+    for (const s of [-1, 1]) {
+      spineVerts.push(cleanPart(place(boxGeometry(0.032, 0.012, 0.012), s * 0.032, 0.035 + i * 0.052, -0.038), 1));
+    }
   }
   addMesh(spine, mergeGeometries(spineVerts), M.boneShade);
 
-  // Thorax: dorsal spine + open arched ribs (5 pairs) + narrow sternum + clavicles + recessed core cavity
+  // Thorax: dorsal spine + open arched ribs (5 pairs) + narrow sternum + clavicles + scapulae + recessed core cavity
   const ribs = [];
   const thorVerts = [];
   for (let i = 0; i < 5; i++) {
@@ -192,16 +214,17 @@ function buildRibcageAndSpine(pelvis, spine, chest, M) {
     const w = 0.112 + Math.sin((i / 4) * Math.PI) * 0.032;
     const zSpan = 0.095 + Math.sin((i / 4) * Math.PI) * 0.025;
     thorVerts.push(cleanPart(ring(0.034, 0.032, 0.022, 8).translate(0, y, -0.055), i & 1));
+    thorVerts.push(cleanPart(place(boxGeometry(0.012, 0.024, 0.034), 0, y + 0.005, -0.078, -0.22, 0, 0), 1));
     for (const s of [-1, 1]) {
       ribs.push(cleanPart(place(boxGeometry(0.022, 0.018, zSpan * 0.72), s * w * 0.72, y + 0.008, -0.02, 0.18, s * 0.42, 0), 0));
       ribs.push(cleanPart(place(boxGeometry(w * 0.72, 0.017, 0.022), s * w * 0.46, y - 0.004, zSpan * 0.48, 0.16, -s * 0.25, s * 0.12), 1));
     }
   }
-  // Sternum & collarbones (clavicles)
+  // Sternum & collarbones (clavicles) + sculpted shoulder blades (scapulae)
   ribs.push(cleanPart(place(boxGeometry(0.042, 0.155, 0.024), 0, 0.115, 0.072, -0.1, 0, 0), 0));
   for (const s of [-1, 1]) {
     ribs.push(cleanPart(place(boxGeometry(0.165, 0.022, 0.024), s * 0.09, 0.205, 0.032, 0.15, -s * 0.22, s * 0.12), 0));
-    ribs.push(cleanPart(place(kiteGeometry(0.06, 0.11, 0.022), s * 0.095, 0.15, -0.068, 0.15, s * 0.25, -s * 0.18), 1));
+    ribs.push(cleanPart(place(kiteGeometry(0.065, 0.115, 0.022), s * 0.095, 0.15, -0.068, 0.15, s * 0.25, -s * 0.18), 1));
   }
   addMesh(chest, mergeGeometries(ribs), M.bone);
   addMesh(chest, mergeGeometries(thorVerts), M.boneShade);
@@ -216,7 +239,7 @@ function buildLimbsAndWeapon(arms, legs, weapon, M, variant) {
     addMesh(a.upper, boneSegment(D.upperArm, 0.017, 0.028), M.bone);
     addMesh(a.fore, boneSegment(D.foreArm, 0.015, 0.024), M.bone);
 
-    // Skeletal claws / knuckles on wrist
+    // Skeletal claws / phalanges knuckles & sculpted knee patella caps
     const handBones = [cleanPart(place(boxGeometry(0.046, 0.042, 0.024), 0, -0.02, 0.008), 0)];
     for (let f = -1.5; f <= 1.5; f += 1) {
       handBones.push(cleanPart(place(boxGeometry(0.009, 0.045, 0.01), f * 0.012, -0.058, 0.012, 0.22, 0, f * -0.08), 1));
@@ -225,27 +248,60 @@ function buildLimbsAndWeapon(arms, legs, weapon, M, variant) {
 
     addMesh(lg.thigh, boneSegment(D.thigh, 0.022, 0.034), M.bone);
     addMesh(lg.shin, boneSegment(D.shin, 0.018, 0.028), M.bone);
-    addMesh(lg.shin, cleanPart(place(boxGeometry(0.034, 0.036, 0.024), 0, 0.004, 0.024), 0), M.boneShade);
+    // Kneecap patella + tibial crest ridge
+    addMesh(lg.shin, mergeGeometries([
+      cleanPart(place(ellipsoidGeometry(0.022, 0.026, 0.018, { widthSegs: 8, heightSegs: 5 }), 0, 0.006, 0.030), 0),
+      cleanPart(place(boxGeometry(0.012, D.shin * 0.62, 0.014), 0, -D.shin * 0.36, 0.024), 1),
+    ]), M.boneShade);
     addMesh(lg.foot, mergeGeometries([
       cleanPart(place(boxGeometry(0.056, 0.028, 0.14), 0, -0.015, 0.045), 0),
       cleanPart(place(boxGeometry(0.046, 0.022, 0.042), 0, -0.018, -0.028), 1),
     ]), M.boneShade);
+
+    if (variant === 'champion') {
+      // Jagged graveyard iron pauldrons on both Champion upper arms
+      addMesh(a.upper, mergeGeometries([
+        cleanPart(place(boxGeometry(0.11, 0.075, 0.10), side * 0.03, -0.02, 0, 0, 0, side * 0.32), 0),
+        cleanPart(spike(0.10, 0.016, [side * 0.06, 0.02, 0], [side * 0.65, 0.72, 0], [0, 0, 1], 0.25, 4), 1),
+      ]), M.rust);
+    } else if (variant === 'caster') {
+      addMesh(a.upper, cleanPart(tatterStrip(0.065, 0.22, 2, { curve: side * 0.05, flare: 0.05, seed: 44 + side }), 0), M.tatter);
+    }
   }
 
-  // Right-hand Rusted Notched Bone-Cleaver Sword along +Z of weapon joint
+  if (variant === 'caster') {
+    // Necromancer Skull-Staff along +Z of weapon joint
+    const pole = mergeGeometries([
+      cleanPart(limbGeometry({ length: 1.48, r0: 0.015, r1: 0.012, radial: 7, rings: 2, capSegs: 1 }).translate(0, 0, -0.42), 0),
+      cleanPart(place(kiteGeometry(0.018, 0.018, 0.06, { zNeg: 1.3 }), 0, 0, -0.46), 1),
+    ]);
+    const headOrb = [
+      cleanPart(ring(0.052, 0.052, 0.012, 12).rotateX(Math.PI / 2).translate(0, 0, 1.08), 0),
+      cleanPart(spike(0.13, 0.012, [0.035, 0, 1.04], [0.28, 0, 1], [0, 1, 0], 0.22, 4), 1),
+      cleanPart(spike(0.13, 0.012, [-0.035, 0, 1.04], [-0.28, 0, 1], [0, 1, 0], 0.22, 4), 1),
+    ];
+    addMesh(weapon, pole, M.boneShade);
+    addMesh(weapon, mergeGeometries(headOrb), M.rust);
+    addMesh(weapon, cleanPart(ellipsoidGeometry(0.038, 0.038, 0.048, { widthSegs: 8, heightSegs: 6 }).translate(0, 0, 1.14), 0), M.eye);
+    return null;
+  }
+
+  // Right-hand Rusted Notched Bone-Cleaver (Champion carries massive greatsword)
+  const bLen = variant === 'champion' ? 1.02 : 0.62;
+  const bWid = variant === 'champion' ? 0.042 : 0.024;
   const hilt = mergeGeometries([
-    cleanPart(limbGeometry({ length: 0.20, r0: 0.015, r1: 0.014, radial: 6, rings: 1, capSegs: 1 }).translate(0, 0, -0.08), 0),
-    cleanPart(place(boxGeometry(0.16, 0.02, 0.024), 0, 0, 0.11, 0, 0, 0.08), 1),
-    cleanPart(place(kiteGeometry(0.022, 0.016, 0.042, { zNeg: 1.4 }), 0, 0, -0.10, 0, 0, 0), 1),
+    cleanPart(limbGeometry({ length: 0.22, r0: 0.015, r1: 0.014, radial: 6, rings: 1, capSegs: 1 }).translate(0, 0, -0.10), 0),
+    cleanPart(place(boxGeometry(variant === 'champion' ? 0.22 : 0.16, 0.02, 0.024), 0, 0, 0.11, 0, 0, 0.08), 1),
+    cleanPart(place(kiteGeometry(0.024, 0.018, 0.046, { zNeg: 1.4 }), 0, 0, -0.12, 0, 0, 0), 1),
   ]);
   const bladeCore = mergeGeometries([
-    cleanPart(place(boxGeometry(0.024, 0.014, 0.62), 0, 0, 0.44), 0),
-    cleanPart(place(kiteGeometry(0.028, 0.012, 0.18, { zNeg: 0.4 }), 0, 0, 0.80, 0, 0, 0), 1),
+    cleanPart(place(boxGeometry(bWid, 0.014, bLen), 0, 0, 0.13 + bLen * 0.5), 0),
+    cleanPart(place(kiteGeometry(bWid * 1.15, 0.012, 0.20, { zNeg: 0.4 }), 0, 0, 0.14 + bLen + 0.06), 1),
   ]);
   const bladeTeeth = [
-    cleanPart(place(boxGeometry(0.022, 0.008, 0.64), 0.014, 0, 0.45), 0),
-    cleanPart(spike(0.035, 0.012, [0.026, 0, 0.34], [1, 0, 0.4], [0, 1, 0], 0.1, 4), 1),
-    cleanPart(spike(0.035, 0.012, [0.026, 0, 0.56], [1, 0, 0.4], [0, 1, 0], 0.1, 4), 1),
+    cleanPart(place(boxGeometry(bWid * 0.9, 0.008, bLen * 1.02), bWid * 0.56, 0, 0.14 + bLen * 0.5), 0),
+    cleanPart(spike(0.042, 0.014, [bWid * 0.9, 0, 0.36], [1, 0, 0.4], [0, 1, 0], 0.1, 4), 1),
+    cleanPart(spike(0.042, 0.014, [bWid * 0.9, 0, 0.62], [1, 0, 0.4], [0, 1, 0], 0.1, 4), 1),
   ];
   addMesh(weapon, hilt, M.boneShade);
   addMesh(weapon, bladeCore, M.rust);
@@ -322,7 +378,7 @@ export function buildSkeletonModel(U, { variant = 'skirmisher', scale = SKELETON
   weapon.rotation.set(Math.PI * 0.44, 0, 0);
 
   const M = createSkeletonMaterials(U);
-  buildSkull(head, M);
+  buildSkull(head, M, variant);
   buildRibcageAndSpine(pelvis, spine, chest, M);
   const shield = buildLimbsAndWeapon(arms, legs, weapon, M, variant);
 

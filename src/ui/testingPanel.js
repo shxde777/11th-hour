@@ -1,6 +1,9 @@
-import { GEAR } from '../entities/player/gear/index.js';
+import { GEAR, SWORD_PARAM, getItem } from '../entities/player/gear/index.js';
 import { HERO_LOOKS, LOOK_IDS } from '../entities/player/gear/looks.js';
+import { MAGE_LOOKS } from '../entities/player/gear/mage.js';
+import { ELDEN_LOOKS } from '../entities/player/gear/eldenSets.js';
 import { ACTIVE_TECHNIQUES } from '../game/techniques.js';
+import { LEVELS } from '../levels/index.js';
 import { button, el } from './dom.js';
 
 const WEATHER_MODES = Object.freeze([
@@ -29,7 +32,7 @@ export class TestingPanel {
   constructor(game, parent) {
     this.game = game;
     this.on = false;
-    this._buttons = { weather: [], ai: [], weapons: [], looks: [], techs: [], speed: [] };
+    this._buttons = { weather: [], ai: [], foeLevel: [], bosses: [], weapons: [], looks: [], techs: [], speed: [] };
 
     this.toggleBtn = button(parent, 'ab-sbx-toggle ab-play', () => {
       this.toggle();
@@ -115,11 +118,14 @@ export class TestingPanel {
   }
 
   _buildMobSection() {
-    const sec = this._section('SKELETON SUMMONER');
+    const sec = this._section('SKELETONS & BOSS SUMMONER');
+    el('div', 'ab-sbx-sub', 'SKELETON ARCHETYPES', sec);
     const spawnRow = el('div', 'ab-sbx-grid', null, sec);
     const spawns = [
       ['skirmisher', '+ WEAK SKELETON', 1, 'skirmisher'],
       ['warrior', '+ SHIELDBEARER', 1, 'warrior'],
+      ['champion', '+ SKELETON CHAMPION', 1, 'champion'],
+      ['caster', '+ BONE MAGE', 1, 'caster'],
       ['dummy', '+ BONE DUMMY', 1, 'dummy'],
       ['pack', '+ PACK ×3', 3, 'skirmisher'],
     ];
@@ -131,6 +137,33 @@ export class TestingPanel {
       });
       b.textContent = label;
       b.dataset.summon = id;
+    }
+
+    el('div', 'ab-sbx-sub', 'FOE LEVEL SCALING', sec);
+    const lvRow = el('div', 'ab-sbx-grid', null, sec);
+    for (const lv of [1, 5, 15, 30, 50]) {
+      const b = button(lvRow, 'ab-sbx-btn', () => {
+        this._dir()?.setFoeLevel?.(lv);
+        b.blur?.();
+        this.refresh();
+      });
+      b.textContent = `LV ${lv}`;
+      b.dataset.foeLevel = String(lv);
+      this._buttons.foeLevel.push([lv, b]);
+    }
+
+    el('div', 'ab-sbx-sub', 'BOSS SUMMONER · ALL 9 WORLDS', sec);
+    const bRow = el('div', 'ab-sbx-grid cols3', null, sec);
+    for (const L of LEVELS) {
+      const b = button(bRow, 'ab-sbx-btn', () => {
+        this._dir()?.summonBoss?.(L.id);
+        b.blur?.();
+        this.refresh();
+      });
+      b.textContent = String(L.boss).split(',')[0].replace(/^THE\s+/i, '');
+      b.title = `${L.boss} (${L.name})`;
+      b.dataset.summonBoss = L.id;
+      this._buttons.bosses.push([L.id, b]);
     }
 
     const ctrlRow = el('div', 'ab-sbx-grid', null, sec);
@@ -166,11 +199,20 @@ export class TestingPanel {
   _buildWeaponSection() {
     const sec = this._section('WEAPONS · INSTANT SWAP');
     const wGrid = el('div', 'ab-sbx-grid', null, sec);
-    const weapons = Object.values(GEAR).filter((g) => g.slot === 'weapon');
+    const seen = new Set();
+    const weaponIds = ['wanderer.sword', ...Object.values(SWORD_PARAM)];
+    const weapons = [];
+    for (const id of weaponIds) {
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      const item = getItem(id) ?? GEAR[id];
+      if (item && item.slot === 'weapon') weapons.push(item);
+    }
     const shortWeaponLabel = (w) => {
       if (w.id === 'wanderer.sword') return 'Moonlit Sword';
-      if (w.id === 'moonblade.sheet') return 'Sheet Moonblade';
-      if (w.id === 'moonblade.ribbon') return 'Ribbon Blade';
+      if (w.id === 'moon.sheet' || w.id === 'moonblade.sheet') return 'Sheet Moonblade';
+      if (w.id === 'moon.ribbon' || w.id === 'moonblade.ribbon') return 'Ribbon Blade';
+      if (w.id === 'moon.crescent') return 'Crescent Blade';
       return String(w.name).replace(/\s*\([^)]*\)/g, '');
     };
     for (const w of weapons) {
@@ -201,8 +243,9 @@ export class TestingPanel {
 
     el('div', 'ab-sbx-sub', 'OUTFIT PRESET', sec);
     const lGrid = el('div', 'ab-sbx-grid cols3', null, sec);
-    for (const id of LOOK_IDS) {
-      const look = HERO_LOOKS[id];
+    const allLooks = { ...HERO_LOOKS, arcanist: MAGE_LOOKS.arcanist, ...ELDEN_LOOKS };
+    for (const [id, look] of Object.entries(allLooks)) {
+      if (!look) continue;
       const b = button(lGrid, 'ab-sbx-btn', () => {
         this.game?.pickHeroLook?.(id, { fromArmory: true });
         b.blur?.();
@@ -263,6 +306,30 @@ export class TestingPanel {
     rstBtn.textContent = 'RESET DPS';
     rstBtn.dataset.sandboxAction = 'resetDps';
 
+    const charBtn = button(row, 'ab-sbx-btn', () => {
+      this.game?.hud?.charUi?.open?.();
+      charBtn.blur?.();
+    });
+    charBtn.textContent = 'STATS & SKILLS [C]';
+    charBtn.dataset.sandboxAction = 'openChar';
+
+    const expBtn = button(row, 'ab-sbx-btn', () => {
+      this.game?.progression?.grantExp?.(250, 'sandbox');
+      this.game?.applyProgressionToPlayer?.();
+      expBtn.blur?.();
+      this.refresh();
+    });
+    expBtn.textContent = '+250 EXP';
+    expBtn.dataset.sandboxAction = 'grantExp';
+
+    this.mountBtn = button(row, 'ab-sbx-btn', () => {
+      this.game?.player?.mount?.toggle?.();
+      this.mountBtn.blur?.();
+      this.refresh();
+    });
+    this.mountBtn.textContent = 'SUMMON STEED [G]';
+    this.mountBtn.dataset.sandboxAction = 'toggleMount';
+
     const spRow = el('div', 'ab-sbx-grid cols3', null, sec);
     for (const s of SPEEDS) {
       const b = button(spRow, 'ab-sbx-btn', () => {
@@ -298,6 +365,10 @@ export class TestingPanel {
     const d = this._dir();
     const aiMode = d?.aiMode ?? 'spar';
     for (const [id, b] of this._buttons.ai) b.classList.toggle('on', id === aiMode);
+    const foeLv = d?.foeLevel ?? 1;
+    for (const [lv, b] of this._buttons.foeLevel) b.classList.toggle('on', lv === foeLv);
+    const activeBossId = d?.activeBossId ?? null;
+    for (const [bid, b] of this._buttons.bosses) b.classList.toggle('on', bid === activeBossId);
     if (this.respawnBtn) {
       const ar = !!d?.autoRespawn;
       this.respawnBtn.textContent = `AUTO-RESPAWN: ${ar ? 'ON' : 'OFF'}`;
@@ -326,17 +397,23 @@ export class TestingPanel {
     }
     const spd = g?.debugTimeScale ?? 1;
     for (const [s, b] of this._buttons.speed) b.classList.toggle('on', Math.abs(spd - s) < 0.05);
+    if (this.mountBtn) {
+      const m = !!p?.mounted;
+      this.mountBtn.textContent = m ? 'DISMOUNT STEED [G]' : 'SUMMON STEED [G]';
+      this.mountBtn.classList.toggle('on', m);
+    }
 
     this._syncReadout();
   }
 
   _syncReadout() {
     const d = this._dir();
-    const t = d?.activeTarget && d.activeTarget.isTargetable() ? d.activeTarget : null;
+    const t = d?.activeTarget && (d.activeTarget.isTargetable?.() ?? !d._bossDead?.(d.activeTarget)) ? d.activeTarget : null;
     const w = this._weather();
     const wetPct = Math.round(Math.max(0, Math.min(1, w?.wet ?? 0)) * 100);
     const wLbl = `${w?.mode === 'auto' ? w?.spell ?? 'auto' : w?.mode ?? 'clear'} (${wetPct}%)`;
-    if (this.statTarget) this.statTarget.textContent = t ? `${t.variant.toUpperCase()} ${Math.round(t.hp)}/${t.maxHp}` : 'NONE';
+    const tLabel = String(t?.variant ?? t?.bossId ?? t?.name ?? 'target').toUpperCase();
+    if (this.statTarget) this.statTarget.textContent = t ? `${tLabel} ${Math.round(t.hp)}/${Math.round(t.maxHp)}` : 'NONE';
     if (this.statMobs) this.statMobs.textContent = `${d?.livingCount ?? 0} LIVE`;
     if (this.statWeather) this.statWeather.textContent = wLbl.toUpperCase();
     if (this.statDps) this.statDps.textContent = d ? `${Math.round(d.lastHitDamage)} / ${d.recentDps} DPS` : '0 / 0 DPS';

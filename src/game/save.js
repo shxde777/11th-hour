@@ -19,6 +19,7 @@ export const SAVE_KEYS = Object.freeze({
   touch: 'gcd.touchPad',
   whatsNew: 'gcd.whatsnew.seen',
   telemetry: 'gcd.telemetry.v1',
+  progression: 'gcd.progression.v1',
 });
 
 export const SHAKE_PRESETS = Object.freeze([

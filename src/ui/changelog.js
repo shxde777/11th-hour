@@ -18,6 +18,17 @@ export const RELEASES = [
     summary: 'Everything since 0.4.0. It reaches the site as each piece lands.',
     entries: [
       {
+        date: '2026-11-29',
+        title: 'Elden-Inspired RPG Expansion: Weapon Stances & Abilities, 6-Stat Leveling & 3-Branch Skill Tree, Spectral Warhorse Mount, 4 Armor Sets & Boss Summoner',
+        notes: [
+          'Gave each weapon class its own combat stance, attack swings, and active abilities: Poison Sword Venom Miasma cloud, Blood Sucker Bloodflame wave, Moonveil Katana crescent waves, Greatsword Earthshatter slam nova, Spear Moonlight Lance, and Mage 3-bolt Wand salvos.',
+          'Added four new weapons including Ashwind Jian, Crimson Red Saber, Moonveil Katana, and Golden Order Sacred Seal casting Lightning Spear and Wrath of Gold.',
+          'Added full EXP leveling, six upgradable attributes (Vigor, Strength, Dexterity, Intelligence, Faith, Endurance), and a twelve-node three-branch Skill Tree in the Tarnished Ledger (press C).',
+          'Added a summonable Spectral Warhorse mount (press G) with gallop speed, spectral double jump, gallop trample damage, and full mounted weapon combat.',
+          'Added Skeleton Champions, Skull-Staff Bone Mages, foe level scaling (Lv 1 to 50), a nine-boss sandbox summoner in Testing Grounds, and four new full armor sets (Carian Knight, Raging Wolf, Confessor, and Crucible Knight).',
+        ],
+      },
+      {
         date: '2026-11-28',
         title: 'Rain & Storm Weather, Isolated Testing Grounds World & Summonable 3D ASCII Skeleton Mobs',
         notes: [

@@ -211,6 +211,14 @@ export class TitleMenu {
       el('span', 'gm-name', 'ARMORY', G.btn);
       this.gearButton = G.btn;
     }
+    if (this.screen?.charUi) {
+      const CH = this._entry(host, 'char', 'char', 'gm-x gm-small', () => this.screen.openChar());
+      CH.btn.dataset.level = 'char';
+      el('span', 'gm-name', 'SKILLS', CH.btn);
+      this.charButton = CH.btn;
+    } else {
+      this.charButton = null;
+    }
     if (this.settings) {
       const S = this._entry(host, 'settings', 'settings', 'gm-x gm-small', () => this.settings.open());
       el('span', 'gm-name', 'SETTINGS', S.btn);

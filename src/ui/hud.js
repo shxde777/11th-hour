@@ -15,6 +15,7 @@ import { RemapPanel } from './remap.js';
 import { SettingsPanel } from './settingsPanel.js';
 import { HelpPanel, PauseMenu, StatsPanel, TitleScreen } from './screens.js';
 import { TestingPanel } from './testingPanel.js';
+import { CharacterPanel } from './characterPanel.js';
 import { gradeLookNow } from './recordLooks.js';
 import { TellEdges } from './tells.js';
 import { StreakCounter } from './streakCounter.js';
@@ -114,7 +115,8 @@ export class Hud {
     } : null;
     this.remapUi = new RemapPanel(game, this.root);
     this.settingsUi = new SettingsPanel(game, this.root);
-    this.titleUi = new TitleScreen(this.root, titleOn, stage, this.newsUi, records, gear, this.settingsUi);
+    this.charUi = game.progression ? new CharacterPanel(game, this.root) : null;
+    this.titleUi = new TitleScreen(this.root, titleOn, stage, this.newsUi, records, gear, this.settingsUi, this.charUi);
     this.pauseUi = new PauseMenu(game, this.root, this.newsUi, this.settingsUi);
     this.testingPanel = game.level?.isTesting ? new TestingPanel(game, this.root) : null;
     this.feed = new CombatFeed(game, this);
@@ -221,6 +223,13 @@ export class Hud {
       if (num(d.lost) >= 2) flashClass(this.streakRow, 'lost');
     });
     on('player:hitDragon', (d) => this.calls.number(d.damage, d.point, { crit: !!d.crit, heavy: !!d.heavy }));
+    on('player:exp', (d) => {
+      if (d?.gained > 0) this.feed?.log?.(`+${d.gained} EXP (LV ${d.level})`, 'lore');
+    });
+    on('player:levelUp', (d) => {
+      this.calls.banner('LEVEL UP', `LV ${d.level ?? '?'} · +1 STAT · +1 SKILL PT [C]`);
+      this.charUi?.refresh?.();
+    });
 
     this._steps = [
       () => this._fit(),
@@ -292,7 +301,16 @@ export class Hud {
     this.pipFull = el('span', 'full', '', this.pipsEl);
     this.pipEmpty = el('span', 'empty', '', this.pipsEl);
     fillKeyText(el('span', 'ab-nontouch', null, fl), ' [@flask]'); // (a phone has the FLASK button)
+    this.expBtn = el('button', 'ab-exp-badge', 'LV 1 [C]', foot);
+    this.expBtn.type = 'button';
+    this.expBtn.addEventListener('click', () => {
+      this.charUi?.open?.();
+      this.expBtn.blur?.();
+    });
+    this.mountBadge = el('span', 'ab-mount-badge', 'STEED · [G]', foot);
     this.lockEl = el('span', 'ab-lock', '◎ LOCKED ON', foot);
+    this._lvKey = '';
+    this._mnt = false;
 
     this._hp = null;
     this._fl = null;
@@ -420,6 +438,7 @@ export class Hud {
       this.settingsUi.close();
       this.remapUi.close();
       this.newsUi.close();
+      this.charUi?.close?.();
     }
     this.pauseUi.show(on);
   }
@@ -592,6 +611,26 @@ export class Hud {
       if (lock !== this._lock) {
         this._lock = lock;
         this.lockEl.classList.toggle('on', lock);
+      }
+
+      if (this.mountBadge) {
+        const mnt = !!p.mounted;
+        if (mnt !== this._mnt) {
+          this._mnt = mnt;
+          this.mountBadge.classList.toggle('on', mnt);
+          this.mountBadge.textContent = mnt ? 'MOUNTED · [SPACE] JUMP · [G] DISMOUNT' : 'STEED · [G]';
+        }
+      }
+
+      if (this.expBtn && this.game.progression) {
+        const pr = this.game.progression;
+        const pts = (pr.statPoints || 0) + (pr.skillPoints || 0);
+        const lKey = `${pr.level}:${pr.exp}:${pts}`;
+        if (lKey !== this._lvKey) {
+          this._lvKey = lKey;
+          this.expBtn.textContent = pts > 0 ? `LV ${pr.level} · +${pts} PT [C]` : `LV ${pr.level} [C]`;
+          this.expBtn.classList.toggle('has-pts', pts > 0);
+        }
       }
 
       // the streak of perfect dodges

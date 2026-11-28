@@ -12,6 +12,7 @@ import { PlayerFx, EDGE_GLINT } from './fx.js';
 import { SlashFx, slashMode } from './slashFx.js';
 import './combos.js'; // (`?combo=`: four light combos for the ending slash, worn on LIGHT at load)
 import { DEFAULT_LOADOUT, SWORD_PARAM, swordFromUrl } from './gear/index.js';
+import { DEFAULT_METAL, getMetal } from './gear/metals.js';
 import { CLASH, clashBurst, clashGrind, closestOnSegments } from '../../combat/clashFx.js';
 import { CUT_LOOK } from '../../combat/cutFx.js';
 import { CONTACT, ContactBody, contactOn, findContact, newPin, pinAt, pinStep } from '../../combat/contact.js';
@@ -199,10 +200,13 @@ export class Player {
     // rig's own materials. ?sword= (the owner's pick of the sword looks, gear/moonblade.js) swaps the
     // outfit's weapon
     this.look = getLook(game.heroLook)?.id ?? DEFAULT_LOOK;
-    const sword = swordFromUrl() ?? (game.swordLook ? SWORD_PARAM[game.swordLook] ?? null : null), lo = HERO_LOOKS[this.look].loadout;
+    this.metal = getMetal(game.metalLook)?.id ?? DEFAULT_METAL;
+    const customLo = game.heroLoadout ?? game.cosmetics?.activeLoadout?.() ?? null;
+    const lo = customLo ?? HERO_LOOKS[this.look].loadout;
+    const sword = swordFromUrl() ?? (!customLo && game.swordLook ? SWORD_PARAM[game.swordLook] ?? null : null);
     this.rig = buildHero(game.U, sword ? { ...lo, weapon: sword } : lo, { self: true });
     game.onModelBuilt?.('player'); // (see Dragon: the headless sims reseed their random stream here)
-    tintHero(this.rig.materials, HERO_LOOKS[this.look].tint);
+    this._applyTint(this.rig);
     this.object3d = this.rig.root;
     this.position = this.object3d.position;
     this.radius = 0.45;
@@ -819,7 +823,7 @@ export class Player {
     } finally {
       saved.forEach((a, i) => a && U[PART_UNIFORMS[i]].value.forEach((v, j) => a[j] && v.copy(a[j])));
     }
-    tintHero(rig.materials, HERO_LOOKS[this.look]?.tint);
+    this._applyTint(rig);
     const root = this.object3d, old = this.rig;
     this.batch?.dispose(); // the old rig's rigid batches (their bone slots are reused below)
     for (const c of [...root.children]) root.remove(c);
@@ -841,6 +845,50 @@ export class Player {
     this._updateMaterials(0);
     root.updateMatrixWorld(true);
     return rig.loadout;
+  }
+
+  /** Apply the active Look palette followed by any active Armor Metal coating to `rig`. */
+  _applyTint(rig = this.rig) {
+    const M = rig?.materials;
+    if (!M) return;
+    for (const name of Object.keys(M)) {
+      const m = M[name], u = m?.uniforms;
+      if (!u) continue;
+      if (!m.userData.baseTint) {
+        m.userData.baseTint = {
+          fill: u.uArtFill?.value?.clone?.() ?? null,
+          ink: u.uInk?.value?.clone?.() ?? null,
+          emissive: u.uEmissive?.value?.clone?.() ?? null,
+          spec: u.uArtSpec?.value?.clone?.() ?? null,
+          rim: u.uArtRim?.value ?? null,
+          sub: u.uArtSub?.value ?? null,
+          inkGlow: u.uInkGlow?.value ?? null,
+          glowK: u.uArtGlowK?.value ?? null,
+        };
+      } else {
+        const b = m.userData.baseTint;
+        if (b.fill && u.uArtFill) u.uArtFill.value.copy(b.fill);
+        if (b.ink && u.uInk) u.uInk.value.copy(b.ink);
+        if (b.emissive && u.uEmissive) u.uEmissive.value.copy(b.emissive);
+        if (b.spec && u.uArtSpec) u.uArtSpec.value.copy(b.spec);
+        if (b.rim != null && u.uArtRim) u.uArtRim.value = b.rim;
+        if (b.sub != null && u.uArtSub) u.uArtSub.value = b.sub;
+        if (b.inkGlow != null && u.uInkGlow) u.uInkGlow.value = b.inkGlow;
+        if (b.glowK != null && u.uArtGlowK) u.uArtGlowK.value = b.glowK;
+      }
+    }
+    tintHero(M, HERO_LOOKS[this.look]?.tint);
+    const metalTint = getMetal(this.metal)?.tint;
+    if (metalTint) tintHero(M, metalTint);
+  }
+
+  /** Switch armor metal coating live without rebuilding geometry. Throws on unknown id. */
+  setMetal(id) {
+    const m = getMetal(id);
+    if (!m) throw new Error(`no armor metal "${id}"`);
+    this.metal = m.id;
+    this._applyTint(this.rig);
+    return this.metal;
   }
 
   /** Wear outfit option `id` (gear/looks.js): its loadout (the equipped weapon kept) and its colours.

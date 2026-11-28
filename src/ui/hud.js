@@ -104,6 +104,10 @@ export class Hud {
       snapshot: () => game.cosmetics.snapshot(),
       pickLook: (id) => game.pickHeroLook?.(id, { fromArmory: true }),
       pickSword: (id) => game.pickSword?.(id, { fromArmory: true }),
+      pickSlot: (slot, id) => game.pickGearSlot?.(slot, id, { fromArmory: true }),
+      pickMetal: (id) => game.pickMetal?.(id, { fromArmory: true }),
+      reset: () => game.resetCosmetics?.(),
+      preview: game.armoryPreview ?? null,
     } : null;
     this.titleUi = new TitleScreen(this.root, titleOn, stage, this.newsUi, records, gear);
     this.pauseUi = new PauseMenu(game, this.root, this.newsUi);

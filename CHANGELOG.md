@@ -4,6 +4,7 @@ All notable changes to this project. Format: [Keep a Changelog](https://keepacha
 versioning: [SemVer](https://semver.org/) (0.x = pre-alpha, anything may change).
 
 ## [Unreleased]
+- **Craft Armory: mix-and-match gear slots, 12 armor metals, and live 3D orbit preview** (2026-11-28). *Changed:* upgraded the **ARMORY** drawer (`src/ui/titleMenu.js`, `src/ui/titleMenuStyle.js`, `src/game/cosmetics.js`) into a Craft-style equipment & look workshop with tabs across Look presets and all 8 gear slots (`weapon`, `head`, `shoulders`, `chest`, `arms`, `waist`, `legs`, `back`), an active build summary, and a **Material of all the armour** selector (`src/entities/player/gear/metals.js`: `As Forged`, `Iron`, `Steel`, `Bronze`, `Silver`, `Gold`, `Moonsteel`, `Nightglass`, `Bloodiron`, `Ossite`, `Emberstone`, `Dragonscale`). *Added:* live interactive 3D hero viewport (`src/ui/armoryPreview.js`) with drag orbit, wheel/pinch zoom, pan, angle presets, and `Player.setMetal()` live armor tinting.
 - **Armory: unlockable outfits and blades on the title screen** (2026-11-28). *Added:* **ARMORY** drawer in
   `TitleMenu` (`src/game/cosmetics.js`, `localStorage` `gcd.cosmetics.v1`, with `FREE_ARMORY = true` so all
   outfits `HERO_LOOKS` and blades `SWORD_PARAM` are unlocked for free preview right away) with live rig previews

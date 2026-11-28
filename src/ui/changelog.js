@@ -19,6 +19,15 @@ export const RELEASES = [
     entries: [
       {
         date: '2026-11-28',
+        title: 'Craft Armory: mix-and-match gear slots, 12 armor metals, and live 3D orbit preview',
+        notes: [
+          'The ARMORY is now a full workshop with tabs for Look presets and all eight individual gear slots: Weapon, Helm, Shoulders, Chest, Gloves, Waist, Boots and Cloak.',
+          'Added twelve armor metal finishes (Iron, Steel, Bronze, Silver, Gold, Moonsteel, Nightglass, Bloodiron, Ossite, Emberstone and Dragonscale) that update your armor live with cosmetic-only colors.',
+          'Added a live 3D preview inside the Armory so you can turn, zoom and pan around your hero before starting a run.',
+        ],
+      },
+      {
+        date: '2026-11-28',
         title: 'Armory: unlockable outfits and blades on the title screen',
         notes: [
           'Added the ARMORY menu on the title screen where you can view and equip alternate outfits and sword styles.',

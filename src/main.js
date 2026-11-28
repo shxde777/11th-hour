@@ -26,6 +26,7 @@ import { HERO_LOOKS, LOOK_IDS, heroLookUrl } from './entities/player/gear/looks.
 import { SWORD_PARAM } from './entities/player/gear/index.js';
 import { Cosmetics } from './game/cosmetics.js';
 import { Hud } from './ui/hud.js';
+import { ArmoryPreview } from './ui/armoryPreview.js';
 import { TouchControls } from './ui/touch.js';
 import { GamepadControls } from './ui/gamepad.js';
 import { AudioEngine } from './audio/audio.js';
@@ -80,9 +81,11 @@ async function boot() {
     records = new Records(null);
   }
   const cosmetics = new Cosmetics(ls, records, location.search);
-  // the hero's outfit & blade (`?heroLook=`, `?sword=`, or saved Armory picks)
+  // the hero's outfit, blade, modular slot overrides & armor metal (`gcd.cosmetics.v1` / URL params)
   const heroLook = cosmetics.activeLook();
   const swordLook = cosmetics.activeSword();
+  const metalLook = cosmetics.activeMetal();
+  const heroLoadout = cosmetics.activeLoadout();
 
   const canvas = document.getElementById('game');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -119,12 +122,21 @@ async function boot() {
     },
     heroLook,
     swordLook,
-    // the outfit & sword options (gear/looks.js, gear/moonblade.js): live Armory & Lab switching
+    metalLook,
+    heroLoadout,
+    // the outfit, slot, metal & sword options: live Armory & Lab switching
     heroLooks: LOOK_IDS.map((id) => ({ id, name: HERO_LOOKS[id].name })),
     pickHeroLook(id, opts = {}) {
-      if (opts?.fromArmory && !this.cosmetics?.selectLook?.(id)) return false;
-      this.player.setLook(id);
-      this.heroLook = this.player.look;
+      if (opts?.fromArmory) {
+        if (!this.cosmetics?.selectLook?.(id)) return false;
+        this.player.look = id;
+        this.player.setLoadout(this.cosmetics.activeLoadout());
+        this.heroLook = this.player.look;
+        this.heroLoadout = this.player.loadout;
+      } else {
+        this.player.setLook(id);
+        this.heroLook = this.player.look;
+      }
       try {
         if (opts?.fromArmory) {
           const u = new URL(location.href);
@@ -145,6 +157,7 @@ async function boot() {
       if (!itemId) return false;
       this.player.equip('weapon', itemId);
       this.swordLook = id;
+      this.heroLoadout = this.player.loadout;
       try {
         if (opts?.fromArmory) {
           const u = new URL(location.href);
@@ -154,6 +167,54 @@ async function boot() {
       } catch {
         /* no history */
       }
+      return true;
+    },
+    pickGearSlot(slot, itemId, opts = {}) {
+      if (opts?.fromArmory) {
+        if (!this.cosmetics?.selectSlot?.(slot, itemId)) return false;
+        this.player.setLoadout(this.cosmetics.activeLoadout());
+        this.swordLook = this.cosmetics.activeSword();
+      } else {
+        this.player.equip(slot, itemId);
+      }
+      this.heroLoadout = this.player.loadout;
+      try {
+        if (opts?.fromArmory) {
+          const u = new URL(location.href);
+          u.searchParams.delete('heroLook');
+          u.searchParams.delete('herolook');
+          if (slot === 'weapon') u.searchParams.delete('sword');
+          history.replaceState(history.state, '', u.toString());
+        }
+      } catch {
+        /* no history */
+      }
+      return true;
+    },
+    pickMetal(id, opts = {}) {
+      if (opts?.fromArmory && !this.cosmetics?.selectMetal?.(id)) return false;
+      this.player.setMetal(id);
+      this.metalLook = this.player.metal;
+      try {
+        if (opts?.fromArmory) {
+          const u = new URL(location.href);
+          u.searchParams.delete('metal');
+          history.replaceState(history.state, '', u.toString());
+        }
+      } catch {
+        /* no history */
+      }
+      return true;
+    },
+    resetCosmetics() {
+      this.cosmetics?.reset?.();
+      this.player.look = this.cosmetics?.activeLook?.() ?? 'shroud';
+      this.player.metal = this.cosmetics?.activeMetal?.() ?? 'as-forged';
+      this.player.setLoadout(this.cosmetics?.activeLoadout?.() ?? HERO_LOOKS.shroud.loadout);
+      this.heroLook = this.player.look;
+      this.swordLook = this.cosmetics?.activeSword?.() ?? 'today';
+      this.metalLook = this.player.metal;
+      this.heroLoadout = this.player.loadout;
       return true;
     },
     renderer,
@@ -222,6 +283,10 @@ async function boot() {
   game.dragon = level.createBoss(game);
   game.boss = game.dragon;
   await step('interface');
+  game.armoryPreview = new ArmoryPreview(game);
+  game.events.on('state', ({ to }) => {
+    if (to !== 'title') game.armoryPreview?.setActive?.(false);
+  });
   game.hud = new Hud(game);
   game.gamepad = new GamepadControls(game); // inert until a pad is connected and used
   game.touch = new TouchControls(game); // inert on desktop; may pick the touch quality preset
@@ -513,6 +578,7 @@ async function boot() {
     worldRealDt += stepDt;
 
     safe('lab', () => game.lab.update(stepDt));
+    safe('armory', () => game.armoryPreview?.pinAim?.());
     safe('flow', () => game.flow.update(dt, stepDt));
     safe('player', () => game.player.update(dt));
     safe('dragon', () => game.dragon.update(dt));
@@ -560,6 +626,7 @@ async function boot() {
     runFrame(realDt, simulate, endEdges, steps, one, simulateWorld);
     game.simSteps = steps.n;
     safe('lab', () => game.lab.postUpdate?.()); // hitbox overlay matches this frame
+    if (!game.lab?.mv?.active) safe('armory', () => game.armoryPreview?.frame?.());
     safe('camera', () => updateCameraFocus(realDt));
     let viewAt = null;
     safe('view', () => (viewAt = applyViewOverride()));

@@ -5,6 +5,16 @@ verification, open issues / next steps. Keep entries short; link commits/PRs whe
 
 ---
 
+## 2026-11-28 — Craft-style Armory, modular gear slots, 12 armor metals, and live 3D orbit preview
+
+**Goal:** evolve the Title Screen Armory into a Craft-style workshop inspired by interactive ASCII character inspection: mix-and-match all 8 gear slots, 12 armor metal finishes, and a live turn/zoom/pan 3D hero viewport without altering combat gameplay.
+
+- **Armor Metals & Cosmetics:** added `src/entities/player/gear/metals.js` (`ARMOR_METALS` for As Forged, Iron, Steel, Bronze, Silver, Gold, Moonsteel, Nightglass, Bloodiron, Ossite, Emberstone, and Dragonscale). Extended `src/game/cosmetics.js` (`CRAFT_TABS`, `selectSlot`, `selectMetal`, `activeLoadout`, `activeMetal`, `reset`) while keeping `FREE_ARMORY = true` preview and `{ free: false }` progression rules intact.
+- **Live 3D Stage & Tinting:** added `src/ui/armoryPreview.js` driving zero-allocation `game.viewOverride` centered inside the Armory viewport (`Drag / RMB - turn · Wheel - zoom · MMB - move`) with dark studio isolation; wired `Player.setMetal()` + `_applyTint()` (`src/entities/player/player.js`), `src/main.js`, and `src/ui/hud.js`.
+- **Craft Modal UI & Tests:** upgraded `TitleMenu._buildArmory` / `refreshGear` (`src/ui/titleMenu.js`) and responsive layout rules (`src/ui/titleMenuStyle.js`), updated docs/changelog, and verified `glyphcheck.mjs`, `changelogcheck.mjs`, `records.mjs`, `integ.mjs`, and `npm run build`.
+
+---
+
 ## 2026-11-28 — Progression Armory, GitHub Pages CI, and `wokenOne` cleanup
 
 **Goal:** surface the existing outfits (`HERO_LOOKS`) and blades (`SWORD_PARAM`) through an in-game Armory on the Title Screen, automate GitHub Pages builds, and clean up the duplicate `reach` key warning in `wokenOne/tuning.js`.

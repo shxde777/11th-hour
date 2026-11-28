@@ -235,20 +235,65 @@ export class TitleMenu {
   }
 
   _buildArmory() {
-    const D = el('div', 'gm-drawer', null, this.root);
+    const D = el('div', 'gm-drawer gm-arm-modal', null, this.root);
     D.addEventListener('click', (e) => {
       if (e.target === D) this.armory(false);
     });
-    const P = el('div', 'gm-dpanel ab-panel gm-scroll', null, D);
-    const head = el('div', 'gm-dhead', null, P);
-    el('span', '', 'ARMORY', head);
-    const close = button(head, 'gm-close', () => this.armory(false));
+    const S = el('div', 'gm-arm-shell', null, D);
+
+    const top = el('div', 'gm-arm-top ab-panel', null, S);
+    const head = el('div', 'gm-dhead gm-arm-head', null, top);
+    const titleWrap = el('div', 'gm-arm-hleft', null, head);
+    el('span', 'gm-arm-title', 'ARMORY · CRAFT / LOOK', titleWrap);
+    this.armoryStatusEl = el('span', 'gm-arm-status', '', titleWrap);
+    const hActs = el('div', 'gm-arm-hacts', null, head);
+    const reset = button(hActs, 'gm-close', () => {
+      this.gear?.reset?.();
+      this.refreshGear();
+    });
+    reset.dataset.armoryAction = 'reset';
+    el('span', '', 'RESET', reset);
+    const close = button(hActs, 'gm-close', () => this.armory(false));
     el('span', '', 'CLOSE', close);
-    el('div', 'gm-dsub', 'OUTFITS', P);
-    this.armoryOutfitsEl = el('div', 'gm-arm-grid', null, P);
-    el('div', 'gm-dsub', 'BLADES', P);
-    this.armorySwordsEl = el('div', 'gm-arm-grid', null, P);
+
+    this.armoryTabsEl = el('div', 'gm-arm-tabs', null, top);
+    const mWrap = el('div', 'gm-arm-matwrap', null, top);
+    el('div', 'gm-dsub gm-arm-mhead', 'MATERIAL OF ALL THE ARMOUR', mWrap);
+    this.armoryMetalsEl = el('div', 'gm-arm-metals', null, mWrap);
+
+    const main = el('div', 'gm-arm-main', null, S);
+    const stage = el('div', 'gm-arm-stage', null, main);
+    this.armoryStageEl = stage;
+    const camBar = el('div', 'gm-arm-cam', null, stage);
+    this.armoryCamBtns = [];
+    for (const [id, label] of [
+      ['front', 'FRONT'],
+      ['threeQuarter', '3/4'],
+      ['back', 'BACK'],
+      ['spin', 'SPIN'],
+      ['reset', 'RESET VIEW'],
+    ]) {
+      const b = button(camBar, 'gm-close gm-arm-cbtn', (e) => {
+        e?.stopPropagation?.();
+        const res = this.gear?.preview?.setPreset?.(id);
+        if (id === 'spin') b.classList.toggle('on', !!res);
+        else this.armoryCamBtns.find((x) => x.dataset.armoryCam === 'spin')?.classList.toggle('on', false);
+      });
+      b.dataset.armoryCam = id;
+      el('span', '', label, b);
+      this.armoryCamBtns.push(b);
+    }
+    el('div', 'gm-arm-camhint', 'Drag / RMB - turn · Wheel - zoom · MMB / Shift - move', stage);
+
+    const side = el('div', 'gm-arm-side ab-panel gm-scroll', null, main);
+    this.armoryListTitleEl = el('div', 'gm-dsub', 'OUTFIT SETS', side);
+    this.armoryGridEl = el('div', 'gm-arm-grid', null, side);
+    el('div', 'gm-dsub', 'ACTIVE BUILD', side);
+    this.armorySummaryEl = el('div', 'gm-arm-sum', null, side);
+
+    this.armoryTab = 'look';
     this.armoryEl = D;
+    this.gear?.preview?.attach?.(stage);
     this.refreshGear();
   }
 
@@ -256,22 +301,95 @@ export class TitleMenu {
     if (!this.gear || !this.armoryEl) return;
     const snap = this.gear.snapshot?.();
     if (!snap) return;
-    const fill = (host, list, kind, onPick) => {
-      host.textContent = '';
-      for (const item of list ?? []) {
-        const cls = `gm-arm${item.active ? ' on' : ''}${item.unlocked ? '' : ' locked'}`;
-        const b = button(host, cls, () => {
-          if (!item.unlocked) return;
-          if (onPick?.(item.id) !== false) this.refreshGear();
+    const tabs = snap.tabs ?? [{ id: 'look', label: 'Look' }];
+    if (!tabs.some((t) => t.id === this.armoryTab)) this.armoryTab = tabs[0].id;
+
+    if (this.armoryTabsEl) {
+      this.armoryTabsEl.textContent = '';
+      for (const tab of tabs) {
+        const b = button(this.armoryTabsEl, `gm-arm-tab${tab.id === this.armoryTab ? ' on' : ''}`, () => {
+          this.armoryTab = tab.id;
+          this.refreshGear();
         });
-        b.dataset.cosmetic = `${kind}:${item.id}`;
-        b.disabled = !item.unlocked;
-        el('span', 'gm-arm-name', item.name, b);
-        el('span', 'gm-arm-sub', item.unlocked ? (item.active ? 'EQUIPPED' : 'EQUIP') : item.hint, b);
+        b.dataset.armoryTab = tab.id;
+        el('span', '', tab.label.toUpperCase(), b);
       }
-    };
-    fill(this.armoryOutfitsEl, snap.outfits, 'look', (id) => this.gear.pickLook?.(id));
-    fill(this.armorySwordsEl, snap.swords, 'sword', (id) => this.gear.pickSword?.(id));
+    }
+
+    const activeMetal = (snap.metals ?? []).find((m) => m.active) ?? null;
+    if (this.armoryStatusEl) {
+      const sig = activeMetal?.sigil ? `${activeMetal.sigil} ` : '';
+      this.armoryStatusEl.textContent = `METAL: ${sig}${(activeMetal?.name ?? 'As Forged').toUpperCase()}`;
+    }
+
+    if (this.armoryMetalsEl) {
+      this.armoryMetalsEl.textContent = '';
+      for (const m of snap.metals ?? []) {
+        const cls = `gm-arm-metal${m.active ? ' on' : ''}${m.unlocked ? '' : ' locked'}`;
+        const b = button(this.armoryMetalsEl, cls, () => {
+          if (!m.unlocked) return;
+          if (this.gear.pickMetal?.(m.id) !== false) this.refreshGear();
+        });
+        b.dataset.cosmetic = `metal:${m.id}`;
+        b.disabled = !m.unlocked;
+        b.title = m.unlocked ? m.name : m.hint || m.name;
+        if (m.sigil) el('span', 'gm-arm-sigil', m.sigil, b);
+        el('span', 'gm-arm-mname', m.name, b);
+      }
+    }
+
+    const activeTab = tabs.find((t) => t.id === this.armoryTab);
+    if (this.armoryListTitleEl) {
+      this.armoryListTitleEl.textContent = this.armoryTab === 'look' ? 'OUTFIT SETS' : `${(activeTab?.label ?? this.armoryTab).toUpperCase()} GEAR`;
+    }
+
+    if (this.armoryGridEl) {
+      this.armoryGridEl.textContent = '';
+      if (this.armoryTab === 'look') {
+        for (const item of snap.outfits ?? []) {
+          const cls = `gm-arm${item.active ? ' on' : ''}${item.unlocked ? '' : ' locked'}`;
+          const b = button(this.armoryGridEl, cls, () => {
+            if (!item.unlocked) return;
+            if (this.gear.pickLook?.(item.id) !== false) this.refreshGear();
+          });
+          b.dataset.cosmetic = `look:${item.id}`;
+          b.disabled = !item.unlocked;
+          el('span', 'gm-arm-name', item.name, b);
+          el('span', 'gm-arm-sub', item.unlocked ? (item.active ? 'EQUIPPED' : 'EQUIP PRESET') : item.hint, b);
+        }
+      } else {
+        const list = snap.slots?.[this.armoryTab] ?? [];
+        for (const item of list) {
+          const cls = `gm-arm${item.active ? ' on' : ''}${item.unlocked ? '' : ' locked'}`;
+          const key = item.id ?? 'none';
+          const b = button(this.armoryGridEl, cls, () => {
+            if (!item.unlocked) return;
+            const ok = this.gear.pickSlot ? this.gear.pickSlot(this.armoryTab, item.id) : this.armoryTab === 'weapon' ? this.gear.pickSword?.(key) : false;
+            if (ok !== false) this.refreshGear();
+          });
+          b.dataset.cosmetic = `slot:${this.armoryTab}:${key}`;
+          b.disabled = !item.unlocked;
+          el('span', 'gm-arm-name', item.name, b);
+          const sub = item.unlocked ? `${item.set} · ${item.active ? 'EQUIPPED' : 'EQUIP'}` : item.hint;
+          el('span', 'gm-arm-sub', sub, b);
+        }
+      }
+    }
+
+    if (this.armorySummaryEl) {
+      this.armorySummaryEl.textContent = '';
+      for (const tab of tabs) {
+        if (tab.id === 'look') continue;
+        const eq = (snap.slots?.[tab.id] ?? []).find((x) => x.active);
+        const row = button(this.armorySummaryEl, `gm-arm-srow${this.armoryTab === tab.id ? ' on' : ''}`, () => {
+          this.armoryTab = tab.id;
+          this.refreshGear();
+        });
+        row.dataset.armorySummary = tab.id;
+        el('span', 'gm-arm-sk', tab.label.toUpperCase(), row);
+        el('span', 'gm-arm-sv', eq?.name ?? 'None', row);
+      }
+    }
   }
 
   drawer(on) {
@@ -291,6 +409,8 @@ export class TitleMenu {
       this.refreshGear();
     }
     this.armoryEl.classList.toggle('on', this.armoryOn);
+    this.root.classList?.toggle?.('armory-open', this.armoryOn);
+    this.gear?.preview?.setActive?.(this.armoryOn);
   }
 
   // ------------------------------------------------------------------ records
@@ -455,10 +575,16 @@ export class TitleMenu {
     if (!e || !this.screen.visible) return;
     const code = e.code;
     if (this.news?.on) return;
-    if (this.drawerOn || this.armoryOn) {
+    if (this.armoryOn) {
+      if (code === 'Escape') {
+        this.armory(false);
+        this._ate.add(code);
+      }
+      return;
+    }
+    if (this.drawerOn) {
       if (code === 'Escape' || code === 'Enter' || code === 'Backspace') {
         this.drawer(false);
-        this.armory(false);
         this._ate.add(code);
       }
       return;

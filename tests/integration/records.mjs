@@ -580,27 +580,46 @@ SCENARIOS.menus = async () => {
 
 // ---------------------------------------------------------------- cosmetics unlock rules & store
 SCENARIOS.cosmetics = async () => {
-  out('\n== scenario COSMETICS (cosmetics.js: free preview mode, progression unlocks, persistence, URL override, blocked/corrupt storage) ==');
-  const { Cosmetics, COSMETICS_KEY, FREE_ARMORY } = await imp('src/game/cosmetics.js');
+  out('\n== scenario COSMETICS (cosmetics.js: free preview, mix-and-match slots, metals, persistence, URL override, blocked/corrupt storage) ==');
+  const { Cosmetics, COSMETICS_KEY, FREE_ARMORY, CRAFT_TABS } = await imp('src/game/cosmetics.js');
+  const { ARMOR_METALS, METAL_IDS, DEFAULT_METAL } = await imp('src/entities/player/gear/metals.js');
+  const { DEFAULT_LOADOUT, SLOTS } = await imp('src/entities/player/gear/index.js');
   const rec = (o) => buildRecord({ kind: 'boss', maxHp: 160, gameVersion: 't', ...o });
   const S = store();
   const R = new Records(S);
 
-  // free preview mode (current default): every outfit and blade is unlocked immediately
-  const Cfree = new Cosmetics(store(), R, '');
+  // free preview mode (current default): every outfit, blade, slot item, and metal is unlocked immediately
+  assert(Array.isArray(CRAFT_TABS) && CRAFT_TABS.length === SLOTS.length + 1, 'Craft tabs cover Look plus all 8 gear slots');
+  assert(METAL_IDS.length === 12 && DEFAULT_METAL === 'as-forged' && ARMOR_METALS.dragonscale?.sigil === 'V^>', '12 armor metals are registered with sigils');
+  const Sfree = store();
+  const Cfree = new Cosmetics(Sfree, R, '');
   assert(FREE_ARMORY === true && Cfree.outfits().every((o) => o.unlocked) && Cfree.swords().every((s) => s.unlocked), 'default free Armory unlocks all outfits and blades for preview');
+  assert(Cfree.metals().every((m) => m.unlocked) && SLOTS.every((sl) => Cfree.slotOptions(sl).every((o) => o.unlocked)), 'default free Armory unlocks all metals and individual slot items');
   assert(Cfree.selectLook('warden-shade') === true && Cfree.selectSword('crescent') === true, 'any outfit or blade can be equipped immediately in free mode');
+
+  // mix-and-match individual slots + armor metal persist across reloads
+  assert(Cfree.selectLook('shroud') === true && Cfree.selectSlot('chest', 'warden.cuirass') === true && Cfree.selectSlot('shoulders', 'warden.pauldron') === true && Cfree.selectSlot('head', null) === true && Cfree.selectSlot('weapon', 'moon.crescent') === true && Cfree.selectMetal('dragonscale') === true, 'individual gear slots and armor metal select in free mode');
+  const mix = Cfree.activeLoadout();
+  assert(mix.chest === 'warden.cuirass' && mix.shoulders === 'warden.pauldron' && mix.head === null && mix.weapon === 'moon.crescent' && Cfree.activeSword() === 'crescent' && Cfree.activeMetal() === 'dragonscale', 'activeLoadout merges mixed slot overrides and syncs weapon + metal');
+  const Cfree2 = new Cosmetics(Sfree, R, '');
+  const mix2 = Cfree2.activeLoadout();
+  assert(mix2.chest === 'warden.cuirass' && mix2.head === null && mix2.weapon === 'moon.crescent' && Cfree2.activeMetal() === 'dragonscale', 'mixed slots (including explicit bare head) and metal persist across reload');
+  assert(Cfree2.selectLook('robe') === true && Cfree2.activeLoadout().chest === 'moon.robe' && Cfree2.activeLoadout().shoulders === null && Cfree2.activeLoadout().weapon === 'moon.crescent' && Cfree2.activeMetal() === 'dragonscale', 'selecting a Look preset clears custom armor overrides while keeping active blade and metal');
+  Cfree2.reset();
+  assert(Cfree2.activeLook() === 'shroud' && Cfree2.activeSword() === 'today' && Cfree2.activeMetal() === 'as-forged' && SLOTS.every((s) => Cfree2.activeLoadout()[s] === (DEFAULT_LOADOUT[s] ?? null)), 'reset restores default look, blade, metal, and loadout');
 
   // progression mode ({ free: false }): locked until earned
   const C0 = new Cosmetics(S, R, '', { free: false });
-  assert(C0.activeLook() === 'shroud' && C0.activeSword() === 'today', 'fresh records default to Wanderer + default longsword');
+  assert(C0.activeLook() === 'shroud' && C0.activeSword() === 'today' && C0.activeMetal() === 'as-forged', 'fresh records default to Wanderer + default longsword + As Forged');
   assert(C0.isLookUnlocked('shroud') && !C0.isLookUnlocked('robe') && !C0.isLookUnlocked('swallow') && !C0.isLookUnlocked('warden'), 'only Wanderer outfit is unlocked initially');
   assert(C0.isSwordUnlocked('today') && !C0.isSwordUnlocked('sheet') && !C0.isSwordUnlocked('ribbon') && !C0.isSwordUnlocked('crescent'), 'only default sword is unlocked initially');
-  assert(C0.selectLook('robe') === false && C0.selectSword('crescent') === false && C0.activeLook() === 'shroud', 'locked cosmetics cannot be equipped via Armory');
+  assert(C0.isMetalUnlocked('iron') && C0.isMetalUnlocked('steel') && !C0.isMetalUnlocked('gold') && !C0.isMetalUnlocked('dragonscale'), 'base forge metals unlock initially while rare alloys require clears');
+  assert(C0.selectLook('robe') === false && C0.selectSword('crescent') === false && C0.selectMetal('dragonscale') === false && C0.selectSlot('chest', 'warden.cuirass') === false && C0.activeLook() === 'shroud', 'locked cosmetics, metals, and slot items cannot be equipped via Armory');
+  assert(C0.selectSlot('chest', null) === false && C0.selectSlot('head', null) === true, 'non-nullable body slot refuses null while bare head stays allowed');
 
-  // beating Cinderwood (grade C) unlocks Moonlit Robe + shaded twin, not Ribbon or Sheet yet
+  // beating Cinderwood (grade C) unlocks Moonlit Robe + shaded twin + Dragonscale/Moonsteel progression checks
   R.add(rec({ level: 'cinderwood', timeMs: 95000, deaths: 5 }));
-  assert(C0.isLookUnlocked('robe') && C0.isLookUnlocked('robe-shade') && !C0.isSwordUnlocked('ribbon') && !C0.isSwordUnlocked('sheet'), 'Cinderwood C-rank clear unlocks Moonlit Robe only');
+  assert(C0.isLookUnlocked('robe') && C0.isLookUnlocked('robe-shade') && C0.isSlotUnlocked('chest', 'moon.robe') && !C0.isSwordUnlocked('ribbon') && !C0.isSwordUnlocked('sheet'), 'Cinderwood C-rank clear unlocks Moonlit Robe and its pieces');
   assert(C0.selectLook('robe-shade') === true && C0.activeLook() === 'robe-shade', 'unlocked outfit selects and updates activeLook');
 
   // beating Fox + Ash (3 distinct clears total, with Rank A on Ash) unlocks Swallow, Sheet (3 clears), and Ribbon (Rank A)
@@ -613,9 +632,9 @@ SCENARIOS.cosmetics = async () => {
   const C1 = new Cosmetics(S, R, '', { free: false });
   assert(C1.activeLook() === 'robe-shade' && C1.activeSword() === 'ribbon', 'saved outfit and sword persist across reloads');
 
-  // clearing Starless Lord with Rank S unlocks Moon Warden and Crescent
+  // clearing Starless Lord with Rank S unlocks Moon Warden, Crescent, and Dragonscale
   R.add(rec({ level: 'starless', timeMs: 45000, deaths: 0 }));
-  assert(C1.isLookUnlocked('warden') && C1.isLookUnlocked('warden-shade') && C1.isSwordUnlocked('crescent'), 'Starless S-rank unlocks Moon Warden and Crescent Moonblade');
+  assert(C1.isLookUnlocked('warden') && C1.isLookUnlocked('warden-shade') && C1.isSwordUnlocked('crescent') && C1.isMetalUnlocked('dragonscale'), 'Starless S-rank unlocks Moon Warden, Crescent Moonblade, and Dragonscale');
 
   // Boss Rush clear alone also unlocks Crescent
   const Rrush = new Records(store());
@@ -624,27 +643,31 @@ SCENARIOS.cosmetics = async () => {
   assert(Crush.isSwordUnlocked('crescent'), 'clearing Boss Rush unlocks Crescent Moonblade');
 
   // explicit URL params override saved picks for that page load without overwriting saved storage
-  const Curl = new Cosmetics(S, R, '?heroLook=swallow&sword=crescent', { free: false });
-  assert(Curl.activeLook() === 'swallow' && Curl.activeSword() === 'crescent', 'explicit ?heroLook= and ?sword= override saved defaults');
+  const Curl = new Cosmetics(S, R, '?heroLook=swallow&sword=crescent&metal=moonsteel', { free: false });
+  assert(Curl.activeLook() === 'swallow' && Curl.activeSword() === 'crescent' && Curl.activeMetal() === 'moonsteel', 'explicit ?heroLook=, ?sword=, and ?metal= override saved defaults');
   assert(JSON.parse(S.getItem(COSMETICS_KEY)).look === 'robe-shade', 'URL override does not clobber stored preference');
 
-  // corrupt / blocked / full storage never throw
+  // corrupt / partial / blocked / full storage never throw
   const bad = store();
   bad.setItem(COSMETICS_KEY, '{ bad json');
   const Cbad = new Cosmetics(bad, R, '', { free: false });
-  assert(Cbad.activeLook() === 'shroud' && Cbad.activeSword() === 'today', 'corrupt cosmetics storage falls back to defaults');
+  assert(Cbad.activeLook() === 'shroud' && Cbad.activeSword() === 'today' && Cbad.activeMetal() === 'as-forged', 'corrupt cosmetics storage falls back to defaults');
+  const odd = store();
+  odd.setItem(COSMETICS_KEY, JSON.stringify({ look: 'robe', sword: 'sheet', metal: 'bogus', slots: { chest: 'bad.id', legs: null, head: null } }));
+  const Codd = new Cosmetics(odd, R, '');
+  assert(Codd.activeMetal() === 'as-forged' && Codd.activeLoadout().chest === 'moon.robe' && Codd.activeLoadout().legs === 'wanderer.legs' && Codd.activeLoadout().head === null, 'invalid slot or metal fields sanitize safely while valid overrides survive');
   const Cblk = new Cosmetics(store({ blocked: true }), R, '', { free: false });
   assert(Cblk.selectLook('robe') === true && Cblk.activeLook() === 'robe', 'blocked storage still updates in-memory selection');
   const Cfull = new Cosmetics(store({ full: true }), R, '', { free: false });
   assert(Cfull.selectSword('sheet') === true && Cfull.activeSword() === 'sheet', 'full storage still updates in-memory selection');
 
   // cosmetic URL switches do not void Eligibility
-  assert(new Eligibility('?heroLook=warden&sword=crescent').eligible, 'cosmetic switches never void run eligibility');
+  assert(new Eligibility('?heroLook=warden&sword=crescent&metal=dragonscale').eligible, 'cosmetic switches never void run eligibility');
 };
 
 // ---------------------------------------------------------------- TitleMenu Armory drawer
 SCENARIOS.armory = async () => {
-  out('\n== scenario ARMORY (TitleMenu Armory drawer: free preview, locked hints, live outfit/blade selection, Esc & mutual exclusion) ==');
+  out('\n== scenario ARMORY (Craft-style Armory modal: slot tabs, armor metals, live equip, 3D preview hook, Esc & mutual exclusion) ==');
   const { fireWin } = await import('./shim.mjs');
   const { Cosmetics } = await imp('src/game/cosmetics.js');
   const { setLook } = globalThis.__lookMod;
@@ -653,11 +676,20 @@ SCENARIOS.armory = async () => {
   const S = store();
   const R = new Records(S);
   const C = new Cosmetics(S, R, '', { free: false });
-  const picks = { looks: [], swords: [] };
+  const picks = { looks: [], swords: [], slots: [], metals: [], resets: 0, previewActive: [], presets: [], attached: 0 };
+  const preview = {
+    attach: () => { picks.attached++; },
+    setActive: (on) => { picks.previewActive.push(!!on); },
+    setPreset: (p) => { picks.presets.push(p); },
+  };
   const gear = {
     snapshot: () => C.snapshot(),
     pickLook: (id) => { if (!C.selectLook(id)) return false; picks.looks.push(id); return true; },
     pickSword: (id) => { if (!C.selectSword(id)) return false; picks.swords.push(id); return true; },
+    pickSlot: (slot, id) => { if (!C.selectSlot(slot, id)) return false; picks.slots.push([slot, id]); return true; },
+    pickMetal: (id) => { if (!C.selectMetal(id)) return false; picks.metals.push(id); return true; },
+    reset: () => { C.reset(); picks.resets++; return true; },
+    preview,
   };
   const stage = { levels, current: 'cinderwood', pick() {}, begin() {} };
   const news = { open() {}, unseenCount: () => 0, onChange() {}, on: false };
@@ -668,13 +700,13 @@ SCENARIOS.armory = async () => {
   const T = new TitleScreen(ui, true, stage, news, { bestFor: () => null, startRush() {} }, gear);
   const gearBtn = T.navButtons.find((b) => b.dataset.level === 'gear');
   assert(!!gearBtn && T.navButtons.length === LEVELS.length + 4, 'ARMORY button is mounted in TitleMenu corner and navButtons');
+  assert(picks.attached === 1, 'Armory binds interactive 3D preview to stage container on mount');
 
   gearBtn.click();
-  assert(T.menu.armoryOn && T.holdsStart(), 'clicking ARMORY opens the drawer and holds game start');
-  assert(text(T.menu.armoryEl).includes('OUTFITS') && text(T.menu.armoryEl).includes('BLADES'), 'Armory lists both Outfits and Blades');
+  assert(T.menu.armoryOn && T.holdsStart() && picks.previewActive.at(-1) === true, 'clicking ARMORY opens Craft modal, holds start, and activates 3D preview');
+  assert(T.menu.root.classList.contains('armory-open'), 'TitleMenu root toggles armory-open class while modal is open');
+  assert(text(T.menu.armoryEl).includes('MATERIAL OF ALL THE ARMOUR') && text(T.menu.armoryEl).includes('Drag / RMB - turn'), 'Craft modal shows Armor Material strip and 3D stage controls hint');
 
-  // locked robe button is disabled and shows unlock requirement
-  const armButtons = T.menu.armoryEl.findAll ? null : [];
   const collectBtns = (node, list = []) => {
     for (const ch of node?.children ?? []) {
       if (ch.tagName === 'BUTTON') list.push(ch);
@@ -683,12 +715,24 @@ SCENARIOS.armory = async () => {
     return list;
   };
   const btns0 = collectBtns(T.menu.armoryEl);
-  const robeBtn0 = btns0.find((b) => b.dataset?.cosmetic === 'look:robe');
-  assert(robeBtn0 && robeBtn0.disabled === true && text(robeBtn0).includes('Clear Cinderwood Hollow'), 'locked outfit is disabled and shows unlock hint');
-  robeBtn0.click();
-  assert(picks.looks.length === 0 && C.activeLook() === 'shroud', 'clicking locked outfit does nothing');
+  const tabBtns = btns0.filter((b) => b.dataset?.armoryTab);
+  assert(tabBtns.length === 9 && tabBtns.some((b) => b.dataset.armoryTab === 'chest') && tabBtns.some((b) => b.dataset.armoryTab === 'weapon'), 'Craft modal renders Look + all 8 gear slot tabs');
 
-  // unlock Moonlit Robe + Sheet + Ribbon + Crescent via records, then refresh Armory
+  // locked robe preset & locked metal are disabled and show unlock requirements
+  const robeBtn0 = btns0.find((b) => b.dataset?.cosmetic === 'look:robe');
+  const goldBtn0 = btns0.find((b) => b.dataset?.cosmetic === 'metal:gold');
+  assert(robeBtn0 && robeBtn0.disabled === true && text(robeBtn0).includes('Clear Cinderwood Hollow'), 'locked outfit is disabled and shows unlock hint');
+  assert(goldBtn0 && goldBtn0.disabled === true, 'locked armor metal is disabled before its unlock clears');
+  robeBtn0.click();
+  goldBtn0.click();
+  assert(picks.looks.length === 0 && picks.metals.length === 0 && C.activeLook() === 'shroud' && C.activeMetal() === 'as-forged', 'clicking locked preset or metal does nothing');
+
+  // steel is unlocked initially and equips live
+  const steelBtn = btns0.find((b) => b.dataset?.cosmetic === 'metal:steel');
+  steelBtn.click();
+  assert(picks.metals[0] === 'steel' && C.activeMetal() === 'steel', 'clicking unlocked Steel metal applies and persists it');
+
+  // unlock Moonlit Robe, Gold, Ribbon, Crescent via records, then refresh Armory
   const rec = (o) => buildRecord({ kind: 'boss', maxHp: 160, gameVersion: 't', ...o });
   R.add(rec({ level: 'cinderwood', timeMs: 50000, deaths: 0 }));
   R.add(rec({ level: 'ash', timeMs: 60000, deaths: 1 }));
@@ -696,25 +740,70 @@ SCENARIOS.armory = async () => {
   T.refreshRecords();
   const btns1 = collectBtns(T.menu.armoryEl);
   const robeBtn1 = btns1.find((b) => b.dataset?.cosmetic === 'look:robe');
-  const ribBtn1 = btns1.find((b) => b.dataset?.cosmetic === 'sword:ribbon');
-  assert(robeBtn1 && !robeBtn1.disabled && ribBtn1 && !ribBtn1.disabled, 'earned clears unlock Moonlit Robe and Ribbon Blade in Armory');
+  const goldBtn1 = btns1.find((b) => b.dataset?.cosmetic === 'metal:gold');
+  assert(robeBtn1 && !robeBtn1.disabled && goldBtn1 && !goldBtn1.disabled, 'earned clears unlock Moonlit Robe and Gold coating in Armory');
   robeBtn1.click();
-  ribBtn1.click();
-  assert(picks.looks[0] === 'robe' && picks.swords[0] === 'ribbon' && C.activeLook() === 'robe' && C.activeSword() === 'ribbon', 'clicking unlocked outfit and sword equips and saves them');
-  const btns2 = collectBtns(T.menu.armoryEl);
-  assert(btns2.find((b) => b.dataset?.cosmetic === 'look:robe')?.classList.contains('on'), 'equipped outfit gets active .on highlight');
-  assert(btns2.find((b) => b.dataset?.cosmetic === 'sword:ribbon')?.classList.contains('on'), 'equipped blade gets active .on highlight');
+  goldBtn1.click();
+  assert(picks.looks[0] === 'robe' && C.activeLook() === 'robe' && C.activeMetal() === 'gold', 'clicking unlocked outfit and Gold equips both');
 
-  // opening CONTROLS closes ARMORY; closing via drawer(false) or Escape closes ARMORY cleanly
+  // switch to Weapon tab and equip Ribbon Blade, then switch to Shoulders tab and equip Spiked Pauldron
+  collectBtns(T.menu.armoryEl).find((b) => b.dataset?.armoryTab === 'weapon').click();
+  const ribBtn = collectBtns(T.menu.armoryEl).find((b) => b.dataset?.cosmetic === 'slot:weapon:moon.ribbon');
+  assert(ribBtn && !ribBtn.disabled, 'Weapon tab lists earned Ribbon Blade');
+  ribBtn.click();
+  assert(C.activeSword() === 'ribbon' && picks.slots.some(([s, id]) => s === 'weapon' && id === 'moon.ribbon'), 'picking blade in Weapon tab updates activeSword via pickSlot');
+
+  collectBtns(T.menu.armoryEl).find((b) => b.dataset?.armoryTab === 'shoulders').click();
+  const pauldronBtn = collectBtns(T.menu.armoryEl).find((b) => b.dataset?.cosmetic === 'slot:shoulders:wanderer.pauldron');
+  assert(pauldronBtn && !pauldronBtn.disabled, 'Shoulders tab lists Spiked Pauldron');
+  pauldronBtn.click();
+  assert(C.activeLoadout().shoulders === 'wanderer.pauldron', 'picking individual shoulder piece mixes it into activeLoadout');
+  assert(collectBtns(T.menu.armoryEl).find((b) => b.dataset?.cosmetic === 'slot:shoulders:wanderer.pauldron')?.classList.contains('on'), 'equipped slot item gets active .on highlight');
+
+  // camera preset & reset actions
+  collectBtns(T.menu.armoryEl).find((b) => b.dataset?.armoryCam === 'back')?.click();
+  assert(picks.presets.at(-1) === 'back', '3D camera preset buttons forward to ArmoryPreview');
+  collectBtns(T.menu.armoryEl).find((b) => b.dataset?.armoryAction === 'reset')?.click();
+  assert(picks.resets === 1 && C.activeLook() === 'shroud' && C.activeSword() === 'today' && C.activeMetal() === 'as-forged', 'RESET restores Wanderer defaults');
+
+  // opening CONTROLS closes ARMORY; closing via drawer(false) or Escape deactivates 3D preview cleanly
   T.menu.drawer(true);
-  assert(T.menu.drawerOn && !T.menu.armoryOn, 'opening CONTROLS closes ARMORY');
+  assert(T.menu.drawerOn && !T.menu.armoryOn && picks.previewActive.at(-1) === false, 'opening CONTROLS closes ARMORY and exits 3D preview');
   T.menu.armory(true);
-  assert(T.menu.armoryOn && !T.menu.drawerOn, 'opening ARMORY closes CONTROLS');
+  assert(T.menu.armoryOn && !T.menu.drawerOn && picks.previewActive.at(-1) === true, 're-opening ARMORY activates 3D preview');
   fireWin('keydown', { code: 'Escape' });
-  assert(!T.menu.armoryOn && !T.holdsStart() && T.eatsKey('Escape'), 'Escape closes ARMORY and releases holdsStart');
+  assert(!T.menu.armoryOn && !T.holdsStart() && T.eatsKey('Escape') && picks.previewActive.at(-1) === false, 'Escape closes ARMORY, releases holdsStart, and exits 3D preview');
   T.menu.armory(true);
   T.menu.drawer(false);
-  assert(!T.menu.armoryOn && !T.holdsStart(), 'drawer(false) closes ARMORY for controller B/Menu');
+  assert(!T.menu.armoryOn && !T.holdsStart() && !T.menu.root.classList.contains('armory-open'), 'drawer(false) closes ARMORY cleanly for controller B/Menu');
+
+  // real ArmoryPreview camera math, world/dragon isolation, pinAim, and restore
+  const { ArmoryPreview } = await imp('src/ui/armoryPreview.js');
+  const vec3 = () => {
+    const v = { x: 0, y: 0, z: 0, set(x, y, z) { v.x = x; v.y = y; v.z = z; return v; } };
+    return v;
+  };
+  let worldVis = true;
+  const fakeGame = {
+    realDt: 1 / 60,
+    camera: { fov: 32, aspect: 16 / 9 },
+    player: { position: { x: 0, y: 0, z: 25.5 }, yaw: Math.PI },
+    mouseGround: vec3(),
+    world: { debug: { get visible() { return worldVis; }, setVisible(v) { worldVis = v; } } },
+    dragon: { object3d: { visible: true } },
+    viewOverride: null,
+  };
+  const ap = new ArmoryPreview(fakeGame);
+  const stageMock = { addEventListener() {}, getBoundingClientRect: () => ({ left: 20, top: 140, width: 780, height: 540 }) };
+  ap.attach(stageMock);
+  ap.setActive(true);
+  ap.pinAim();
+  ap.setPreset('back');
+  ap.frame();
+  const ov = fakeGame.viewOverride;
+  assert(worldVis === false && fakeGame.dragon.object3d.visible === false && !!ov && Number.isFinite(ov.pos.x + ov.pos.y + ov.pos.z + ov.target.x + ov.focus.z), 'ArmoryPreview hides world/boss and computes finite centered viewOverride');
+  ap.setActive(false);
+  assert(worldVis === true && fakeGame.dragon.object3d.visible === true && fakeGame.viewOverride === null, 'exiting ArmoryPreview restores world, boss visibility, and clears viewOverride');
   setLook('menu', null);
 };
 

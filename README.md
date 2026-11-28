@@ -27,8 +27,7 @@ npm run build      # rebuilds dist/index.html
 self-contained HTML file; recorded audio files sit in `dist/assets/audio/` when served over HTTP,
 and `file://` falls back to procedural WebAudio).
 
-**Armory (Outfits & Blades):** open **ARMORY** on the title screen (top-right corner) to preview
-and equip any of the alternate outfits and sword styles right away (saved locally in your browser).
+**Armory (Craft / Look):** open **ARMORY** on the title screen (top-right corner) to mix and match individual gear slots (`Weapon`, `Helm`, `Shoulders`, `Chest`, `Gloves`, `Waist`, `Boots`, `Cloak`), apply any of 12 armor metal finishes (`Iron`, `Steel`, `Bronze`, `Silver`, `Gold`, `Moonsteel`, `Nightglass`, `Bloodiron`, `Ossite`, `Emberstone`, `Dragonscale`), and inspect your build in a live turn/zoom/pan 3D preview (saved locally in your browser).
 
 ## Controls
 | | |

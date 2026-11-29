@@ -1,5 +1,9 @@
 name: Deploy to GitHub Pages
 
+# Private development mode: pushes to `main` run the clean build check (`npm ci && npm run build`)
+# without failing on GitHub Pages configuration while the repository stays Private.
+# When ready to publish online: make the repo Public (or enable GitHub Pages in Settings -> Pages -> Source: GitHub Actions)
+# and trigger "Run workflow" (workflow_dispatch) in the GitHub Actions tab.
 on:
   push:
     branches: [main]
@@ -21,6 +25,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,14 +34,18 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - if: github.event_name == 'workflow_dispatch'
+        uses: actions/configure-pages@v5
+      - if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: dist
 
   deploy:
     needs: build
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

@@ -15582,6 +15582,54 @@ async function scenarioTech() {
   return G;
 }
 
+async function scenarioPresence() {
+  out('\n== scenario PRESENCE (an outfit\'s presence: ?presence=look|off|sway|wisp|wisps|aura, costume 11 only: presence.js) ==');
+  const PR = await imp('src/entities/player/presence.js');
+  const m0 = PR.presenceMode();
+  let last = null;
+  const run = (look, mode) => {
+    PR.setPresence(mode);
+    const G = (last = build({ heroLook: look }));
+    fightSetup(G);
+    const { game, input } = G, p = game.player, d = game.dragon;
+    p.debug.god = true;
+    p.debug.teleport(d.position.x + 14, d.position.z + 14);
+    p.yaw = Math.atan2(d.position.x - p.position.x, d.position.z - p.position.z);
+    aimAt(G);
+    let bad = 0, sway = 0;
+    for (let i = 0, N = Math.round(3.4 / DT); i < N; i++) {
+      if (i % Math.round(0.42 / DT) === 0 && i < Math.round(2.0 / DT)) input.click(0);
+      G.tick(DT);
+      for (const S of p.rig.streamers) {
+        if (S.windPush && S.breeze) sway++;
+        for (const j of S.segs) if (!Number.isFinite(j.rotation.x + j.rotation.y + j.rotation.z)) bad++;
+      }
+    }
+    const P = p.presence;
+    return { spawned: P.spawned, pulses: P.pulses, built: !!P.lb, sway, bad, mode: P.mode(), wisp: P.wispFrames, wp: P.wp };
+  };
+  try {
+    const r = {};
+    for (const m of PR.PRESENCE_IDS) r[m] = run('ref11', m);
+    const other = run('shroud', 'look'), other2 = run('shroud', 'aura');
+    for (const m of PR.PRESENCE_IDS) out(`   ref11 ${m} (${r[m].mode}): ${r[m].spawned} letters, ${r[m].pulses} pulses, sway frames ${r[m].sway}, wisp frames ${r[m].wisp}, built ${r[m].built}, bad ${r[m].bad}`);
+    out(`   shroud: ${other.spawned + other2.spawned} letters, ${other.wisp + other2.wisp} wisp frames, built ${other.built || other2.built}`);
+    assert(PR.PRESENCE_IDS.join() === 'look,off,sway,wisp,wisps,aura' && r.look.mode === 'sway+wisp' && r.look.sway > 0 && r.look.wisp > 100 && r.look.spawned === 0,
+      `costume 11's own (look): the sway and the wisp (${r.look.mode}; ${r.look.sway} sway frames, ${r.look.wisp} wisp frames)`);
+    assert(r.off.mode === 'off' && !r.off.built && r.off.spawned === 0 && r.off.sway === 0 && r.off.wisp === 0,
+      `off: nothing built, nothing drawn, no sway (${r.off.spawned} letters, built ${r.off.built})`);
+    assert(r.wisp.wisp > 100 && r.wisp.sway === 0 && r.wisp.wp.on && Math.hypot(r.wisp.wp.x, r.wisp.wp.z) < 1e4, `wisp: drawn every frame (${r.wisp.wisp}), no sway`);
+    assert(r.wisps.spawned > 40 && r.wisps.pulses === 0 && r.wisps.sway === 0, `wisps: letters drift off the hem (${r.wisps.spawned} > 40), no pulse, no sway`);
+    assert(r.aura.pulses === 1 && r.aura.spawned > 40 && r.aura.sway === 0, `aura: one pulse on the chain's finisher (${r.aura.pulses}), ${r.aura.spawned} letters`);
+    assert(r.sway.sway > 0 && r.sway.spawned === 0 && !r.sway.built, `sway: the cloak's streamers take the breeze and the wind (${r.sway.sway} frames), no letters`);
+    assert([other, other2].every((o) => o.mode === 'off' && o.spawned === 0 && o.wisp === 0 && !o.built), `a look that does not ask (today's): nothing, whatever ?presence= says`);
+    assert(Object.values(r).every((x) => x.bad === 0), 'the cloak finite in every mode');
+  } finally {
+    PR.setPresence(m0);
+  }
+  return last;
+}
+
 const SCENARIOS = {
   wyrmhead: scenarioWyrmHead,
   wyrmanatomy: scenarioWyrmAnatomy,
@@ -15653,6 +15701,7 @@ const SCENARIOS = {
   herostance: scenarioHeroStance,
   heroidles: scenarioHeroIdles,
   heroref: scenarioHeroRef,
+  presence: scenarioPresence,
   looks: scenarioLooks,
   music: scenarioMusic,
   thump: scenarioThump,

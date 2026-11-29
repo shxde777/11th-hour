@@ -2,6 +2,7 @@ import { GEAR, SWORD_PARAM, getItem } from '../entities/player/gear/index.js';
 import { HERO_LOOKS, LOOK_IDS } from '../entities/player/gear/looks.js';
 import { MAGE_LOOKS } from '../entities/player/gear/mage.js';
 import { ELDEN_LOOKS } from '../entities/player/gear/eldenSets.js';
+import { REF11_LOOKS } from '../entities/player/gear/ref11.js';
 import { ACTIVE_TECHNIQUES } from '../game/techniques.js';
 import { LEVELS } from '../levels/index.js';
 import { button, el } from './dom.js';
@@ -243,7 +244,7 @@ export class TestingPanel {
 
     el('div', 'ab-sbx-sub', 'OUTFIT PRESET', sec);
     const lGrid = el('div', 'ab-sbx-grid cols3', null, sec);
-    const allLooks = { ...HERO_LOOKS, arcanist: MAGE_LOOKS.arcanist, ...ELDEN_LOOKS };
+    const allLooks = { ...HERO_LOOKS, arcanist: MAGE_LOOKS.arcanist, ...ELDEN_LOOKS, ...REF11_LOOKS };
     for (const [id, look] of Object.entries(allLooks)) {
       if (!look) continue;
       const b = button(lGrid, 'ab-sbx-btn', () => {

@@ -23,6 +23,7 @@
 
 import { SWINGS } from './swings.js';
 import { DIM } from './model.js';
+import { REF11_LOOKS } from './gear/ref11.js';
 import { ARC_TONE } from './fx.js';
 import * as THREE from 'three';
 
@@ -447,10 +448,11 @@ export class SlashFx {
   _draw(ax, ay, az, bx, by, bz, thrust, kick, f0 = 0, f1 = 1) {
     const look = this.look, Lk = SLASH[LOOKS[look]];
     const wt = this.p.fx?.weaponTrail ?? null;
-    const wCore = wt?.core ?? Lk.core;
-    const wEnd = wt?.end ?? Lk.end;
-    const wHot = wt?.hot ?? (wt ? wt.core : Lk.hot);
-    const wEdge = wt?.edge ?? (wt ? wt.veil : Lk.edge) ?? wCore;
+    const lookSlash = !wt ? REF11_LOOKS[this.p.look]?.slash?.[LOOKS[look]] : null;
+    const wCore = wt?.core ?? lookSlash?.core ?? Lk.core;
+    const wEnd = wt?.end ?? lookSlash?.end ?? Lk.end;
+    const wHot = wt?.hot ?? lookSlash?.hot ?? (wt ? wt.core : Lk.hot);
+    const wEdge = wt?.edge ?? lookSlash?.edge ?? (wt ? wt.veil : Lk.edge) ?? wCore;
     if (f0 <= 0) {
       this.onLine?.(ax, ay, az, bx, by, bz, LOOKS[look], this.kind);
       const la = this.last;

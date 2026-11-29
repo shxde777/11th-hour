@@ -1493,6 +1493,20 @@ SCENARIOS.arsenal = async () => {
   const collect = (node, list = []) => { for (const ch of node?.children ?? []) { if (ch.tagName === 'BUTTON') list.push(ch); collect(ch, list); } return list; };
   collect(T.menu.armoryEl).find((b) => b.dataset?.cosmetic === 'look:arcanist')?.click();
   assert(C.activeLook() === 'arcanist' && C.activeLoadout().chest === 'mage.robe', 'Armory UI equips Arcanist Mage preset');
+  const ref11Btn = collect(T.menu.armoryEl).find((b) => b.dataset?.cosmetic === 'look:ref11');
+  assert(!!ref11Btn && !ref11Btn.disabled, 'Armory UI renders unlocked preset button for Costume 11 (ref11)');
+  ref11Btn.click();
+  assert(
+    C.activeLook() === 'ref11'
+    && C.activeLoadout().head === 'ref11.hood'
+    && C.activeLoadout().chest === 'ref11.tunic'
+    && C.activeLoadout().back === 'ref11.cloak',
+    'Armory UI equips Costume 11 (ref11) preset while keeping DEFAULT_LOOK separate'
+  );
+  assert(P.setLook('ref11') && P.look === 'ref11' && !!P.rig.materials.inlay && P.presence.mode() === 'sway+wisp',
+    'Player.setLook equips Costume 11 with dedicated inlay material and sway+wisp presence');
+  P.setLook('shroud');
+  assert(C.selectLook('shroud') && C.activeLook() === 'shroud', 'Reverting to Wanderer (shroud) leaves Costume 11 cleanly isolated');
   collect(T.menu.armoryEl).find((b) => b.dataset?.armoryTab === 'weapon')?.click();
   for (const wid of ['arsenal.swordDagger', 'arsenal.poisonSword', 'arsenal.bloodSucker', 'arsenal.wand', 'arsenal.staff']) {
     const b = collect(T.menu.armoryEl).find((x) => x.dataset?.cosmetic === `slot:weapon:${wid}`);

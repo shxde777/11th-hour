@@ -5,6 +5,16 @@ verification, open issues / next steps. Keep entries short; link commits/PRs whe
 
 ---
 
+## 2026-11-29 — Isolated Port (Phase 1): Costume 11 (`ref11`), Presence & Parry Re-arm Fix
+
+**Goal:** bring over Costume 11 (`ref11` + `inlay` + `presence`) and the parry press re-arm fix from `gcd-main` cleanly without altering `DEFAULT_LOOK = 'shroud'`, existing Armory sets, or custom weapon stances/combat mechanics.
+
+- **Isolated Outfit Registry (`ref11.js`, `inlay.js`, `presence.js`, `cosmetics.js`, `testingPanel.js`):** registered `REF11_LOOKS` separately from `HERO_LOOKS` (`looks.js`) and merged into `ALL_LOOKS` (mirroring `ELDEN_LOOKS` and `MAGE_LOOKS`), preserving `LOOK_IDS` and `DEFAULT_LOOK = 'shroud'` while unlocking `Costume 11` + its 6 mix-and-match slots in Armory and Testing Sandbox.
+- **Additive Model/Animation Hooks (`heroGeo.js`, `model.js`, `anim.js`, `slashFx.js`, `player.js`):** added `inlay` material, `skirtSheet` fold parameters, `FOLLOW` / `TIP` cloth motion, `Presence` update, and fallback `REF11_LOOKS[look].slash` / `bladeLit` scaling strictly when no custom Arsenal weapon trail/palette is active. Applied the `rmb.pressT` anti-mash fix in `player.js`.
+- **Verification:** verified via `records.mjs`, `integ.mjs . hero,herolook,looks,presence`, `duel.mjs . parryrearm`, `cost.mjs . all`, `glyphcheck.mjs`, `changelogcheck.mjs`, and `npm run build`.
+
+---
+
 ## 2026-11-29 — Isolated Port: The Last Foundry & Anselm, the False Saint
 
 **Goal:** integrate **The Last Foundry** arena and **Anselm, the False Saint** boss from `gcd-main` cleanly as an isolated bonus level (`SPECIAL_LEVELS`, `?level=foundry`) without merging or disturbing `11th hour`'s 9 campaign worlds, Boss Rush, Armory, Elden progression, Mount, or Testing Grounds.

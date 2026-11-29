@@ -19,6 +19,14 @@ export const RELEASES = [
     entries: [
       {
         date: '2026-11-29',
+        title: 'Costume 11 (`ref11`) with White Inlays & Wisp Presence, plus Parry Press Re-arm Fix',
+        notes: [
+          'Added Costume 11 cleanly isolated in the Craft Armory and Testing Sandbox: a white-trimmed dark hood, pale shoulder/cuff/chestplate inlays, asymmetrical torn skirt and cloak panels, wind-reactive cloak sway, and an orbiting lavender ASCII wisp.',
+          'Fixed an input bug where letting go of a held guard forced the next parry press to wait for the anti-mash timer; parry cooldown now counts from the previous press instead of the release.',
+        ],
+      },
+      {
+        date: '2026-11-29',
         title: 'The Last Foundry & Anselm, the False Saint (Isolated Side Arena)',
         notes: [
           'Added The Last Foundry, a night-lit destructible steel mill arena with a glowing molten pour channel, overhead ladles, and 400 steel floor plates, accessible cleanly from the LAST FOUNDRY button on the title screen.',

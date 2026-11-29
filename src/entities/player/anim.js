@@ -2879,6 +2879,9 @@ const STRIP_A = [-1.5, 0.8], STRIP_B = 0.8, STRIP_FLOOR = 0.03;
 // sleeve streamers: two-segment springs that stream back almost horizontally when running
 const STREAM_K = [55, 40], STREAM_C = [6, 4.5], STREAM_LAG = [0.3, 0.4], STREAM_OUT = 0.36;
 const STREAM_A = 2.6, STREAM_B = 1.3;
+const TIP = { z: 0.35, acc: 60, out: 0.6, in: 0.12, side: 0.4, fold: 1.4 };
+const PANEL_WAVE = { wave: 0.03, rate: 3.4, k: 1.6, up: 0.5 };
+const _fD = new THREE.Vector3(), _fR = new THREE.Vector3(), _fQ = new THREE.Quaternion();
 // a streamer with `floor` (a head ribbon, a long scarf) keeps its segments' ends this high (m, world)
 // while he rolls or falls: the forward roll puts his crown at the grass
 const STREAM_FLOOR = 0.02;
@@ -4068,6 +4071,15 @@ export class HeroAnimator {
     if (this.freeHand) this._wristL(r, p, two, lk);
     // the pauldron rides on the shoulder, following part of the sword arm's swing
     r.pauldron.quaternion.slerpQuaternions(_qId, r.arms.R.upper.quaternion, PAULDRON_FOLLOW);
+    // an outfit's joints that follow part of an arm (Costume 11 cape sides)
+    for (const F of r.follows ?? []) {
+      const up = r.arms[F.arm]?.upper;
+      if (!up || !F.joint) continue;
+      _fD.set(0, -1, 0).applyQuaternion(up.quaternion);
+      _fR.set(F.arm === 'L' ? 0.12 : -0.12, -1, 0).normalize();
+      _fQ.setFromUnitVectors(_fR, _fD);
+      F.joint.quaternion.slerpQuaternions(_qId, _fQ, F.k);
+    }
     this._leg(r.legs.R, p, P.rF, P.rK, P.rFy, P.rFf);
     this._leg(r.legs.L, p, P.lF, P.lK, P.lFy, P.lFf);
 
@@ -5206,6 +5218,28 @@ export class HeroAnimator {
     for (let i = 0; i < r.streamers.length; i++) {
       const S = r.streamers[i], st = this.streamState[i];
       const j0 = S.segs[0];
+      const Lf = S.follow != null && S.follow < i ? this.streamState[S.follow] : null;
+      if (Lf) {
+        const Ls = r.streamers[S.follow], ph = S.phi ?? 0, cp = Math.cos(ph), sp = Math.sin(ph);
+        const xr = -Math.atan(Ls.out ?? STREAM_OUT), vv = Lf.vel ? Math.hypot(Lf.vel.x, Lf.vel.z) : 0;
+        const wk = PANEL_WAVE.wave * Math.min(1, vv / 3 + (Ls.windPush ? Math.hypot(Ls.windPush[0], Ls.windPush[1]) * 3 : 0));
+        for (let s = 0; s < 2; s++) {
+          const c = st.segs[s], l = Lf.segs[s], dx = l.x - xr, dz = l.z;
+          const wv = wk * (s ? 1 : PANEL_WAVE.up) * (Math.sin(this.time * PANEL_WAVE.rate - ph * PANEL_WAVE.k - s * 0.9) - Math.sin(this.time * PANEL_WAVE.rate - s * 0.9));
+          const tx = xr + dz * sp + dx * cp + wv * 0.5, tz = dz * cp - dx * sp + wv;
+          const ef = s && S.lagF > 0 && dt > 0 && !(tumble > 0) ? 1 - Math.exp(-S.lagF * dt) : 1;
+          c.x += (tx - c.x) * ef;
+          c.z += (tz - c.z) * ef;
+          const imf = lying ? undefined : S.inMax?.[s];
+          if (imf != null && c.x > imf) c.x = imf;
+          c.vx = l.vx;
+          c.vz = l.vz;
+          if (!Number.isFinite(c.x + c.z)) c.x = c.z = 0;
+          S.segs[s].rotation.set(c.x, 0, c.z);
+        }
+        if (S.tips?.length) this._tips(S, st, dt, steps, h, lying, tumble);
+        continue;
+      }
       j0.parent.getWorldQuaternion(_q0); // also refreshes the arm's matrixWorld
       _w.copy(j0.position).applyMatrix4(j0.parent.matrixWorld);
       if (this.streamInit && dt > 1e-4) {
@@ -5227,7 +5261,7 @@ export class HeroAnimator {
       // … and its own billow (`breeze`: [extra out, rate]; a streamer without it is untouched): a slow
       // swell of the flare while the wearer is near still, gone at a run (Halcyon's cape hovering)
       const bz = S.breeze;
-      const bw = bz ? 1 - Math.min(1, sp / 4) : 0;
+      const bwAll = 1 - Math.min(1, sp / 4), bw = bz ? bwAll : 0;
       const so = (S.out ?? STREAM_OUT) + this.updraft * UPDRAFT_STREAM[0] * lerp(UPDRAFT_STREAM[1], 1, right) + (bz ? bz[0] * bw * (0.5 + 0.5 * Math.sin(this.time * bz[1] + i * 1.3)) : 0);
       // a sheet's own weight: `lag` < 1 trails less (the heavy cloak hangs ~40° back at a run, where
       // a light ribbon streams out level)
@@ -5243,9 +5277,10 @@ export class HeroAnimator {
       if (fl) _sf.copy(_w);
       for (let s = 0; s < 2; s++) {
         const c = st.segs[s], j = S.segs[s];
-        const lag = STREAM_LAG[s] * lg * (1 + 0.08 * sp);
+        const lag = STREAM_LAG[s] * lg * (1 + 0.08 * sp) * (tumble > 0 ? 1 : S.lagS?.[s] ?? 1);
         const wob = (0.08 + 0.12 * Math.min(1, sp / 4) + 0.1 * bw) * Math.sin(ph + s * 1.4);
-        _v.set(ox * so - vel.x * lag - oz * wob, -1 - vel.y * lag * 0.5 + Math.abs(wob) * 0.5, oz * so - vel.z * lag + ox * wob);
+        const wp = S.windPush, wpk = wp ? (s ? 1 : 0.4) * bwAll : 0;
+        _v.set(ox * so - vel.x * lag - oz * wob + (wp ? wp[0] * wpk : 0), -1 - vel.y * lag * 0.5 + Math.abs(wob) * 0.5, oz * so - vel.z * lag + ox * wob + (wp ? wp[1] * wpk : 0));
         _v.normalize().applyQuaternion(_qInv2.copy(_q0).invert());
         if (tumble > 0) {
           // tumbling (a roll, a fall, lying down): the cloth stays wrapped along the body instead of
@@ -5264,12 +5299,13 @@ export class HeroAnimator {
         const im = lying ? undefined : S.inMax?.[s];
         const hi = im === undefined ? COL_BND[1] : Math.min(COL_BND[1], im), lo = im === undefined ? COL_BND[0] : Math.min(COL_BND[0], hi);
         let tA = Math.min(Math.max(clamp(Math.atan2(-_v.z, -_v.y), -mA, mA), lo), hi);
+        if (s && S.runFlap && !(tumble > 0)) tA -= S.runFlap[0] * Math.min(1, sp / 4) * (0.5 + 0.5 * Math.sin(this.time * S.runFlap[1] + i * 1.7));
         // lying on the ground (knocked down, dead) a sheet obeys gravity (ADR-083): "wrapped along
         // the body" stood a sleeve's sheet up in the air with an upper arm that pointed up
         if (lying) tA = this._layFlat(tA, S.len[s], mA);
         else if (fl) tA = this._offFloor(tA, S.len[s] * ws, lo, hi);
         const tB = clamp(Math.asin(clamp(_v.x, -1, 1)), -STREAM_B, STREAM_B);
-        const K = STREAM_K[s], Cd = STREAM_C[s];
+        const sk = tumble > 0 ? 1 : S.stiff?.[s] ?? 1, K = STREAM_K[s] * sk, Cd = STREAM_C[s] * Math.sqrt(sk);
         for (let n = 0; n < steps; n++) {
           c.vx += (K * (tA - c.x) - Cd * c.vx) * h;
           c.vz += (K * (tB - c.z) - Cd * c.vz) * h;
@@ -5311,8 +5347,40 @@ export class HeroAnimator {
         _so.add(_cq.set(0, -S.len[s], 0).applyQuaternion(_q0)); // the next segment's root
         if (fl) _sf.add(_cf.set(0, -S.len[s] * ws, 0).applyQuaternion(_q0));
       }
+      if (S.tips?.length) this._tips(S, st, dt, steps, h, lying, tumble);
     }
     this.streamInit = true;
+  }
+
+  _tips(S, st, dt, steps, h, lying, tumble) {
+    const tf = Math.min(1, 2 * tumble);
+    if (S.ext > 0 && S.len0 > 0) S.len[1] = S.len0 + S.ext * (1 - tf);
+    const still = lying, x0 = lying ? 0 : TIP.fold * tf, hi = TIP.in + x0;
+    const c = st.segs[1];
+    st.tp ??= [c.vx, c.vz];
+    const ax = dt > 1e-4 ? clamp((c.vx - st.tp[0]) / dt, -TIP.acc, TIP.acc) : 0, az = dt > 1e-4 ? clamp((c.vz - st.tp[1]) / dt, -TIP.acc, TIP.acc) : 0;
+    st.tp[0] = c.vx;
+    st.tp[1] = c.vz;
+    for (const T of S.tips) {
+      const k = Math.max(6, T.k), cd = 2 * TIP.z * Math.sqrt(k);
+      if (still) {
+        T.x *= Math.exp(-8 * dt);
+        T.z *= Math.exp(-8 * dt);
+        T.vx = T.vz = 0;
+      } else {
+        for (let n = 0; n < steps; n++) {
+          T.vx += (-k * (T.x - x0) - cd * T.vx - ax * T.g) * h;
+          T.vz += (-k * (T.z - 0) - cd * T.vz - az * T.g) * h;
+          T.x += T.vx * h;
+          T.z += T.vz * h;
+        }
+      }
+      if (!Number.isFinite(T.x + T.z + T.vx + T.vz)) T.x = T.z = T.vx = T.vz = 0;
+      T.x = clamp(T.x, -TIP.out, hi);
+      T.z = clamp(T.z, -TIP.side, TIP.side);
+      T.j.rotation.x = T.x;
+      T.j.rotation.z = T.z;
+    }
   }
 
   /** World height of the end of a `floor` streamer's segment `L` (drawn m) long swung `x`: its frame

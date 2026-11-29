@@ -31,8 +31,10 @@ import { resolveWeaponMoveset } from './weaponAbilities.js';
 import { MountController, MOUNT_TUNE } from '../mount/horse.js';
 import { MAGE_LOOKS } from './gear/mage.js';
 import { ELDEN_LOOKS } from './gear/eldenSets.js';
+import { REF11_LOOKS } from './gear/ref11.js';
+import { Presence } from './presence.js';
 
-const ALL_LOOKS = { ...HERO_LOOKS, ...MAGE_LOOKS, ...ELDEN_LOOKS };
+const ALL_LOOKS = { ...HERO_LOOKS, ...MAGE_LOOKS, ...ELDEN_LOOKS, ...REF11_LOOKS };
 const resolveAnyLook = (id) => (id && ALL_LOOKS[id]) ? ALL_LOOKS[id] : null;
 import { BREAK, SCAR } from '../../world/breakTuning.js';
 import { chipLook, cutStops } from '../../world/destructibles.js';
@@ -241,7 +243,7 @@ export class Player {
     // the HEAVY button's press (game time held): held past CHARGE.hold it is the charge (ADR-115; it
     // was the attack button's until the heavy button came: a light no longer waits to see if it is held)
     this.hb = { held: false, t: 0 };
-    this.rmb = { held: false, upT: -Infinity, parryT: -Infinity, edge: false, chain: false };
+    this.rmb = { held: false, upT: -Infinity, pressT: -Infinity, parryT: -Infinity, edge: false, chain: false };
     this.vel = { x: 0, z: 0 }; // own movement
     this.want = { x: 0, z: 0 }; // desired movement this frame
     this.kb = { x: 0, z: 0 }; // knockback slide
@@ -385,6 +387,7 @@ export class Player {
     this.tech = new PlayerTechnique(this);
     this.weaponFx = new PlayerWeaponEffects(this);
     this.mount = new MountController(this);
+    this.presence = new Presence(this);
     this._onMountKey = (e) => {
       if (e.code !== 'KeyG' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       const tag = e.target?.tagName;
@@ -812,6 +815,7 @@ export class Player {
     this.rmb.held = false;
     this.rmb.edge = false;
     this.rmb.upT = -Infinity;
+    this.rmb.pressT = -Infinity;
     this.rmb.parryT = -Infinity;
     this.rmb.chain = false; // a deflect's instant re-arm doesn't survive a respawn / reset
     this.chargeK = 0;
@@ -1050,6 +1054,7 @@ export class Player {
     this.tech?.update(dt);
     this.weaponFx?.update(dt);
     this.mount?.update(dt);
+    this.presence?.update(dt);
     if (this.hp <= 0 && this.state !== 'dead') this._die(); // hp zeroed from outside: never stuck half-dead
     // RMB press: raise the guard from anything that can guard (cancels windups, recoveries, a charge
     // or a held light). Pressed mid-swing / mid-roll, the request waits while RMB stays held, so the
@@ -1144,7 +1149,8 @@ export class Player {
     // so a string can be deflected hit after hit even with the guard held between blows; whiffed
     // presses keep the re-arm, so mashing still fails.
     if (inp.actPressed('block')) {
-      if (Rb.chain || this.time - Rb.upT >= DEFENSE.parryRearm) Rb.parryT = this.time;
+      if (Rb.chain || this.time - Rb.pressT >= DEFENSE.parryRearm) Rb.parryT = this.time;
+      Rb.pressT = this.time;
       Rb.chain = false;
       Rb.held = true;
       Rb.edge = true;
@@ -4527,7 +4533,8 @@ export class Player {
       if (!Number.isFinite(hot)) hot = 0;
       this.bladeHot = hot >= this.bladeHot ? hot : dt > 0 ? damp(this.bladeHot, hot, F.cool, dt) : this.bladeHot;
       const heavyLit = st === 'charge' || flurrying || plunging || !!a?.def?.heavy;
-      const g0 = this.alive ? 1 + (heavyLit ? F.strike[1] : F.strike[0]) * this.bladeHot + this.bladeFlare : 1;
+      const bladeLit = !this.rig?.weaponItem?.weapon?.palette ? (ALL_LOOKS[this.look]?.bladeLit ?? 1) : 1;
+      const g0 = this.alive ? 1 + (heavyLit ? F.strike[1] : F.strike[0]) * bladeLit * this.bladeHot + this.bladeFlare : 1;
       // calm at the contact (combat/impactCalm.js, read at the hit: fx.calmBlade / calmFlare): the lit
       // part of the gain dimmed while the hit's flare is held; exactly g0 today and on a missed swing
       const cb = this.fx.calmBlade?.(this.bladeFlare / F.hit[0]) ?? 1, cf = this.fx.calmFlare?.(this.bladeFlare) ?? this.bladeFlare;

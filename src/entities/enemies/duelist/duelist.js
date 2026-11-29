@@ -4,6 +4,7 @@ import { clamp, wrapAngle } from '../../../core/math.js';
 import { markCaster } from '../../../render/pipeline.js';
 import { batchRigid } from '../../../render/rigidBatch.js';
 import { TELL, TELL_STYLE, RESULT, POSTURE, DEFENSE, tellDefaults, dodgeOnly } from '../../../combat/rules.js';
+import { blackBody } from '../../../combat/blackout.js';
 import { buildHero, setHeroGlyphScale, installLean, LEAN, HERO_SCALE, DIM } from '../../player/model.js';
 import { REACH } from '../../player/combat.js';
 import { HeroAnimator } from '../../player/anim.js';
@@ -479,8 +480,9 @@ export class Duelist {
     this.addPosture(((POSTURE.parry[tell] ?? POSTURE.parry.normal) + parryBonus) * (this.game.player?.deflect?.perfect ? POSTURE.perfect : 1) * this._clashMult());
     if (this.mode !== 'act' || !a) return; // the parry broke his posture (broken) or the move is gone
     if (a) a.parried = (a.parried ?? 0) + 1;
-    // the blade lock: a PERFECT parry of a blow marked `lock` crosses the blades
-    if (b?.def?.lock && this.game.player?.deflect?.perfect && this.brain.startLock()) return;
+    // the blade lock: a PERFECT parry of a blow marked `lock` crosses the blades, unless the deathblow combo this
+    // parry armed takes it (a blue blow, player.deathblowClaims; he recoils below and the combo follows; ADR-280)
+    if (b?.def?.lock && this.game.player?.deflect?.perfect && !this.game.player?.deathblowClaims?.(this) && this.brain.startLock()) return;
     // the full deflect: every real hit of a long string parried → he reels (a cinematic moment)
     const F = this.T.fullDeflect;
     if (last && a.hits >= F.minHits && a.parried >= a.hits) {
@@ -1192,6 +1194,7 @@ export class Duelist {
         // exchange goes on after it (a string's non-final hit: a short freeze)
         steel: !!o.beat && !o.crescent && !o.projectile,
         melee: !!o.beat && !o.crescent && !o.projectile, // (what the hero's riposte may answer)
+        ranged: !!o.projectile || !!o.crescent || o.kind === 'lightning' || o.kind === 'beam' || !!(o.beat?.def && (o.beat.def.cast || o.beat.def.release || o.beat.def.selfHit || o.beat.def.sustain || o.beat.def.bolt)),
         around: !!o.beat?.def?.flit, // a blow of his flurry: a guard meets it from any side
         // (a parry moment ends the string: the hero's parry holds it as a last blow)
         last: o.beat ? !!o.beat.last || (!!o.beat.def?.flare && tell === TELL.BLUE) : true,
@@ -1356,7 +1359,8 @@ export class Duelist {
       const dd = Math.hypot(cam.x - p.x, cam.y - p.y - 1.1, cam.z - p.z);
       if (Number.isFinite(dd)) setHeroGlyphScale(mats, dd);
     }
-    const w = clamp(this.warn, 0, 2);
+    // (the blackout, ?black=: a black blow no longer darkens his body; combat/blackout.js)
+    const w = clamp(this.warn, 0, 2) * (this.warnTell === TELL.BLACK ? blackBody() : 1);
     for (const m of mats) {
       const u = m.uniforms;
       if (!u) continue;

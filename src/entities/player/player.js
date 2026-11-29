@@ -3,7 +3,7 @@ import { CONFIG } from '../../core/config.js';
 import { clamp, damp, dampAngle, turnToward, wrapAngle, smoothstep, lerp } from '../../core/math.js';
 import { markCaster } from '../../render/pipeline.js';
 import { batchRigid } from '../../render/rigidBatch.js';
-import { TELL, RESULT, DEFENSE, GUARD, tellDefaults, facingDelta, dodgeOnly, tellOf } from '../../combat/rules.js';
+import { TELL, RESULT, DEFENSE, GUARD, tellDefaults, facingDelta, dodgeOnly, tellOf, perfectParryWindow } from '../../combat/rules.js';
 import { buildHero, setHeroGlyphScale, installLean, tintHero, LEAN, PLAYER_SCALE, BLADE_BASE, HERO_INK, DIM } from './model.js';
 import { HERO_LOOKS, DEFAULT_LOOK, LOOK_IDS, getLook } from './gear/looks.js';
 import { HeroAnimator, ROLL_SLIDE } from './anim.js';
@@ -22,7 +22,7 @@ import { Flurry } from './flurry.js';
 import { PlayerTechnique } from './technique.js';
 import { TECHNIQUE_TUNE } from '../../game/techniques.js';
 import { riposteMode, startRiposteCut, riposteTakeHit, riposteCutLanded, riposteContact } from './riposteCut.js';
-import { newDeathblowState, armDeathblow, tickDeathblow, deathblowTakeHit, deathblowLanded } from './deathblow.js';
+import { newDeathblowState, armDeathblow, tickDeathblow, deathblowTakeHit, deathblowLanded, deathblowClaims, dbWeight } from './deathblow.js';
 import { deathblowFxUpdate, deathblowFxClear } from '../../combat/deathblowFx.js';
 import { deathblowMatrixUpdate, deathblowMatrixClear } from '../../combat/deathblowMatrix.js';
 import { SwordMystic } from './swordMystic.js';
@@ -372,6 +372,7 @@ export class Player {
       // hand, and a flurry of `strikes` blows on the boss now (`art`: for this one only)
       flurryArt: null,
       noRiposte: false, // true: a parried last blow is not answered with the riposte
+      rearmFromUp: false, // true: the anti-mash wait counts from the release, the rule before ADR-299 (the tests' guard-only bots)
       flurryAny: false, // true: every perfect dodge is answered with the flurry (DEFENSE.flurry.on 'any')
       streak: (n) => this._debugStreak(n),
       flurry: (strikes = 3, art = null) => this._debugFlurry(strikes, art),
@@ -614,7 +615,7 @@ export class Player {
       this.time - this.rmb.parryT <= DEFENSE.parryWindow &&
       (hit.around || this._inArc(DEFENSE.parryArc, hasFrom, fx, fz, hasAtk ? ap : null))
     ) {
-      const perfect = this.time - this.rmb.parryT <= DEFENSE.perfectParryWindow;
+      const perfect = this.time - this.rmb.parryT <= perfectParryWindow(); // (?parry=one, the default: every parry; ADR-279)
       this._parry(tell, attack, hasSrc ? sx : NaN, hasSrc ? sz : NaN, !!hit.light, perfect, hit);
       return RESULT.PARRIED;
     }
@@ -1059,8 +1060,10 @@ export class Player {
     // RMB press: raise the guard from anything that can guard (cancels windups, recoveries, a charge
     // or a held light). Pressed mid-swing / mid-roll, the request waits while RMB stays held, so the
     // guard comes up the moment it can instead of only at the end of the recovery.
+    // (not inside a deathblow combo: a guard press there ended it with nothing dealt. The press waits while the
+    // button stays held and the guard comes up in the finisher's tail, as after any swing; ADR-280)
     const Rb = this.rmb;
-    if (Rb.edge && this.state !== 'block' && this.state !== 'parry' && this._canGuard()) {
+    if (Rb.edge && this.state !== 'block' && this.state !== 'parry' && this.db.phase !== 'combo' && this._canGuard()) {
       // the guard spends the held heavy press, otherwise _tickBlock would re-enter the charge at once
       if (this.state === 'charge' || this.atk?.pending) this.hb.held = false;
       this._startBlock();
@@ -1149,7 +1152,8 @@ export class Player {
     // so a string can be deflected hit after hit even with the guard held between blows; whiffed
     // presses keep the re-arm, so mashing still fails.
     if (inp.actPressed('block')) {
-      if (Rb.chain || this.time - Rb.pressT >= DEFENSE.parryRearm) Rb.parryT = this.time;
+      const since = this.time - (this.debug.rearmFromUp ? Rb.upT : Rb.pressT);
+      if (Rb.chain || since >= DEFENSE.parryRearm) Rb.parryT = this.time;
       Rb.pressT = this.time;
       Rb.chain = false;
       Rb.held = true;
@@ -1570,7 +1574,10 @@ export class Player {
       const att = hit?.attacker ?? null, R = this.riposte;
       // (the deathblow: a flare moment is a blue parry, and the combo answers it: no counter cut of its own)
       R.att = !db && (last || moment) && att && hit?.melee === true && !this.debug.noRiposte ? att : null;
-      if (db && !this.debug.noRiposte) armDeathblow(this, att, attack, tell, tell === TELL.BLUE);
+      // (ONE PARRY, ADR-294: every parried BLUE blow of a body or a blade answers with the combo, wherever in a
+      // string it came; a thrown or fired thing (a projectile, a beam, a cast: `ranged`) never does)
+      const blueBody = tell === TELL.BLUE && hit?.melee === true && !hit?.ranged;
+      if (db && !this.debug.noRiposte) armDeathblow(this, att, attack, tell, blueBody);
       R.counter = moment;
       R.t = 0;
       R.attack = attack;
@@ -2329,6 +2336,12 @@ export class Player {
   }
 
   // --- the duel's moments: the blade lock, the mikiri counter (a duelist offers them) ---------------
+  /** A duelist asks before it crosses the blades on a perfect parry: true when the deathblow combo that parry
+   *  armed takes it instead (deathblow.js `deathblowClaims`, `?dbLock=`; ADR-280). */
+  deathblowClaims(att) {
+    return deathblowClaims(this, att);
+  }
+
   /**
    * Blade lock: a duelist whose heavy blow the hero parried perfectly calls this. The blades cross;
    * every press of attack or guard pushes (`L.push`), the attacker pushes back (`L.decay` per s). The
@@ -4131,7 +4144,8 @@ export class Player {
     if (pm > 0) this.game.punch?.(pm);
     const km = feel(d.kick, k) * (crit ? HF.kick : 1);
     if (km > 0 && C) this.game.kick?.(C.cx, C.cy, C.cz, km);
-    if (!viaShards) this.fx.contact(point, d.contact ?? 'light', C, crit || dr.broken === true, k, !!(a.rip?.db && this.db.rc)); // (the deathblow's clean contact: the light burst)
+    const quiet = !!a.rip?.db && dbWeight();
+    if (!viaShards && !quiet) this.fx.contact(point, d.contact ?? 'light', C, crit || dr.broken === true, k, !!(a.rip?.db && this.db.rc)); // (the deathblow's clean contact: the light burst)
     if (C) this._edgeFlash(C, heavy, crit, d.glint === 'ridge');
     if (d.kind === 'cleave') this.fx.cleaveImpact(point.x, point.y, point.z, C ? C.gx : dir.x, C ? C.gz : dir.z, k, crit, true);    if (a.rip) (a.rip.db ? deathblowLanded : riposteCutLanded)(this, dealt);
   }

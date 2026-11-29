@@ -19,6 +19,15 @@ export const RELEASES = [
     entries: [
       {
         date: '2026-11-29',
+        title: 'Boss Rebuilds (Halcyon, Xin Yi, Varr Nihil), Cinder Wyrm Motion/Tell Fixes & Blackout/RedTrail FX',
+        notes: [
+          'Added Blackout charge grading, heavy Black Impact shockwaves/craters, Red Trail red-flash blade crescents, and foreground-visible parry/white glints without changing your parry timing or Arsenal weapon mechanics.',
+          'Rebuilt boss visuals and animations for Halcyon (gold-trimmed navy suit, bare hands, bold ASCII, flying reactions and super-speed glide), Xin Yi (charcoal open coat with jade seam, fuller silhouette and pose polish), and optional Varr Nihil split-blade styling, while preserving Skybreak Cut and Paper Double unlocks.',
+          'Upgraded the Cinder Wyrm with distinct blue scythe vs red leap paw tells, smoother neck and wing motion fixes, and planted feet across breath, dive, wake, and death.',
+        ],
+      },
+      {
+        date: '2026-11-29',
         title: 'Costume 11 (`ref11`) with White Inlays & Wisp Presence, plus Parry Press Re-arm Fix',
         notes: [
           'Added Costume 11 cleanly isolated in the Craft Armory and Testing Sandbox: a white-trimmed dark hood, pale shoulder/cuff/chestplate inlays, asymmetrical torn skirt and cloak panels, wind-reactive cloak sway, and an orbiting lavender ASCII wisp.',

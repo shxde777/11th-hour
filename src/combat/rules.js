@@ -66,6 +66,17 @@ export const TELL_STYLE = Object.freeze({
     // is the sign). What lands away from the boss (a meteor, a bolt from the sky, a shell, a falling
     // pillar) is a hazard and keeps its ground mark.
     floor: false,
+    // THE RED TRAIL (ADR-271, ?redTrail=; combat/redTrail.js): from a red blow's flare to `follow` s
+    // past its impact (the cue's lead + follow), a blade's cut leaves a thin red crescent in the fire
+    // field, just outside the white edge of its sweep (`out` m past the tip), so every cut of a red
+    // string reads red. Nothing before the cue (the flare stays the timing cue, ADR-118). Fire at a low
+    // `heat` prints red; `life` s it stays [min, max]. Blades only (duelist/fx.js sweep): a fist's or a
+    // claw's path is short and on the contact, the flare already marks it.
+    trail: {
+      a: { life: [0.16, 0.22], heat: 0.34, out: 0.1 },
+      b: { life: [0.4, 0.52], heat: 0.4, out: 0.14 },
+      follow: 0.14,
+    },
   },
   black: {
     color: [0.5, 0.12, 0.7],
@@ -74,6 +85,25 @@ export const TELL_STYLE = Object.freeze({
     warn: { color: [0.42, 0.07, 0.9], from: 0.2, to: 1.0, spike: 1.4, decay: 0.3 },
     // (`dark`: the cells behind its letters are blacked out: a black bar with a white-hot thread)
     flare: { tint: [0.3, 0.06, 0.52], light: [0.5, 0.2, 0.9], dark: 1 },
+    // THE BLACKOUT (ADR-271, ?black=; combat/blackout.js): the whole picture drains toward dark grey,
+    // the boss stays lit with a white glint on the striking part, colour snaps back on the strike.
+    pale: {
+      flare: { tint: null, light: [0.85, 0.88, 1.0], dark: 0 },
+      glint: { size: [0.16, 0.42], heat: 3.2, flicker: 0.35 },
+      motes: 0.45,
+    },
+    // THE BLACK IMPACT (ADR-271, ?blackImpact=; combat/blackImpact.js): every black blow, hit or miss,
+    // lands with the heaviest blow a boss has.
+    impact: {
+      lead: 0.32, r: 3.2, power: 1.8, mark: 2, shock: 6.5, k: 1.8, gust: 3, light: [1.0, 0.92, 0.8], lightK: 7,
+      near: 10, shake: [0.45, 0.85], punch: 0.6, stop: 0.07, sub: 2.5, wyrm: 1.8,
+    },
+    out: {
+      a: { over: 0.3, depth: 0.78, grey: 0.92 },
+      b: { over: null, depth: 0.78, grey: 0.92 },
+      c: { over: 0.3, depth: 0.93, grey: 1.0 },
+      hold: 0.3, snap: 0.08, drop: 0.25, hero: 0.6, keep: [0.5, 0.85], reach: 0.7,
+    },
   },
 });
 
@@ -84,8 +114,8 @@ export const DEFENSE = Object.freeze({
   // back as a shot (ADR-051), a blow pays x POSTURE.perfect and the counter cut (ADR-102), a `lock`
   // blow locks the blades. The owner's number (ADR-227): the perfect dodge's window, so a parry is as
   // forgiving as a dodge (it was 0.08 s). A press 0.20 - 0.22 s early is still a plain parry
-  perfectParryWindow: 0.2,
-  parryRearm: 0.25, // s RMB must be released before a new press can parry again (anti-mash)
+  perfectParryWindow: 0.2, // (read through perfectParryWindow(): with ?parry=one, the default, every parry is perfect)
+  parryRearm: 0.25, // s after a press before the next press can parry (anti-mash; from the press, not the release)
   parryArc: (110 * Math.PI) / 180, // the attacker must be within this cone in front of the defender
   // --- the trade clash: a blade's blow (hit.steel, not red) that arrives while the defender's own
   // cut is in its active frames (`early` s before them to `late` s after) meets it: both blades are
@@ -364,6 +394,20 @@ export const DEFENSE = Object.freeze({
     // finisher's stagger as before); c) a clean contact: his hurt
     // flash `hurtFlash` (deathblowFx.js has the effect's own numbers, DBFX_TUNE.clean)
     read: Object.freeze({ beat: 0.35, entryWind: 0.2, entry: 1.0, gap: 1.3, follow: 0.55, back: 0.3, shove: 0.3, hurtFlash: 0.3 }),
+    // the run in (ADR-294): a BLUE blow of a body parried up to `reach` m from him (a ring of force at its edge) still
+    // takes the combo; the first blow runs in on the ground at `speed` m/s (its wind-up as long as the run)
+    close: Object.freeze({ reach: 10, speed: 14 }),
+    // THE WEIGHT (`?dbfx=e`, the default; ADR-294; deathblow.js reads it): a hit-pause that grows blow by blow
+    // (`hold` first .. last non-final, `finHold` the finisher's), every blow drives him back `shove[0]` .. `shove[1]` m,
+    // the finisher wound up `finWind` s and followed through slowly (`finEase`: the time at `scale`, back to 1 over
+    // `dur` real s), each blow a little heavier on the camera (`kick` x the shake and punch, first .. finisher); the
+    // camera leans only `zoom` m in (of 36: the owner, "make sure the camera doesnt zoom in too much and makes the
+    // player lose the ascii look": closer, the letters grow and the print reads as a picture)
+    weight: Object.freeze({
+      zoom: -4,
+      hold: Object.freeze([0.1, 0.24]), finHold: 0.55, shove: Object.freeze([0.28, 0.55]), finWind: 0.34,
+      finEase: Object.freeze({ scale: 0.22, dur: 0.38 }), kick: Object.freeze([0.85, 1.4]),
+    }),
   }),
   // --- the clash dance (`?clash=dance`, combat/clashDance.js; ADR-247): parries in a row inside one of a
   // duelist's moves pay more posture each: the run's n-th parry x mult[n - 1] (the last is the cap); the
@@ -378,6 +422,24 @@ export const DEFENSE = Object.freeze({
     regenByHp: [[0.75, 1], [0.66, 0.85], [0.33, 0.75], [0.1, 0.5], [0, 0.25]],
   },
 });
+
+// ONE PARRY (`?parry=one|two`, the Lab's `parry`; ADR-279). `one` (the owner's pick, 2026-11-28): every parry is a
+// perfect parry, its look, its freeze and its rewards (posture x POSTURE.perfect, the counter cut, a shot sent back,
+// a count toward the deathblow), anywhere in DEFENSE.parryWindow. `two`: as before, a press 0.20 - 0.22 s early is a
+// plain parry (DEFENSE.perfectParryWindow). Read at the parry (player.js `_takeHit`).
+const PARRY_OPTS = ['one', 'two'];
+const parryQ = (() => {
+  try {
+    return typeof location !== 'undefined' ? new URLSearchParams(location.search).get('parry') : null;
+  } catch {
+    return null;
+  }
+})();
+export const PARRY_KIND_DEFAULT = 'one';
+export const PARRY_KIND = { opts: PARRY_OPTS, mode: PARRY_OPTS.includes(parryQ) ? parryQ : PARRY_KIND_DEFAULT };
+export const setParryKind = (m) => (PARRY_KIND.mode = PARRY_OPTS.includes(m) ? m : PARRY_KIND_DEFAULT);
+/** How close before the impact a parry must be pressed to be perfect (s): the whole parry window with `one`. */
+export const perfectParryWindow = () => (PARRY_KIND.mode === 'two' ? DEFENSE.perfectParryWindow : DEFENSE.parryWindow);
 
 /**
  * The hero's guard meter (ADR-095). A blocked blow costs GUARD instead of HP: its damage ×

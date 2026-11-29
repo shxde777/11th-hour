@@ -12,6 +12,8 @@ import { wallWind } from './wallReach.js';
 import { heldMode, tellPose } from './tellPose.js';
 import { WYRM_HELD } from './tuningMotion.js';
 import { biteLead, biteSnap } from './strike.js';
+import { fixOn } from './motionFix.js';
+import { pawBlueOf, pawRedOf, blueWindup, blueAim, blueActive, blueEnd, redWindup } from './pawTells.js';
 
 /** Wing spread the actions return to (the mantled HALF sails, TUNING.rest). */
 const REST_SPREAD = TUNING.rest.spread;
@@ -204,7 +206,20 @@ function biteStart(st) {
   st.from = V();
   st.held = false;
   st.snapFrom = false;
+  st.lead = 0; // (strike.js: how long the spread snap ran in the windup; 0 = it did not)
   return st;
+}
+
+/** The bite's goal as the active is about to lock it, for the spread snap (strike.js biteLead). */
+function bitePredict(d, st, reach, impact) {
+  st.impact = impact;
+  st.predict ??= (o) => {
+    biteAim(d, _lead, st.reachNow);
+    o.copy(_lead.goal);
+    return true;
+  };
+  st.reachNow = reach;
+  return st.predict;
 }
 
 /** Lock the bite target: the player's chest (led a little), limited to the neck's reach and arc. */
@@ -262,7 +277,7 @@ function biteWindup(d, a, k, dt, reach = T.bite.reach, st = a) {
   pose.spread[0] = pose.spread[1] = k < 0.75 ? 0.6 : REST_SPREAD;
   pose.spreadRate = 6;
   d.throat = 0.3 * k;
-  if (!biteLead(d, a, st, dt)) strikeLead(d, a, dt, reach);
+  if (!biteLead(d, a, st, dt, bitePredict(d, st, reach, st.impactOf ?? T.bite.impact))) strikeLead(d, a, dt, reach);
 }
 
 /** The neck uncoils and the shoulders drive forward off the planted hind feet; the jaw snaps at k 0.62. */
@@ -338,7 +353,9 @@ const bite = {
     else biteRecover(d, a, a.k);
   },
   hit(d, a) {
-    if (a.phase === 'active') biteHit(d, a, T.bite);
+    // (not before its impact: the spread snap reached a hero 4 m out 0.06 s before the cue said, at the
+    // active's first frame, so a guard raised for the cue's impact was taken as a parry)
+    if (a.phase === 'active' && (!fixOn() || a.t >= T.bite.impact - 1e-6)) biteHit(d, a, T.bite);
   },
   end(d) {
     d.throat = 0;
@@ -610,7 +627,8 @@ const _slam = V();
  * height, claws spread; the tail presses flat (the third leg of the tripod), head high, wings flare;
  * the hind feet brace wider. The last third coils higher (anticipation).
  */
-function stompWindup(d, k, dt) {
+function stompWindup(d, k, dt, look = '0') {
+  if (redWindup(d, look, k, dt)) return; // (`?pawRed=`: pawTells.js)
   const pose = d.pose, s = d.sense;
   d.turnToward(s.yawTo, d.turnRate * 0.6, dt);
   const coil = smoothstep(0.62, 1, k);
@@ -636,6 +654,7 @@ function stompAim(d, st) {
   st.pitch0 = d.rig.s.pitch;
   st.rear0 = d.rig.s.rear;
   st.lower0 = d.rig.s.lower;
+  st.alt0 = d.rig.s.alt; // (a stomp from the air, `?pawRed=a`: it falls onto its paws on the impact)
 }
 /**
  * Both forefeet slam down together on their landing spots, accelerating all the way so they strike
@@ -647,6 +666,12 @@ function stompActive(d, st, k) {
   const e = k * k;
   pose.pitch = lerp(st.pitch0 ?? -0.62, 0.16, e);
   pose.rear = (st.rear0 ?? 1) * (1 - e);
+  if (st.alt0 > 0.05) {
+    pose.alt = st.alt0 * (1 - e);
+    pose.altRate = 60;
+    pose.airborne = e < 0.6 ? 1 : 0;
+    pose.airReach = 1;
+  }
   pose.lower = lerp(st.lower0 ?? -0.2, 0.15, e);
   pose.bodyRate = 60;
   for (let i = 0; i < 2; i++) {
@@ -741,7 +766,7 @@ const stomp = {
     else if (phase === 'recovery') stompImpact(d, a, T.stomp);
   },
   update(d, a, dt) {
-    if (a.phase === 'windup') stompWindup(d, a.k, dt);
+    if (a.phase === 'windup') stompWindup(d, a.k, dt, (a.pawRed ??= pawRedOf()));
     else if (a.phase === 'active') stompActive(d, a, a.k);
     else stompRecover(d, a, a.k);
   },
@@ -750,6 +775,51 @@ const stomp = {
 // ------------------------------------------------------------------ fire breath
 const BREATH_PITCH = 0.2; // front crouch (rad, nose down about the hips): the chest drops ~0.55 model
 const BREATH_FALL = 0.17; // the stream's downward angle (rad) from the low mouth
+/**
+ * The breath's rear and strike (ADR-297; `?breathRear=0` gives the one before). The windup drew the head
+ * straight up over the neck's base (the neck a vertical pole) while it went on looking level at him, the
+ * head bent 64° off the neck's end (a periscope; from the game camera the head sank onto its shoulders),
+ * then the fire's first frame threw the head goal 6.5 m forward and down with the aim unlimited: the head
+ * snapped down 46 m/s in a frame ("when it raised its head to shoot out fire, it looks weird", 2026-11-28).
+ * Now it rears: the head goal round the neck's base (root frame, model units: [up, forward] at the start,
+ * drawn up, coiled), the neck leaning back in one curve within its reach, the snout lifted toward the sky as
+ * it draws breath (`lift` rad above level: drawn up, coiled), aligned with the neck. The strike starts `lead`
+ * s before the fire (its tell) and takes `strike` s: the head goal forward and down from the rear onto the
+ * stream's on an S curve (~28 m/s at its fastest), its aim limited, and only then does it aim exactly.
+ */
+const BREATH_REAR = (() => {
+  try {
+    return String(new URLSearchParams(globalThis.location?.search ?? '').get('breathRear') ?? '') !== '0';
+  } catch {
+    return true;
+  }
+})();
+const BREATH_POSE = { start: [1.9, 1.5], drawn: [2.45, 0.35], coiled: [2.5, -0.15], lift: [0.32, 0.5], lead: 0.16, strike: 0.32, kickIn: 0.1, follow: 16, ease: 0.35 };
+const _bh = V(), _bg = V(), _bg2 = V(), _bq = new THREE.Quaternion(), _bqI = new THREE.Quaternion();
+/** The breath's strike (BREATH_REAR): `ts` s into it (it starts BREATH_POSE.lead s before the fire), the
+ *  head goal from the rear down onto the stream's (`goal`) and the look from the rear's onto `look` (the
+ *  pose's own when null), on one S curve through both phases. The goal SWINGS round the neck's base (its
+ *  direction turned, its distance eased: a straight line from over the base to ahead of it passed within
+ *  half the neck's length of the base, and the solve under the bend limits shook the head 13 - 35 m/s frame
+ *  to frame); the head follows it at `base` rising to `follow` mid-strike and back. */
+function breathStrike(d, a, ts, goal, look, base) {
+  const pose = d.pose, p = smoothstep(0, BREATH_POSE.strike, ts), nb = d.rig.pt.neckBase;
+  if (!a.rear0) a.rear0 = V().subVectors(a.rearHead ?? goal, nb); // (from the neck's base: it rides the body)
+  if (!a.rearLook0) a.rearLook0 = V().copy(a.rearLook ?? pose.look);
+  const to = _bg2.subVectors(goal, nb), r0 = a.rear0.length(), r1 = to.length();
+  if (r0 > 1e-4 && r1 > 1e-4 && Number.isFinite(r0 + r1)) {
+    _bq.setFromUnitVectors(_bh.copy(a.rear0).multiplyScalar(1 / r0), to.multiplyScalar(1 / r1)).slerp(_bqI, 1 - p);
+    pose.head = pose.headTarget.copy(_bh).applyQuaternion(_bq).multiplyScalar(lerp(r0, r1, p)).add(nb);
+  } else pose.head = pose.headTarget.copy(goal);
+  pose.headRate = a.strikeRate = base + (BREATH_POSE.follow - base) * Math.sin(Math.PI * p);
+  pose.look.lerpVectors(a.rearLook0, look ?? pose.look, p);
+  return p;
+}
+/** Where the stream's head goal starts (the active pose at its first frame), along `aim`. */
+function breathGoal(d, aim, out) {
+  const nb = d.rig.pt.neckBase;
+  return out.set(nb.x + Math.sin(aim) * 2.4 * S, nb.y - 0.4 * S, nb.z + Math.cos(aim) * 2.4 * S);
+}
 const breath = {
   name: 'breath',
   cooldown: T.breath.cooldown,
@@ -797,11 +867,32 @@ const breath = {
       // shoulders sinking) the instant before the fire
       const k = a.k, e = smoothstep(0, 0.7, k), c = smoothstep(0.72, 1, k);
       if (k < 0.65) d.turnToward(s.yawTo, d.turnRate * 0.9, dt);
-      pose.head = d.rootPt(pose.headTarget, 0, 5.4 + 0.6 * e - 0.2 * c, 2.7 - 0.5 * e - 0.6 * c);
-      pose.headRate = 3.5 + 3 * c;
+      if (BREATH_REAR) {
+        // (round the neck's base, in the root frame: the base itself rides the chest's heave)
+        const P = BREATH_POSE, nb = pt.neckBase;
+        const up = lerp(lerp(P.start[0], P.drawn[0], e), P.coiled[0], c), fw = lerp(lerp(P.start[1], P.drawn[1], e), P.coiled[1], c);
+        const cy = Math.cos(d.yaw), sy = Math.sin(d.yaw);
+        pose.head = pose.headTarget.set(nb.x + fw * S * sy, nb.y + up * S, nb.z + fw * S * cy);
+        // the snout lifts toward the sky over him as it draws breath (the look's pitch from the head)
+        pose.look.copy(s.chest);
+        const hx = pose.look.x - pt.head.x, hz = pose.look.z - pt.head.z, dh = Math.max(4 * S, Math.hypot(hx, hz));
+        pose.look.y = pt.head.y + dh * Math.tan(lerp(0, P.lift[0], e) + (P.lift[1] - P.lift[0]) * c);
+        // the strike starts before the fire (its tell): down from the rear onto the stream's first pose
+        const ts = a.t - (a.list[0][1] - P.lead);
+        if (ts > 0) {
+          const aim = d.yaw + clamp(angleDiff(d.yaw, s.yawTo), -0.6, 0.6), m = pt.mouth;
+          breathStrike(d, a, ts, breathGoal(d, aim, _bg), _a.set(m.x + Math.sin(aim) * 8 * S, 0, m.z + Math.cos(aim) * 8 * S), 3.5 + 3 * c);
+        } else {
+          a.rearHead = (a.rearHead ?? V()).copy(pose.head);
+          a.rearLook = (a.rearLook ?? V()).copy(pose.look);
+        }
+      } else {
+        pose.head = d.rootPt(pose.headTarget, 0, 5.4 + 0.6 * e - 0.2 * c, 2.7 - 0.5 * e - 0.6 * c);
+        pose.look.copy(s.chest);
+        pose.look.y += (3 + 1.5 * e) * S;
+      }
+      pose.headRate = a.rear0 ? a.strikeRate : 3.5 + 3 * c; // (striking: breathStrike's)
       pose.jaw = 0.2 + 0.25 * c;
-      pose.look.copy(s.chest);
-      pose.look.y += (3 + 1.5 * e) * S;
       pose.pitch = -0.06 - 0.12 * e + 0.06 * c;
       pose.lower = -0.1 - 0.12 * e + 0.2 * c;
       pose.bodyRate = 3 + 4 * c;
@@ -816,7 +907,9 @@ const breath = {
       d.throat = k;
       d.fx.mouthEmbers(dt, pt.mouth, 30 + 40 * c, pt.headFwd);
     } else if (a.phase === 'active') {
-      pose.headExact = true; // the stream leaves the mouth
+      // the stream leaves the mouth (aimed exactly once the strike down from the rear is done)
+      const ts = BREATH_REAR && a.rearHead ? BREATH_POSE.lead + a.t : Infinity;
+      pose.headExact = ts >= BREATH_POSE.strike;
       // the aim: a damped spring toward the target (him, or the P2 rake's eased arc)
       const Tr = B.track ?? {};
       let want = s.yawTo;
@@ -833,7 +926,10 @@ const breath = {
       if (Math.abs(rel) > arc) d.turnToward(a.aim - Math.sign(rel) * arc * 0.6, B.bodyTurn ?? 0.7, dt);
       const sa = Math.sin(a.aim), ca = Math.cos(a.aim);
       // the fire's kick (the first `recoil` s), then the lean and the surges of the breath
-      const rk = Math.exp(-a.t / Math.max(0.05, (B.recoil ?? 0.35) * 0.4)) * smoothstep(0, 0.04, a.t);
+      // (BREATH_REAR: it kicks once the strike lands, `kickIn` s to its height: a kick at the fire's first
+      // frame threw the striking head back up 1.7 m in 0.04 s, a 46 m/s snap against its own strike)
+      const kt = BREATH_REAR && a.rearHead ? a.t - Math.max(0, BREATH_POSE.strike - BREATH_POSE.lead) : a.t;
+      const rk = kt > 0 ? Math.exp(-kt / Math.max(0.05, (B.recoil ?? 0.35) * 0.4)) * smoothstep(0, BREATH_REAR ? BREATH_POSE.kickIn : 0.04, kt) : 0;
       const surge = 0.5 - 0.5 * Math.cos(a.t * Math.PI * 2 * (B.surge ?? 1.3));
       const lean = smoothstep(0, 0.6, a.t);
       // the ASCII panel's pose: front crouched low (chest toward the ground, hips higher), forelegs
@@ -849,6 +945,8 @@ const breath = {
       pose.flapHz = 3;
       pose.look.set(pt.mouth.x + sa * 8 * S, 0, pt.mouth.z + ca * 8 * S);
       pose.lookRate = 12;
+      // (the strike from the rear finishing: onto the stream's pose and look as they are now)
+      if (ts < BREATH_POSE.strike) breathStrike(d, a, ts, _bg.copy(pose.headTarget), null, 6);
       pose.jaw = 0.95;
       pose.pitch = BREATH_PITCH * lean - 0.16 * rk + 0.04 * surge * lean;
       pose.lower = 0.15 * lean + 0.1 * rk;
@@ -874,7 +972,9 @@ const breath = {
       pose.lower = 0.15 * (1 - k) + 0.1 * Math.sin(Math.PI * Math.min(1, k * 2));
       pose.headOffset.y += Math.sin(Math.PI * Math.min(1, k * 1.6)) * 0.6 * S;
       pose.headOffset.x += Math.sin(d.time * 19) * 0.07 * S * (1 - k);
-      pose.headRate = 4;
+      // (BREATH_REAR: it gathers itself, the rate rising over `ease` s: at once, the head left the stream at
+      // 15 m/s in one frame)
+      pose.headRate = BREATH_REAR ? lerp(0.8, 4, smoothstep(0, BREATH_POSE.ease, a.t)) : 4;
       pose.twist *= 1 - k;
       pose.swell = 0;
       pose.spread[0] = pose.spread[1] = k < 0.35 ? 1 : REST_SPREAD;
@@ -1478,6 +1578,7 @@ const OVERHEAD = {
     h.lungeV = 0;
     h.plant = null;
     h.planted = false;
+    h.look = pawBlueOf(h.spec); // (`?pawBlue=`: a blue overhead's own performance, pawTells.js)
   },
   enterWindup(d, a, h) {
     autoSide(d, a, h, (sd) => {
@@ -1486,6 +1587,7 @@ const OVERHEAD = {
     });
   },
   windup(d, a, h, k, dt) {
+    if (blueWindup(d, h, k, dt)) return;
     const pose = d.pose, side = h.w.side, ov = pose.pawOv[h.wi];
     d.turnToward(d.sense.yawTo - side * 0.2, d.turnRate * (h.spec.turn ?? 0.8), dt);
     ov.w = 1;
@@ -1519,8 +1621,10 @@ const OVERHEAD = {
     d.rootPt(h.p1, lerp(side * OVH_RAISE[0], lx, 0.35), OVH_RAISE[1] + 0.9, lerp(OVH_RAISE[2], lz, 0.35));
     h.p0.copy(d.rig.pt.arms[h.wi].toe);
     h.lungeV = (travel * S) / Math.max(0.05, a.dur);
+    blueAim(d, h);
   },
   active(d, a, h, k, dt) {
+    if (blueActive(d, h, k, dt)) return;
     const pose = d.pose, side = h.w.side, ov = pose.pawOv[h.wi];
     ov.w = 1;
     // over the top and down, accelerating into the ground
@@ -1542,6 +1646,7 @@ const OVERHEAD = {
     if (h.lungeV > 0) d.moveForward(h.lungeV, dt);
   },
   endActive(d, a, h) {
+    if (blueEnd(d, h)) return;
     // the claws bite into the ground: a heavy dust burst, the paw plants there
     h.plant = d.rig.clampPaw(h.wi, V().copy(h.slam));
     d.fx.dustRing(h.plant.x, h.plant.z, 0.7 * S, 22, 0.9);
@@ -1555,7 +1660,12 @@ const OVERHEAD = {
     const pose = d.pose, ov = pose.pawOv[h.wi];
     if (h.plant && !h.planted) {
       ov.w = 1;
-      ov.pos.copy(h.plant);
+      // (the motion audit: the paw slides from where its strike left it onto the plant over the first 15 %
+      // of the recovery; snapped there, it jumped 2 - 3 m: the plant is the clamped, reachable spot)
+      if (fixOn()) {
+        h.fromPlant ??= V().copy(d.rig.pt.arms[h.wi].toe);
+        ov.pos.lerpVectors(h.fromPlant, h.plant, smoothstep(0, 0.15, k));
+      } else ov.pos.copy(h.plant);
       pose.pawOvRate = 30;
       if (k > 0.15) {
         h.planted = true;
@@ -1579,6 +1689,7 @@ const BITE = {
     h.st = biteStart({});
   },
   windup(d, a, h, k, dt) {
+    h.st.impactOf = h.spec.impact ?? T.bite.impact;
     biteWindup(d, a, k, dt, h.spec.reach ?? T.bite.reach, h.st);
   },
   aim(d, a, h) {
@@ -1593,7 +1704,9 @@ const BITE = {
   hit(d, a, h, stage) {
     // a string's bite connects up to TUNING.biteLate s after its impact, never later (a late contact
     // came after the flash had promised the blow)
-    if (stage === 'active' && a.t <= h.spec.impact + TUNING.biteLate) biteHit(d, a, h.spec);
+    // (and not sooner than TUNING.biteEarly before it, the motion audit's spread snap: its swing round the
+    // neck's base crossed a close hero's chest ~0.1 s before the cue's impact)
+    if (stage === 'active' && a.t <= h.spec.impact + TUNING.biteLate && (!fixOn() || a.t >= h.spec.impact - TUNING.biteEarly)) biteHit(d, a, h.spec);
   },
 };
 
@@ -1631,7 +1744,7 @@ const REAR_BITE = {
       pose.headOffset.y += Math.sin(d.time * 5.3) * 0.08 * S * w;
       pose.jaw += Math.sin(d.time * 27) * 0.06 * w;
     }
-    if (!biteLead(d, a, h.st, dt)) strikeLead(d, a, dt, h.spec.reach ?? T.bite.reach);
+    if (!biteLead(d, a, h.st, dt, bitePredict(d, h.st, h.spec.reach ?? T.bite.reach, h.spec.impact ?? T.bite.impact))) strikeLead(d, a, dt, h.spec.reach ?? T.bite.reach);
   },
   aim: BITE.aim,
   active: BITE.active,
@@ -1660,7 +1773,7 @@ const LUNGE_BITE = {
     pose.spread[0] = pose.spread[1] = REST_SPREAD + 0.12 * Math.sin(Math.PI * k);
     pose.spreadRate = 8;
     d.throat = 0.25 * k;
-    if (!biteLead(d, a, h.st, dt)) strikeLead(d, a, dt, h.spec.reach);
+    if (!biteLead(d, a, h.st, dt, bitePredict(d, h.st, h.spec.reach, h.spec.impact ?? T.bite.impact))) strikeLead(d, a, dt, h.spec.reach);
   },
   aim(d, a, h) {
     biteAim(d, h.st, h.spec.reach);
@@ -2006,7 +2119,7 @@ const STOMP = {
     return h.spec.radius ?? T.stomp.radius;
   },
   windup(d, a, h, k, dt) {
-    stompWindup(d, k, dt);
+    stompWindup(d, k, dt, (h.st.look ??= pawRedOf()));
   },
   aim(d, a, h) {
     stompAim(d, h.st);
@@ -2116,9 +2229,12 @@ const WING_SWEEP = {
     // down, then across: the beat's downstroke brings the wing low in the first part of the stroke,
     // then the body pivots it over the ground to the far side (the fingers rake through him)
     const u = smoothstep(0, W.drop ?? 0.4, k);
-    const sweep = easeInOutSine(clamp((k - (W.sweepAt ?? 0.2)) / (1 - (W.sweepAt ?? 0.2)), 0, 1));
+    // (the motion audit: the body pivots through the whole stroke, 0.9 rad, instead of 1.2 rad packed into
+    // its last 80 %: a 260 deg/s turntable spin)
+    const fx = fixOn(), sAt = fx ? 0 : (W.sweepAt ?? 0.2);
+    const sweep = easeInOutSine(clamp((k - sAt) / (1 - sAt), 0, 1));
     flapTo(d, h.top + Math.PI * u, W.amp ?? 0.9, dt);
-    d.yaw = h.yaw0 - side * (W.sweep ?? 1.2) * sweep;
+    d.yaw = h.yaw0 - side * (fx ? Math.min(W.sweep ?? 1.2, 0.9) : (W.sweep ?? 1.2)) * sweep;
     pose.spread[h.wi] = W.spread ?? 0.85;
     pose.spread[1 - h.wi] = 0.25;
     pose.spreadRate = 8;
@@ -2720,7 +2836,8 @@ export function makeString(name) {
         const prev = h.idx > 0 ? a.hits[h.idx - 1] : null;
         if (prev) prev.K.recover?.(d, a, prev, Math.min(1, k * 2), dt);
         h.K.windup(d, a, h, k, dt);
-        if (h.mode === 'a') tellPose(d, h.spec.tell, k, h.K.part);
+        // (a paw blow drawn by its own tell option, pawTells.js, says its colour itself)
+        if (h.mode === 'a' && !(h.look && h.look !== '0') && !(h.st?.look && h.st.look !== '0')) tellPose(d, h.spec.tell, k, h.K.part);
       } else {
         h.K.active(d, a, h, a.k, dt);
         // a hit that scatters hanging embers where it lands (spec.burst, bullets.js): each one

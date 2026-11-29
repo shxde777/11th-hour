@@ -6,6 +6,7 @@ import { batchRigid } from '../../render/rigidBatch.js';
 import { LET_GO, letGoRow, letGoUniforms } from '../../render/letGo.js';
 import { damp, lerp, clamp, turnToward, yawTo, angleDiff, wrapAngle } from '../../core/math.js';
 import { TELL, TELL_STYLE, RESULT, POSTURE, tellDefaults, dodgeOnly, isFlare } from '../../combat/rules.js';
+import { blackBody } from '../../combat/blackout.js';
 import { TUNING, SCALE } from './tuning.js';
 import { buildDrake, SHED } from './model.js';
 import { Rig, createPose, resetPose, NECK_MODE } from './rig/anim.js';
@@ -20,6 +21,7 @@ import { wallWind } from './wallReach.js';
 import { WyrmReact } from './react.js';
 import { CONTACT, contactOn } from '../../combat/contact.js';
 import { Incantation } from './incantation.js';
+import { fixOn } from './motionFix.js';
 import { Brood } from './brood.js';
 import { wyrmTopKnobs } from './faces.js';
 
@@ -34,6 +36,8 @@ const S = SCALE;
 const TARGETABLE = new Set(['waking', 'combat', 'staggered', 'airborne']);
 const POSTURE_STATES = new Set(['combat', 'staggered', 'airborne']);
 const PARTS = TUNING.partMult;
+// the fastest the yaw rate may grow (rad/s per s; the motion audit, motionFix.js): 0 to 3.2 rad/s in ~0.13 s
+const TURN_ACC = 25;
 // hurt volumes in model units (x SCALE): order matches _refreshHurt (four-legged drake, v0.4)
 const HURT = [
   ['head', 0.85], ['neck', 0.6], ['neck', 0.56], ['neck', 0.5],
@@ -612,7 +616,22 @@ export class Dragon {
   turnToward(target, rate, dt) {
     if (!Number.isFinite(target)) return;
     const before = this.yaw;
-    this.yaw = turnToward(this.yaw, target, rate * dt);
+    if (fixOn() && dt > 0) {
+      if (this._turnAt !== this.time) {
+        const fresh = this._turnAt !== undefined && this.time - this._turnAt < 2.5 * dt;
+        this._turnV0 = fresh ? this._turnV : 0;
+      }
+      const v0 = this._turnV0;
+      const diff = angleDiff(this.yaw, target), step = rate * dt;
+      const acc = Math.max(TURN_ACC, rate * 8), want = clamp(diff, -step, step) / dt;
+      const brake = want * v0 < 0 || Math.abs(want) < Math.abs(v0);
+      const a = brake ? 3 * acc : acc;
+      let v = clamp(want, v0 - a * dt, v0 + a * dt);
+      if (Math.abs(v * dt) > Math.abs(diff)) v = diff / dt;
+      this.yaw += v * dt;
+      this._turnV = v;
+      this._turnAt = this.time;
+    } else this.yaw = turnToward(this.yaw, target, rate * dt);
     if (Math.abs(angleDiff(before, this.yaw)) > 1e-4) this.pose.speed = Math.max(this.pose.speed, 1.2);
   }
 
@@ -1346,7 +1365,7 @@ export class Dragon {
         if (b.flashed || !dodgeOnly(b.tell)) continue;
         const W = b.tell === TELL.BLACK ? WARN_BLACK : WARN;
         const k = clamp((a.T - b.at) / Math.max(0.05, b.impactIn - lead), 0, 1);
-        const v = (W.from + (W.to - W.from) * k) * (b.tell === TELL.BLACK ? BLACK_BODY : 1);
+        const v = (W.from + (W.to - W.from) * k) * (b.tell === TELL.BLACK ? BLACK_BODY * blackBody() : 1);
         if (v > w) {
           w = v;
           black = b.tell === TELL.BLACK;
@@ -1361,7 +1380,7 @@ export class Dragon {
         this._warnAction = null;
       } else {
         const f = 1 - age / W.decay;
-        const v = W.spike * f * f * (this._warnTell === TELL.BLACK ? BLACK_BODY : 1);
+        const v = W.spike * f * f * (this._warnTell === TELL.BLACK ? BLACK_BODY * blackBody() : 1);
         if (v > w) {
           w = v;
           black = this._warnTell === TELL.BLACK;

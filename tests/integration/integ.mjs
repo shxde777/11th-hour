@@ -692,6 +692,10 @@ function steadyDefender(G) {
           stats.guards++;
         }
       }
+      // (the bot only guards: its presses keep the anti-mash wait from the release, the rule before ADR-299,
+      // so a re-press soon after letting go blocks as it did and never parries by accident, which sent the
+      // seeded fights another way; the player's own rule is checked by duel `parryrearm`)
+      if (g.player?.debug) g.player.debug.rearmFromUp = true;
       if (guardUntil > t) input.press(1);
       else if (guardUntil > 0) { guardUntil = -1; input.up(1); }
       return guardUntil > t;
@@ -2138,7 +2142,7 @@ async function scenarioStreakHud() {
     C.ghostep(4);
     C.riposte(5);
     C.chain(3);
-    assert(callText('ghostep') === 'GHOSTEP ×4' && callText('riposte') === 'RIPOSTE ×5' && callText('chain') === 'DEFLECT ×3', `counter off: the call-outs keep their counts (${callText('ghostep')} / ${callText('riposte')} / ${callText('chain')})`);
+    assert(callText('ghostep') === 'GHOSTEP ×4' && callText('riposte') === 'RIPOSTE ×5' && callText('chain') === 'PARRY ×3', `counter off: the call-outs keep their counts (${callText('ghostep')} / ${callText('riposte')} / ${callText('chain')})`);
     C.count(1, pt);
     frames(DT);
     const it0 = C.nums.find((c) => c.active && c.kind === 'count');
@@ -2203,7 +2207,7 @@ async function scenarioStreakHud() {
     C.ghostep(4);
     C.riposte(5);
     C.chain(3);
-    assert(callText('ghostep') === 'GHOSTEP' && callText('riposte') === 'RIPOSTE' && callText('chain') === 'DEFLECT ×3', `counter on: GHOSTEP / RIPOSTE keep their word, the streak's number is the counter's; DEFLECT keeps its string's count (${callText('ghostep')} / ${callText('riposte')} / ${callText('chain')})`);
+    assert(callText('ghostep') === 'GHOSTEP' && callText('riposte') === 'RIPOSTE' && callText('chain') === 'PARRY ×3', `counter on: GHOSTEP / RIPOSTE keep their word, the streak's number is the counter's; DEFLECT keeps its string's count (${callText('ghostep')} / ${callText('riposte')} / ${callText('chain')})`);
     // a flurry: the counter lets go of the hero and fades; its cut count ticks without a new pop
     p.debug.streak(4);
     frames(DT * 2);
@@ -3683,10 +3687,10 @@ async function scenarioDeflect() {
     assert(s.res.length === 5 && s.res.every((x) => x === RESULT.PARRIED) && s.hurt === 0, `every blow of the string deflected (taps of ${hold} s)`);
     assert(s.chains.join(',') === '1,2,3,4,5', `player:parry counts the chain up (${s.chains.join(',')})`);
   }
-  // the HUD turns the parry call-out into "DEFLECT ×N"
+  // the HUD turns the parry call-out into "PARRY ×N"
   const calls = ui.findAll((e) => e.classList?.contains('ab-call') && e.classList?.contains('on')).map((e) => e.textContent);
   out('   call-outs:', JSON.stringify(calls));
-  assert(calls.some((t) => /DEFLECT ×5/.test(t)), 'combat:deflectChain → a "DEFLECT ×N" call-out');
+  assert(calls.some((t) => /PARRY ×5/.test(t)), 'combat:deflectChain → a "PARRY ×N" call-out');
   // a successful deflect re-arms at once (player.rmb.chain): two blows only 0.3 s apart, each tapped in
   // time with the guard held 0.2 s, both deflect. Mashing (whiffed presses) still needs the full
   // re-arm: scenario PARRY's mashed RMB.
@@ -4704,7 +4708,9 @@ async function scenarioAblaze() {
   // firestorm, drakelings, wisps; no existing attack changed: without them it still hashes to 103cbc42)
   // (3c37e8c0 since ADR-223: the table gained the quick Snap swipe (its weight read through its switch, the
   // owner's pick a); no existing attack changed: without it it still hashes to c08725a9)
-  const BASE_ATTACKS = '3c37e8c0';
+  // (4838366d since ADR-281: the wisps cast their circle round the wyrm's feet, its r 2.6 → 10 m, as the
+  // drakelings'; no other attack changed: with the wisps' r at 2.6 it still hashes to 3c37e8c0)
+  const BASE_ATTACKS = '4838366d';
   const table0 = JSON.stringify(TUNING.attacks);
   M.setAblazeLook('b');
   const G = build();
@@ -6288,7 +6294,9 @@ async function scenarioCombos() {
         p.slashFx.onLine = () => lines++;
         for (let k = 0; k < n; k++) {
           if (k === n - 1) {
-            p.debug.teleport(c.x + fx * (c.r + 2), c.z + fz * (c.r + 2));
+            // (1.5 m off the body's front sphere, inside every hit's reach (2.1 - 2.3 m): at 2 m combo a's
+            // fifth hit only grazed the head 9 m up, and a 4 cm change of the wyrm's idle head made it miss)
+            p.debug.teleport(c.x + fx * (c.r + 1.5), c.z + fz * (c.r + 1.5));
             p.yaw = Math.atan2(c.x - p.position.x, c.z - p.position.z);
             lines = 0;
             G.watch = (nn, e) => { if (nn === 'player:hitDragon' && !hit) hit = { combo: p.atk?.def?.combo, t: p.atk?.t ?? NaN, def: p.atk?.def, guarded: e.guarded }; };
@@ -10920,6 +10928,11 @@ async function scenarioBroodBusy() {
   const { BULLET, CUE } = await imp('src/entities/dragon/bullets.js');
   const answerOf = (tell) => (tell === TELL.RED || tell === TELL.BLACK ? 'dodge' : 'guard');
   const lead = TUNING.flashLead, HM = BROOD.hold.max, LT = BROOD.late;
+  // (the motion before ADR-281's fixes, `?wyrmFix=0`: this scripted spell was tuned so one cue's hold runs
+  // out under it; the fixes' eased turns move the moves a frame or two and no cue waits out its hold. The
+  // brood's scheduling is the subject here, not the wyrm's motion)
+  const { setLook } = await imp('src/entities/enemies/duelist/lookSwitch.js');
+  setLook('wyrmFix', '0');
   const G = build();
   const { game } = G;
   fightSetup(G);
@@ -11033,6 +11046,7 @@ async function scenarioBroodBusy() {
   assert(ember === CUE.CLASH && orb === CUE.NEW, 'a red brood cue bars embers due beside it (a dud: CLASH), not orbs (they cue themselves)');
   B.clear();
   G.watch = null;
+  setLook('wyrmFix', null);
   return G;
 }
 
@@ -11134,7 +11148,16 @@ async function scenarioBrood() {
   circle = null;
   assert(d.debug.trigger('wisps') === true, 'Lab: wisps forced');
   run(G, 0.05, { passive: true });
-  assert(circle && circle.kind === 'jaws', 'the wisps incantation hangs before its jaws');
+  assert(circle && circle.kind === 'ground' && circle.under, 'the wisps incantation is a circle on the ground under the wyrm (no longer a seal hanging before its jaws)');
+  {
+    // it stays under the wyrm while it burns: the wyrm moved 3 m, the circle with it
+    const I2 = game.dragon.incantation, at = {};
+    game.dragon.position.x += 3;
+    run(G, 0.05, { passive: true });
+    const ok = I2.at(circle.id, at) && Math.hypot(at.x - game.dragon.position.x, at.z - game.dragon.position.z) < 0.05;
+    game.dragon.position.x -= 3;
+    assert(ok, `the circle follows the wyrm while it burns (${JSON.stringify(at)})`);
+  }
   const nw = BROOD.wisp.count[1];
   run(G, 10, { passive: true }, () => { p.hp = p.maxHp; return B.count('wisp') === 0 && spawns.length > 0; });
   G.watch = null;
@@ -15307,6 +15330,9 @@ async function scenarioWyrmHeld() {
   const { ATTACKS, bandWeight } = await imp('src/entities/dragon/attacks.js');
   const { WYRM_HELD } = await imp('src/entities/dragon/tuningMotion.js');
   const { setLook } = await imp('src/entities/enemies/duelist/lookSwitch.js');
+  // (ADR-223's colour pose on the paw blows as they shipped: the scythe and the leap draw their own, ADR-274)
+  setLook('pawBlue', '0');
+  setLook('pawRed', '0');
   const G = build();
   fightSetup(G);
   G.game.player.debug.noRiposte = true;
@@ -15365,6 +15391,8 @@ async function scenarioWyrmHeld() {
     const on = bandWeight(spec, d, s);
     assert(off === 0 && on > 0 && !!ATTACKS.snapSwipe?.string, `the snap swipe: weight ${off} with ?wyrmQuick=0, ${on} by default (the owner's pick)`);
   }
+  setLook('pawBlue', null);
+  setLook('pawRed', null);
   return G;
 }
 
@@ -15630,7 +15658,144 @@ async function scenarioPresence() {
   return last;
 }
 
+async function scenarioPawTells() {
+  out('\n== scenario PAWTELLS (the death\'s neck, the glint seen through the body, the paw blows\' options land on their cue) ==');
+  const { setLook } = await imp('src/entities/enemies/duelist/lookSwitch.js');
+  const { setGlintSeen, glintSeen } = await imp('src/entities/enemies/duelist/fx.js');
+  const { FIRE_SEEN, FIRE_KIND } = await imp('src/render/firePalettes.js');
+  const { ATTACKS, makeString } = await imp('src/entities/dragon/attacks.js');
+  const G = build();
+  fightSetup(G);
+  const { game } = G;
+  const d = game.dragon, p = game.player;
+  const deg = (r) => (r * 180) / Math.PI;
+  {
+    const f = game.fx.fire;
+    const kinds = () => { const o = new Set(); for (let i = 0; i < f.count; i++) o.add(f.data[i * 15 + 12]); return o; };
+    settle(G); f.clear?.();
+    const c = d.rig.pt.chest;
+    d.fx.tellFlash('normal', c.x, c.y, c.z);
+    const on = kinds(); f.clear?.();
+    setGlintSeen(false); d.fx.tellFlash('normal', c.x, c.y, c.z);
+    const off = kinds(); setGlintSeen(true); f.clear?.();
+    const SEEN = FIRE_KIND.steel + FIRE_SEEN;
+    assert(glintSeen() && on.has(SEEN) && !off.has(SEEN) && off.has(FIRE_KIND.steel), `a white glint's letters are drawn seen (kinds ${[...on].join('/')})`);
+    const src = f.blobMat.fragmentShader + f.blobMat.vertexShader;
+    assert(/vSeen/.test(src) && src.includes('max(clamp((sceneZ - vViewZ) / uSoft, 0.0, 1.0), vSeen)'), 'the blob shader lets a seen blob past the depth fade');
+  }
+  {
+    const { lookOf } = await imp('src/entities/enemies/duelist/lookSwitch.js');
+    const { pawBlueOf, pawRedOf } = await imp('src/entities/dragon/pawTells.js');
+    assert(lookOf('pawBlue', '0') === 'a' && lookOf('pawRed', '0') === 'a' && pawBlueOf({ tell: 'blue' }) === 'a' && pawBlueOf({ tell: 'normal' }) === '0' && pawRedOf() === 'a', 'the defaults: the scythe and the leap');
+  }
+  if (!ATTACKS.__pawBlue) {
+    TUNING.attacks.__pawBlue = { label: 'Overhead (blue)', tell: 'blue', phase: 1, hits: [{ kind: 'overhead', side: 1, tell: 'blue', windup: 0.7, active: 0.24, impact: 0.22, damage: 22, knockback: 3, lunge: 1.2 }], recovery: 1.2, cooldown: 0, weight: 0, range: [2.4, 5.4], maxAng: 0.9 };
+    ATTACKS.__pawBlue = makeString('__pawBlue');
+  }
+  const cases = [['pawBlue', '0', '__pawBlue'], ['pawBlue', 'a', '__pawBlue'], ['pawBlue', 'b', '__pawBlue'], ['pawBlue', 'c', '__pawBlue'], ['pawRed', '0', 'stomp'], ['pawRed', 'a', 'stomp'], ['pawRed', 'b', 'stomp']];
+  for (const [sw, opt, name] of cases) {
+    setLook(sw, opt); settle(G); place(G, name === 'stomp' ? 3.4 : 4.4, 0.1); p.debug.god = false;
+    let flashT = -1, hurtT = -1, bad = false; const t0 = game.time;
+    G.watch = (n, e) => { if (n === 'combat:flash' && e?.source === 'dragon' && !e.hazard && flashT < 0) flashT = game.time - t0; if (n === 'player:hurt' && hurtT < 0) hurtT = game.time - t0; };
+    d.brain.startAction(ATTACKS[name]);
+    for (let i = 0; i < Math.round(4 / DT); i++) { G.tick(DT); if (!Number.isFinite(d.rig.pt.arms[0].toe.y + d.rig.pt.arms[1].toe.y + d.rig.pt.head.y + d.position.x)) bad = true; if (!d.brain.action) break; }
+    G.watch = null; p.debug.heal(); setLook(sw, null);
+    const late = hurtT - (flashT + TUNING.flashLead);
+    assert(!bad && flashT > 0 && hurtT > 0 && Math.abs(late) <= 0.12, `${sw}=${opt}: it lands on its cue (${late.toFixed(2)} s off), no NaN`);
+  }
+  delete ATTACKS.__pawBlue; delete TUNING.attacks.__pawBlue;
+  {
+    settle(G); place(G, 9, 0.3); const R = d.rig, n = R.neck.n; run(G, 0.5, { passive: true });
+    const y0 = R.pt.head.y; let hinge = 0, kink = 0, peak = -1e9;
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), hf = new THREE.Vector3();
+    d.debug.kill();
+    for (let i = 0; i < Math.round(2.4 / DT); i++) {
+      G.tick(DT);
+      a.subVectors(R.neck.p[n], R.neck.p[n - 1]).normalize(); hf.copy(R.pt.headFwd).normalize();
+      hinge = Math.max(hinge, deg(Math.acos(Math.max(-1, Math.min(1, a.dot(hf))))));
+      for (let j = 1; j < n; j++) { a.subVectors(R.neck.p[j], R.neck.p[j - 1]).normalize(); b.subVectors(R.neck.p[j + 1], R.neck.p[j]).normalize(); kink = Math.max(kink, deg(Math.acos(Math.max(-1, Math.min(1, a.dot(b)))))); }
+      peak = Math.max(peak, R.pt.head.y);
+    }
+    assert(hinge <= 40 && kink <= 35 && peak - y0 <= 1.2, `the death's neck: no hinge (${hinge.toFixed(0)}° <= 40), no kink (${kink.toFixed(0)}° <= 35), no fling (${(peak - y0).toFixed(2)} m <= 1.2)`);
+  }
+  return G;
+}
+
+async function scenarioWyrmNeck() {
+  out('\n== scenario WYRMNECK (opt-in probe: the neck and head rolling about their own bones, death and breath) ==');
+  const { makeNeckProbe } = await import(pathToFileURL(`${ROOT}/tests/integration/wyrmNeckProbe.mjs`).href);
+  let G = null;
+  const kill = (setup) => (G, d, ff) => { settle(G); setup(G, d, ff); d.debug.kill(); };
+  const go = (label, fn, o) => {
+    G = build(); fightSetup(G);
+    const d = G.game.dragon; G.game.player.debug.noRiposte = true; G.game.player.debug.god = true;
+    const ff = (secs) => { for (let i = 0; i < Math.round(secs / DT); i++) G.tick(DT); };
+    const P = makeNeckProbe({ THREE, G, DT });
+    P.print(out, P.measure(label, () => fn(G, d, ff), o), false);
+  };
+  go('death', kill((G) => place(G, 9, 0.3)), { secs: 3.2, every: 2 });
+  return G;
+}
+
+async function scenarioWyrmNeckFix() {
+  out('\n== scenario WYRMNECKFIX (the death never wrings the neck; the breath rears and strikes without a snap) ==');
+  const { makeNeckProbe } = await import(pathToFileURL(`${ROOT}/tests/integration/wyrmNeckProbe.mjs`).href);
+  const { makeWyrmMotion } = await import(pathToFileURL(`${ROOT}/tests/integration/wyrmMotion.mjs`).href);
+  const { ATTACKS } = await imp('src/entities/dragon/attacks.js');
+  const fresh = () => { const G = build(); fightSetup(G); G.game.player.debug.noRiposte = true; G.game.player.debug.god = true; return G; };
+  const ff = (G, secs) => { for (let i = 0; i < Math.round(secs / DT); i++) G.tick(DT); };
+  const CASES = [
+    ['at its side', (G) => { place(G, 9, 1.6); ff(G, 0.8); }],
+    ['behind it', (G) => { place(G, 9, 2.8); ff(G, 0.8); }],
+    ['in the plunge', (G, d) => { place(G, 5, 0.2); d.debug.postureBreak(); ff(G, 0.8); d.brain.plunged({ heavy: true }); ff(G, 0.3); }],
+    ['mid tail swipe', (G, d) => { place(G, 6, 3); d.brain.startAction(ATTACKS.tail); ff(G, 1.0); }],
+    ['mid leap', (G, d) => { place(G, 8, 0.2); d.brain.startAction(ATTACKS.leap); ff(G, 1.0); }],
+  ];
+  let G = null;
+  for (const [name, setup] of CASES) {
+    G = fresh(); const d = G.game.dragon; const P = makeNeckProbe({ THREE, G, DT });
+    const r = P.measure(name, () => { settle(G); setup(G, d); d.debug.kill(); }, { secs: 3.2, print: false });
+    const worst = Math.max(...r.rollMax.map((v) => Math.abs(v))), path = Math.max(...r.path);
+    assert(worst <= 110 && path <= 200, `killed ${name}, no neck joint nor the head rolls past 110°/s (${worst.toFixed(0)}) or 200° in all (${path.toFixed(0)})`);
+  }
+  G = fresh(); const d = G.game.dragon;
+  const A = makeWyrmMotion({ THREE, G, DT, SCALE, place, settle });
+  const br = A.measure('breath', () => { settle(G); place(G, 11, 0.1); d.brain.startAction(ATTACKS.breath); }, { secs: 9, done: () => !d.brain.action });
+  assert(br.pop.head < 20 && br.speed.head < 40 && br.hinge < 58, `the breath rears and strikes without a snap (${br.pop.head.toFixed(1)} < 20 m/s, ${br.speed.head.toFixed(0)} < 40, ${br.hinge.toFixed(0)}° < 58)`);
+  return G;
+}
+
+async function scenarioWyrmFix() {
+  out('\n== scenario WYRMFIX (the motion audit fixes: wings out of the ground, no teleports, the head on its neck, a smooth tail, planted landings) ==');
+  const { makeWyrmMotion } = await import(pathToFileURL(`${ROOT}/tests/integration/wyrmMotion.mjs`).href);
+  const { setLook } = await imp('src/entities/enemies/duelist/lookSwitch.js');
+  const { ATTACKS } = await imp('src/entities/dragon/attacks.js');
+  const G = build(); fightSetup(G);
+  const { game } = G; const d = game.dragon, p = game.player;
+  p.debug.noRiposte = true; p.debug.god = true;
+  const A = makeWyrmMotion({ THREE, G, DT, SCALE, place, settle });
+  const move = (name, dist = 5.5, ang = 0.1) => A.measure(name, () => {
+    settle(G);
+    const ph = Math.max(1, TUNING.attacks[name]?.phase ?? ATTACKS[name].phase ?? 1);
+    if (d.phase !== ph) d.enterPhase(ph);
+    d.hazards?.clear?.(); d.brood?.clear?.(); place(G, dist, ang); d.brain.startAction(ATTACKS[name]);
+  }, { secs: 14, done: () => !d.brain.action });
+  setLook('wyrmFix', '0'); const wb0 = move('wingBuffet');
+  setLook('wyrmFix', null); const wb = move('wingBuffet');
+  assert(wb0.under > 1 && wb.under <= 0.15, `the wing buffet's wings stay out of the ground (${wb.under.toFixed(2)} m; ?wyrmFix=0: ${wb0.under.toFixed(2)} m)`);
+  const cf = move('cinderFlurry');
+  assert(cf.pop.head < 80 && cf.pop.paw < 140 && cf.pop.foot < 80 && cf.hinge < 72 && cf.tailK < 50 && cf.under <= 0.15, `cinder flurry: no teleport, head on neck, smooth tail`);
+  const db = move('diveBomb', 11, 0);
+  assert(db.under <= 0.15 && db.slide <= 0.2 && db.hinge < 72, `dive bomb: snout clear (${db.under.toFixed(2)}), feet plant (${db.slide.toFixed(2)} m)`);
+  const de = A.measure('death', () => { settle(G); place(G, 9, 0.3); d.debug.kill(); }, { secs: 3 });
+  assert(de.under <= 0.15 && de.hinge < 45, `death: clear (${de.under.toFixed(2)} m), head on neck (${de.hinge.toFixed(0)}°)`);
+  const wk = A.measure('wake', () => { d.debug.reset(); run(G, 0.5, { passive: true }); place(G, 12, 0); d.debug.wake(); }, { secs: 6, done: () => d.state === 'combat' && !d.brain.action });
+  assert(de.slide <= 0.15 && wk.slide <= 0.15, `death and wake feet stay planted (${de.slide.toFixed(2)} / ${wk.slide.toFixed(2)} m ≤ 0.15)`);
+  return G;
+}
+
 const SCENARIOS = {
+  wyrmneck: scenarioWyrmNeck,
   wyrmhead: scenarioWyrmHead,
   wyrmanatomy: scenarioWyrmAnatomy,
   wyrmaudit: scenarioWyrmAudit,
@@ -15717,9 +15882,31 @@ const SCENARIOS = {
   breach: scenarioBreach,
   forestedge: scenarioForestEdge,
   probe: scenarioProbe,
+  // (last: their Math.random draws shift no other scenario's seeded run)
+  pawtells: scenarioPawTells,
+  wyrmfix: scenarioWyrmFix,
+  wyrmneckfix: scenarioWyrmNeckFix,
 };
+// (one parry, ADR-279: ?parry=one, the default, makes every parry perfect. These scenarios press a PLAIN parry on purpose
+// (a perfect one would lock the blades, break him, or send a shot back): they run with ?parry=two)
+{
+  const RULES = await imp('src/combat/rules.js');
+  for (const k of ['timestep', 'bullets']) {
+    const f = SCENARIOS[k];
+    if (typeof f !== 'function') continue;
+    SCENARIOS[k] = async () => {
+      const m0 = RULES.PARRY_KIND.mode;
+      RULES.setParryKind('two');
+      try {
+        return await f();
+      } finally {
+        RULES.setParryKind(m0);
+      }
+    };
+  }
+}
 const runs = [];
-const OPT_IN = new Set(['probe', 'strategy', 'wyrmaudit', 'wyrmanatomy', 'wyrmhead']); // run only when named
+const OPT_IN = new Set(['probe', 'strategy', 'wyrmaudit', 'wyrmanatomy', 'wyrmhead', 'wyrmmotion', 'wyrmneck']); // run only when named
 // GCD_SKIP: scenarios left out of `all` because the caller runs them beside this process
 const SKIP = new Set((process.env.GCD_SKIP || '').split(',').filter(Boolean));
 for (const name of SKIP) if (!SCENARIOS[name]) { out(`GCD_SKIP: unknown scenario '${name}'`); process.exit(2); }

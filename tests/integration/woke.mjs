@@ -1095,7 +1095,7 @@ async function scenarioPace() {
       if (ST.gear) d.debug.setGear(ST.gear, true);
       Math.random = mulberry32(seed * 7 + ph + (ST.gear === 2 ? 101 : 0));
       const flashes = [], acts = [], cats = {}, busyT = [];
-      let frames = 0, peakFire = 0;
+      let frames = 0, peakFire = 0, bent = 0;
       const s0 = { ...(d.brain.stats ?? {}) };
       G.watch = (n, e) => {
         if (n === 'combat:flash' && (e?.source === 'dragon' || e?.source === 'world')) flashes.push([game.time, e.tell, e.attack, e.source]);
@@ -1119,6 +1119,11 @@ async function scenarioPace() {
         }
         game.mouseGround.set(d.position.x, 0, d.position.z);
         G.tick(DT);
+        // (THE BEND, phase 2: a parried shot sent back makes him bend under it, and he cues nothing meanwhile)
+        if (d.brain.react?.kind === 'bend') {
+          bent += DT;
+          if (frames % 6 === 0) busyT.push(game.time);
+        }
         peakFire = Math.max(peakFire, game.fx.fire.count ?? 0);
         if (d.brain.pendingPhase > ph) d.brain.pendingPhase = 0;
         // (his bar must not run out under the defender's riposte-less guard: kept full)
@@ -1148,7 +1153,7 @@ async function scenarioPace() {
       for (const x of flashes) if (answer(x[1]) === 'dodge') dodges++;
       const st = d.brain.stats ?? {};
       const dlt = (k) => (st[k] ?? 0) - (s0[k] ?? 0);
-      rows.push({ seed, ph: si, tag: ST.tag, T, cues: flashes.length, perMin: (flashes.length * 60) / T, gapMax, gapAt, cats, picks: acts.length, conflicts, conflictAt, dodge: dodges / (flashes.length || 1), holds: dlt('holds'), feints: dlt('feints'), links: dlt('links'), peakFire });
+      rows.push({ seed, ph: si, tag: ST.tag, T, cues: flashes.length, perMin: (flashes.length * 60) / Math.max(1, T - bent), bent, gapMax, gapAt, cats, picks: acts.length, conflicts, conflictAt, dodge: dodges / (flashes.length || 1), holds: dlt('holds'), feints: dlt('feints'), links: dlt('links'), peakFire });
     }
   }
   out(`   ${SECS} s per phase, seeds ${SEEDS.join(', ')}`);
@@ -1258,6 +1263,8 @@ async function scenarioRebuild() {
   const LS = await imp('src/entities/enemies/duelist/lookSwitch.js');
   const MM = await imp('src/entities/enemies/wokenOne/moves.js');
   const LK = await imp('src/entities/enemies/wokenOne/look.js');
+  LS.setLook('oneRef', '0');
+  LS.setLook('oneRefMove', '0');
   assert(LS.PICKED?.oneBody === 'b' && !LS.PENDING.includes('oneBody'), '?oneBody= is the owner\'s pick, b, the open coat (PICKED, not PENDING; 2026-11-26)');
   // ---- the figure
   for (const v of ['a', 'b', 'c']) {
@@ -1432,6 +1439,8 @@ async function scenarioRebuild() {
     }
   } catch (e) { assert(false, `the rebuilt moves: ${e.stack}`); }
   LS.setLook('oneMoves', null);
+  LS.setLook('oneRef', null);
+  LS.setLook('oneRefMove', null);
 }
 
 // ================================================================== scenario: looks
@@ -2518,6 +2527,8 @@ function gunAudit(list = ['twoThunders', 'ironRain', 'ironLeap', 'closeIron', 't
 async function scenarioLine() {
   out('\n== scenario LINE (?oneMoves=b: straight blows on the line, kicks held straight, short blows that reach, the sweep, the guns) ==');
   const LS = await imp('src/entities/enemies/duelist/lookSwitch.js');
+  LS.setLook('oneRef', '0');
+  LS.setLook('oneRefMove', '0');
   try {
     // the timings: b plays every move as a does
     const diff = [];
@@ -2585,6 +2596,8 @@ async function scenarioLine() {
     assert(false, `LINE: ${e.stack}`);
   }
   LS.setLook('oneMoves', null);
+  LS.setLook('oneRef', null);
+  LS.setLook('oneRefMove', null);
 }
 
 /** GUNFX (ADR-253): the redrawn shots and bolts (`?oneGunFx`, `?oneBoltFx`) draw without a bad number, on
@@ -2991,8 +3004,56 @@ const S = {
   looks: scenarioLooks,
   rebuild: scenarioRebuild,
   herolike: scenarioHeroLike,
+  oneref: scenarioOneRef,
   scenes: scenarioScenes,
 };
+
+async function scenarioOneRef() {
+  out('\n== scenario ONEREF (ADR-296: ?oneRef / ?oneRefMove: the reference pack\'s look and poses, never a time or an effect) ==');
+  const LS = await imp('src/entities/enemies/duelist/lookSwitch.js');
+  const { WOKEN_KIT } = await imp('src/entities/enemies/wokenOne/wokenOne.js');
+  const MM = await imp('src/entities/enemies/wokenOne/moves.js');
+  const PS = await imp('src/entities/enemies/wokenOne/poses.js');
+  const GR = await imp('src/entities/enemies/wokenOne/tuning.js');
+  const rnd = (s) => () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const key = (A) => JSON.stringify([A.end, A.recoveryStart, A.hits, A.beats.map((b) => [b.index, b.start, b.impact, b.end, b.W, b.H, b.A, b.S, b.F, b.close, b.flash, b.feint, b.last, b.def.windup, b.def.tell, b.def.damage, b.def.zone, b.def.dash, b.def.travel, b.def.lift])]);
+  let n = 0; const diff = [];
+  for (const mv of ['0', 'a', 'b']) {
+    LS.setLook('oneMoves', mv);
+    for (const name of MOVE_NAMES) {
+      const def = MOVES[name];
+      for (const [ph, gear] of [[1, 1], [1, 2], [2, 1], [3, 1]]) {
+        if (def.transition && ph !== def.phase) continue;
+        for (let s = 1; s <= 4; s++) {
+          const opts = def.streak ? { count: 2 + s } : null;
+          GR.GEARED.now = gear;
+          LS.setLook('oneRefMove', '0'); const a = realise(name, ph, rnd(s * 7919), opts);
+          LS.setLook('oneRefMove', 'a'); const b = realise(name, ph, rnd(s * 7919), opts);
+          if (!a || !b) continue; n++;
+          if (key(a) !== key(b) || JSON.stringify(a.draws) !== JSON.stringify(b.draws)) diff.push(`${name} p${ph}g${gear}`);
+        }
+      }
+    }
+  }
+  GR.GEARED.now = 1; LS.setLook('oneRefMove', null); LS.setLook('oneMoves', null);
+  assert(!diff.length && n > 1500, `${n} realisations time identically with ?oneRefMove on and off`);
+  LS.setLook('oneRef', 'a'); LS.setLook('oneRefMove', 'a');
+  const G = build(SEED + 5); duel(G, { dist: 4, ai: true, form: 1 });
+  const d = G.game.dragon; const D = d.rig.root.userData.dress; const seen = [];
+  for (const ph of [1, 2, 3]) { d.debug.setPhase(ph); run(G, 1.5); seen.push([d.position.x, d.position.z, d._tip.x, d._hand.y].every(Number.isFinite)); }
+  d.debug.setPhase(1); d.debug.setAI(false); run(G, 2);
+  const low = Math.min(...d.rig.coat.map((C) => { C.segs[1].updateWorldMatrix(true, true); return new THREE.Box3().setFromObject(C.segs[1]).min.y; }));
+  LS.setLook('oneRef', null); LS.setLook('oneRefMove', null);
+  assert(seen.every(Boolean) && D.ref === true && D.guns.length === 4 && low > 0.02 && low < 0.2, `?oneRef=a builds clean (guns ${D.guns.length}, hem ${low.toFixed(2)} m)`);
+  const K = WOKEN_KIT;
+  LS.setLook('oneRef', '0'); const off = [K.printOwn, K.printShade];
+  LS.setLook('oneRef', 'a'); const on = [K.printOwn, K.printShade];
+  LS.setLook('oneRefInk', 'a'); const flat = [K.printOwn, K.printShade];
+  LS.setLook('oneRefInk', 'b'); const lit = [K.printOwn, K.printShade];
+  LS.setLook('oneRefInk', '0'); const silver = [K.printOwn, K.printShade];
+  LS.setLook('oneRefInk', null); LS.setLook('oneRef', null);
+  assert(off.join() === '0,0' && on.join() === '1,1' && flat.join() === '1,0' && lit.join() === '1,1' && silver.join() === '0,0', `?oneRefInk controls printOwn/printShade`);
+}
 const OPT_IN = new Set(['smoke', 'cost', 'strategy', 'audit', 'guns', 'probe']);
 const list = SCEN === 'all' ? Object.keys(S).filter((k) => !OPT_IN.has(k)) : SCEN.split(',');
 if (process.env.GCD_LOOKS) {

@@ -5,6 +5,17 @@ verification, open issues / next steps. Keep entries short; link commits/PRs whe
 
 ---
 
+## 2026-11-29 — Isolated Port (Phase 2): Boss Rebuilds, Cinder Wyrm Fixes & Blackout/RedTrail FX
+
+**Goal:** integrate remaining non-colliding updates from `gcd-main` / `eshin087/gcd` commits `#196–#223` without overriding `11th hour`'s Armory Studio shaders, custom weapon movesets/stances, parry/deathblow rules, Elden RPG progression/mount, or boss reward unlocks.
+
+- **Blackout, BlackImpact, RedTrail & Seen Glints (`combat/blackout.js`, `blackImpact.js`, `redTrail.js`, `pipeline.js`, `tells.js`, `fireField.js`, `firePalettes.js`, `duelist/fx.js`, `thousandFox/beam.js`, `lab.js`):** added `uBlack` final-pass grade + pale tell styling, black-blow ground impacts on hit or miss, red blade crescents, and `FIRE_SEEN` (`vSeen`) so white/blue glints read clearly through geometry, while preserving `uArmoryMode` and `uArmoryStudio`.
+- **Halcyon, Xin Yi & Varr Nihil Reference Rebuilds (`halcyon/*`, `wokenOne/*`, `starlessLord/*`, `materials.js`, `main.js`, `lookSwitch.js`):** ported `halRef`/`halRefMove`/`halZip`/`halAscii` (`letterBold`), `oneRef`/`oneRefMove`/`oneRefInk`/`oneRefBuild` (`uArtOwn`, `printOwn`, `printShade`), and `lordRef`/`lordRefMove`, preserving `halcyon.js` `skybreakCut` reward and `wokenOne/tuning.js` clean duplicate-free keys.
+- **Cinder Wyrm Motion & Paw Tells (`dragon/*`, `dragon/rig/*`):** added `motionFix.js`, `pawTells.js` (`pawBlue` scythe / `pawRed` leap), neck roll fixes, and `TURN_ACC`, preserving Paper Double decoy targeting in `dragon.js`.
+- **Verification:** verified via `pawtells`, `wyrmfix`, `wyrmneckfix`, `blackout`, `halref`, `lordref`, `oneref`, `city`, `lord`, `woke`, `fox`, `duel`, `integ`, `records`, `cost`, `glyphcheck`, `changelogcheck`, and `npm run build`.
+
+---
+
 ## 2026-11-29 — Isolated Port (Phase 1): Costume 11 (`ref11`), Presence & Parry Re-arm Fix
 
 **Goal:** bring over Costume 11 (`ref11` + `inlay` + `presence`) and the parry press re-arm fix from `gcd-main` cleanly without altering `DEFAULT_LOOK = 'shroud'`, existing Armory sets, or custom weapon stances/combat mechanics.

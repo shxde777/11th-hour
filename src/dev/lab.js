@@ -1,5 +1,5 @@
 import { CONFIG } from '../core/config.js';
-import { DEFENSE, TELL } from '../combat/rules.js';
+import { DEFENSE, TELL, PARRY_KIND, setParryKind } from '../combat/rules.js';
 import { ARTS } from '../entities/player/flurry.js';
 import { el, setText, setClass, button, slider, section } from './labDom.js';
 import { injectLabStyle } from './labStyle.js';
@@ -16,11 +16,15 @@ import { IMPACT } from '../combat/impact.js';
 import { STREAK_FX, setPerfectMode, perfectMode } from '../combat/streak.js';
 import { RIP_MODES, ripMode, setRipMode } from '../entities/player/timeRip.js';
 import { DB_FX, getDbFx, setDbFx } from '../combat/deathblowFx.js';
-import { DB_READ, dbReadMode, setDbRead } from '../entities/player/deathblow.js';
+import { DB_READ, dbReadMode, setDbRead, DB_LOCK, dbLockMode, setDbLock } from '../entities/player/deathblow.js';
 import { STRIKE_GAP, strikeGapMode, setStrikeGap } from '../entities/enemies/duelist/strikeGap.js';
 import { PARRY_CLASH, parryClashMode, setParryClash } from '../combat/perfectFx.js';
 import { BLUE_TELL_LOOK, blueTellMode, setBlueTell } from '../entities/enemies/duelist/fx.js';
 import { DB_MATRIX, getDbMatrix, setDbMatrix } from '../combat/deathblowMatrix.js';
+import { BLACK, getBlack, setBlack } from '../combat/blackout.js';
+import { RED_TRAIL, getRedTrail, setRedTrail } from '../combat/redTrail.js';
+import { BLACK_IMPACT, getBlackImpact, setBlackImpact } from '../combat/blackImpact.js';
+import { PRESENCE_IDS, presenceMode, setPresence } from '../entities/player/presence.js';
 import { DB_SFX, getDbSfx, setDbSfx } from '../audio/deathblowSfx.js';
 import { PARRY_FX, parryFxMode, setParryFx, parryGrowMode, setParryGrow } from '../combat/parrySparks.js';
 import { RIPOSTE_CUT, riposteMode, setRiposteMode } from '../entities/player/riposteCut.js';
@@ -1364,7 +1368,7 @@ export class Lab {
       setDbFx(M[(M.indexOf(getDbFx()) + 1) % M.length]);
       this._syncCutBtns();
     });
-    this.ui.dbfxBtn.title = "the deathblow's hit effect (?dbfx=): a Steel Bloom (orange heat bloom, sparks, embers), b Shatter Web (long cut-lines through him that snap on the finisher), c Storm Crack (lightning crawling over him, a bolt on the finisher), d Gold Crescent (gold arcs along each swing)";
+    this.ui.dbfxBtn.title = "the deathblow's hit effect (?dbfx=): e Weight (the default: short steel bite, exit out of his back, blood, slow heavy finisher), a Steel Bloom, b Shatter Web, c Storm Crack, d Gold Crescent";
     this.ui.dbreadBtn = button(stkGrid, `dbread ${dbReadMode()}`, () => {
       const M = DB_READ.opts;
       setDbRead(M[(M.indexOf(dbReadMode()) + 1) % M.length]);
@@ -1389,6 +1393,37 @@ export class Lab {
       this._syncCutBtns();
     });
     this.ui.blueTellBtn.title = "a duelist's blue (parry) tell (?blueTell=; ADR-264): a = a small cross on his blade dyed blue (no rays, no ring), 0 = the big white star with its ring";
+    this.ui.parryKindBtn = button(stkGrid, `parry ${PARRY_KIND.mode}`, () => {
+      const M = PARRY_KIND.opts;
+      setParryKind(M[(M.indexOf(PARRY_KIND.mode) + 1) % M.length]);
+      this._syncCutBtns();
+    });
+    this.ui.parryKindBtn.title = "one parry or two (?parry=; ADR-279): one (the default) = every parry is a perfect parry anywhere in the window; two = a press 0.20 - 0.22 s early is a plain parry";
+    this.ui.dbLockBtn = button(stkGrid, `dbLock ${dbLockMode()}`, () => {
+      const M = DB_LOCK.opts;
+      setDbLock(M[(M.indexOf(dbLockMode()) + 1) % M.length]);
+      this._syncCutBtns();
+    });
+    this.ui.dbLockBtn.title = "a perfect parry of a blue blow that would cross the blades (?dbLock=; ADR-280): combo, the deathblow combo takes it (he recoils, the combo follows); lock, the blade lock as before. Read at the parry";
+    this.ui.blackBtn = button(stkGrid, `black ${getBlack()}`, () => {
+      const M = BLACK.opts;
+      setBlack(M[(M.indexOf(getBlack()) + 1) % M.length]);
+      this.game.blackout?.clear();
+      this._syncCutBtns();
+    });
+    this.ui.blackBtn.title = "a black (charged) blow's look (?black=; ADR-271): 0 = the violet eclipse, body and flare as before; a = the blackout: the picture drains to dark grey over the last 0.3 s before the cue, the boss stays lit with a white point on the striking part, colour snaps back on the strike; b = as a, the dark builds through the whole charge; c = as a, darker. Default b (the owner's pick)";
+    this.ui.blackImpactBtn = button(stkGrid, `blackImpact ${getBlackImpact()}`, () => {
+      const M = BLACK_IMPACT.opts;
+      setBlackImpact(M[(M.indexOf(getBlackImpact()) + 1) % M.length]);
+      this._syncCutBtns();
+    });
+    this.ui.blackImpactBtn.title = "a black blow's landing (?blackImpact=; ADR-271): a (the default) = hit or miss, it lands with a blast: a crater, what stands near breaks, a shock front of dust, a hard shake, a held frame, an explosion's sound; 0 = only what its move did before";
+    this.ui.redTrailBtn = button(stkGrid, `redTrail ${getRedTrail()}`, () => {
+      const M = RED_TRAIL.opts;
+      setRedTrail(M[(M.indexOf(getRedTrail()) + 1) % M.length]);
+      this._syncCutBtns();
+    });
+    this.ui.redTrailBtn.title = "a red blow's blade trail (?redTrail=; ADR-271): 0 = none (as before); a (the default, the owner's pick) = from the red flare on, every cut leaves a thin red crescent just outside its edge (~0.2 s); b = the same, longer (~0.45 s). Blades only";
     this.ui.dbmatrixBtn = button(stkGrid, `dbmatrix ${getDbMatrix()}`, () => {
       const M = DB_MATRIX.opts;
       setDbMatrix(M[(M.indexOf(getDbMatrix()) + 1) % M.length]);
@@ -1529,6 +1564,7 @@ export class Lab {
       ['endbeat', BEAT_IDS, setBeat, 'beatBtns', 'when the ending slash comes: beat = a short pause after the swing, 0 = as it ends (?endbeat=)', (m) => m],
       ['feel', FEEL_IDS, setFeel, 'feelBtns', "the swings' feel: prod = as it ships, snap = crisp, weight = grounded, flow = fluid; the same moves on another clock, each with its own free hand (?feel=)", (m) => (m === '0' ? 'prod' : m)],
       ['offhand', OFFHAND_IDS, setOffHand, 'offHandBtns', "the free hand in a one-handed swing: auto = the feel's own, prod = as it ships, side = loose at his side, back = behind his back, quiet = its gestures pulled in (?offhand=)", (m) => (m === '0' ? 'prod' : m)],
+      ['presence', PRESENCE_IDS, (m) => setPresence(m), 'presenceBtns', 'the outfit presence (costume 11 only, ADR-291): look = its own (the sway and one wisp, the default); wisp = one wisp circling him; wisps = faint letters drifting off the cloak hem; sway = a heavy cloak on the wind; aura = a violet pulse on heavy hits and the finisher; off = none (?presence=)', (m) => m],
       ['clash', CLASH_IDS, setClashMode, 'clashBtns', "the clash dance against the duelists (?clash=): dance = parries in a row inside one of his moves pay more posture each (x1, x1.25, x1.5, x1.75), their ring rises a little, and his posture recovers more slowly as his health drops; dance is the default; old = the numbers before (?clash=0). Read at each parry", (m) => (m === '0' ? 'old' : m)],
       ['contact', CONTACT_IDS, setContactMode, 'contactBtns', "where blows meet (?contact=, ADR-259): a = every hit, block and guard is drawn ON what it strikes (the edge bites in, a fist lands on the body; held through the freeze, a heavy longer, then the swing carries on), the sparks at the meeting, and the body hit answers by where it was struck; b = a, and a boss's blow that would fall short is reached into (his drawn body eases into it, feet planted): the default, the owner's pick; c = b, and past the reach his whole drawn body steps in; old = as before. Read at each contact", (m) => (m === '0' ? 'old' : m === 'b' ? 'b reach' : m === 'c' ? 'c step' : m)],
     ]) {
@@ -1657,6 +1693,7 @@ export class Lab {
     for (const { m, el: b } of this.ui.mysticBtns ?? []) setClass(b, 'on', mysticMode() === m);
     for (const { m, el: b } of this.ui.slashBtns ?? []) setClass(b, 'on', slashMode() === m);
     for (const { m, el: b } of this.ui.offHandBtns ?? []) setClass(b, 'on', offHandMode() === m);
+    for (const { m, el: b } of this.ui.presenceBtns ?? []) setClass(b, 'on', presenceMode() === m);
     for (const { m, el: b } of this.ui.feelBtns ?? []) setClass(b, 'on', feelMode() === m);
     for (const { m, el: b } of this.ui.comboBtns ?? []) setClass(b, 'on', comboMode() === m);
     for (const { m, el: b } of this.ui.counterBtns ?? []) setClass(b, 'on', counterMode() === m);
@@ -1670,9 +1707,14 @@ export class Lab {
     if (this.ui.riposteBtn) this.ui.riposteBtn.textContent = `riposte ${riposteMode()}`;
     if (this.ui.dbfxBtn) this.ui.dbfxBtn.textContent = `dbfx ${getDbFx()}`;
     if (this.ui.dbreadBtn) this.ui.dbreadBtn.textContent = `dbread ${dbReadMode()}`;
+    if (this.ui.dbLockBtn) this.ui.dbLockBtn.textContent = `dbLock ${dbLockMode()}`;
+    if (this.ui.parryKindBtn) this.ui.parryKindBtn.textContent = `parry ${PARRY_KIND.mode}`;
     if (this.ui.strikeGapBtn) this.ui.strikeGapBtn.textContent = `strikeGap ${strikeGapMode()}`;
     if (this.ui.parryClashBtn) this.ui.parryClashBtn.textContent = `parryClash ${parryClashMode()}`;
     if (this.ui.blueTellBtn) this.ui.blueTellBtn.textContent = `blueTell ${blueTellMode()}`;
+    if (this.ui.blackBtn) this.ui.blackBtn.textContent = `black ${getBlack()}`;
+    if (this.ui.redTrailBtn) this.ui.redTrailBtn.textContent = `redTrail ${getRedTrail()}`;
+    if (this.ui.blackImpactBtn) this.ui.blackImpactBtn.textContent = `blackImpact ${getBlackImpact()}`;
     if (this.ui.dbmatrixBtn) this.ui.dbmatrixBtn.textContent = `dbmatrix ${getDbMatrix()}`;
     if (this.ui.dbsfxBtn) this.ui.dbsfxBtn.textContent = `dbsfx ${getDbSfx()}`;
     if (this.ui.burstBtn) this.ui.burstBtn.textContent = `burst ${burstLevel()}`;

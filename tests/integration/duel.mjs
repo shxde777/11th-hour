@@ -990,7 +990,10 @@ async function scenarioClash() {
   const late = d.takeHit({ damage: 30, part: 'body', heavy: false, poise: 5, point: { x: d.position.x, y: 1.2, z: d.position.z } });
   assert(wasAct && late === 0 && d.hp === hpB && d.mode === 'react' && ['ward', 'wardR', 'wardHigh'].includes(d.brain.react?.kind), `late in it he breaks the recovery off into his guard (${late} damage; ${d.brain.react?.kind})`);
   settle(G, 8);
-  // (6) the blade lock: the two close to the lock's distance and the blades cross
+  // (6) the blade lock: the two close to the lock's distance and the blades cross (?dbLock=lock: the deathblow
+  // does not take the perfect blue parry from it; ADR-280)
+  const DBM = await imp('src/entities/player/deathblow.js');
+  DBM.setDbLock('lock');
   home(G);
   place(G, 2.2);
   run(G, 0.3);
@@ -1006,6 +1009,7 @@ async function scenarioClash() {
   const dist = Math.hypot(p.position.x - d.position.x, p.position.z - d.position.z);
   far = p.deflect.gap;
   assert(locked && p.state === 'lock' && Math.abs(dist - 1.3) < 0.25 && far < 0.2, `blades locked: the two stand ${dist.toFixed(2)} m apart and the blades cross (${far.toFixed(2)} m between them)`);
+  DBM.setDbLock(DBM.DBLOCK_DEFAULT);
   run(G, 4, () => { if (n++ % 4 === 0) input.click(0); }, () => p.state !== 'lock');
   settle(G, 8);
   return G;
@@ -2247,7 +2251,8 @@ async function scenarioParryFx() {
     PFX.perfectClear();
     const e1 = { x: 0.2, y: 1, z: 0.1 }, e2 = { x: 1, y: 0.1, z: 0.3 };
     for (let i = 0; i < 10; i++) {
-      PS.parrySparks(game, x, y, z, { e1, e2, met: true, mode: 'a' });
+      // (the base spit's cap: `grow: '0'`, or ?parryGrow=a's tiers read the hero's streak and raise the cap to 104)
+      PS.parrySparks(game, x, y, z, { e1, e2, met: true, mode: 'a', grow: '0' });
       peak = Math.max(peak, L.alive);
       for (let j = 0; j < 6; j++) {
         PFX.perfectUpdate(game, DT, DT);
@@ -4414,6 +4419,8 @@ async function scenarioDeathblow() {
   const { deathblowMoves } = await imp('src/entities/player/deathblow.js');
   const DR0 = await imp('src/entities/player/deathblow.js');
   DR0.setDbRead('0'); // (a) - (e) measure ADR-211's combo as built: the read (ADR-264, the default 'all') is part (f)
+  const DBFX = await imp('src/combat/deathblowFx.js');
+  DBFX.setDbFx('b'); // (and with its look and timing before the weight, ADR-294: the default 'e' is part (w))
   const MOVES = deathblowMoves();
   assert(MOVES.length >= 8, `the move library has at least 8 moves (${MOVES.length})`);
   run(G, 0.4);
@@ -4444,7 +4451,7 @@ async function scenarioDeathblow() {
       if (nm === 'player:hurt') t.hurt++;
       if (nm === 'player:streak') t.streaks.push(e.count);
       if (nm === 'dragon:stagger') t.reeled = true;
-      if (nm === 'game:cinematic' && e?.kind === 'deathblow') t.cine = { ...e };
+      if (nm === 'game:cinematic' && e?.kind === 'deathblow') t.cine = { ...e, zoom: game.flow?.cine?.zoom };
     };
     d.debug.trigger(move);
     const lead = o.perfect === false ? TUNING.flashLead - PLAIN_LEAD - DT : TUNING.flashLead - 0.04 - DT;
@@ -4459,6 +4466,8 @@ async function scenarioDeathblow() {
         if (p.flurry?.on) t.flurry = true;
         if (p.quickUntil > game.time) t.quick = true;
         if (o.press && t.quick && !pressedAtk && p.quickUntil > game.time && p.state !== 'attack') { pressedAtk = true; input.click(0); }
+        // (the guard mashed through the combo: a press every third frame)
+        if (o.guard && p.db.phase === 'combo' && ((game.realTime * 60) | 0) % 3 === 0) { input.up(1); input.click(1); t.guarded = (t.guarded | 0) + 1; }
         if (p.atk?.quick) t.atk = true;
         if (p.atk && p.atk !== lastAtk && p.atk.rip?.db) { lastAtk = p.atk; t.winds.push(p.atk.def.windup); }
         if (d.broken) t.brokenAny = true;
@@ -4565,6 +4574,28 @@ async function scenarioDeathblow() {
     assert(t.streaks.length > 0 && t.runAfter === 0 && t.ev?.art !== 'deathblow', `(e) ${mode}: the parry counts in the streak, no deathblow`);
     if (mode === 'planted') assert(t.ghost < 0.05, '(e) planted: the single cut takes no cold cast (' + t.ghost.toFixed(2) + ')');
   }
+  // (g) the guard mashed through the combo (ADR-280): it never cuts the combo short (it ended it at once, nothing dealt)
+  {
+    const t = take('deathblow', { near: true, run: 2, guard: true });
+    out(`   (g) guard mashed: presses ${t.guarded | 0} · hits ${t.hits.length} · states ${[...t.states].join(',')}`);
+    assert((t.guarded | 0) >= 5, `(g) the guard was pressed through the combo (${t.guarded | 0} presses)`);
+    combo('(g) guard mashed', t, 3);
+  }
+  // (h) a PERFECT parry of a blue blow marked `lock` (Falling Ash): the combo takes it from the blade lock (?dbLock=combo,
+  // ADR-280); ?dbLock=lock: the lock as before, no combo
+  {
+    const DBM = await imp('src/entities/player/deathblow.js');
+    const t = take('deathblow', { move: 'fallingAsh', run: 3, secs: 6, posture: 20 });
+    out(`   (h) blue lock blow, perfect: parry ${JSON.stringify({ tell: t.parry?.tell, perfect: t.parry?.perfect })} · states ${[...t.states].join(',')} · hits ${t.hits.length}`);
+    assert(t.parry?.perfect === true && t.parry.tell === 'blue', '(h) a perfect parry of a blue blow');
+    assert(!t.states.has('lock') && !!t.ev, `(h) no blade lock: the combo came (states ${[...t.states].join(',')})`);
+    if (t.ev) combo('(h) blue lock blow', t, 4);
+    DBM.setDbLock('lock');
+    const L = take('deathblow', { move: 'fallingAsh', run: 3, secs: 2.5, posture: 20, until: () => false });
+    DBM.setDbLock(DBM.DBLOCK_DEFAULT);
+    out(`   (h) dbLock=lock: states ${[...L.states].join(',')} · combo ${L.ev?.art ?? 'none'}`);
+    assert(L.parry?.perfect === true && L.states.has('lock') && !L.ev, `(h) dbLock=lock: the blades lock, no combo (states ${[...L.states].join(',')})`);
+  }
   // (f) THE READ (?dbread=, ADR-264): a the break, b space, c a clean contact, all. The same blows and damage as today
   // (combo's own checks less the disc and the spacing, which a and b change on purpose), and each piece does its one thing
   {
@@ -4641,7 +4672,24 @@ async function scenarioDeathblow() {
     }
     DF.setBlueTell(DF.BLUE_TELL_DEFAULT);
   }
+  // (w) THE WEIGHT (`?dbfx=e`, the default; ADR-294): the hit-pause grows from weight.hold[0] to hold[1] and the finisher
+  // holds finHold, its wind-up finWind; every blow drives him back further; the screen takes no cold cast
+  {
+    const W = DB.weight;
+    DBFX.setDbFx('e');
+    assert(DBFX.DBFX_DEFAULT === 'e', `(w) the weight is the default look (${DBFX.DBFX_DEFAULT})`);
+    const t = take('deathblow', { near: true, run: 6 });
+    const n = t.hits.length, H = t.holds.map((h) => h.hold);
+    out(`   (w) weight: ${n} blows · holds ${H.map((h) => h.toFixed(2)).join(' ')} · winds ${t.winds.map((w) => w.toFixed(2)).join(' ')} · ghost ${t.ghost.toFixed(2)} · hp ${t.hpLost}`);
+    assert(n === 7 && t.hurt === 0 && t.end?.art === 'deathblow', `(w) the combo of 7 runs, never hurt (${n})`);
+    assert(Math.abs(H[0] - W.hold[0]) < 1e-3 && Math.abs(H[n - 2] - W.hold[1]) < 1e-3 && H.slice(1, n - 1).every((h, i) => h >= H[i] - 1e-6), `(w) the hit-pause grows ${W.hold[0]} → ${W.hold[1]} (${H.map((h) => h.toFixed(2)).join(' ')})`);
+    assert(Math.abs(H[n - 1] - W.finHold) < 1e-3 && Math.abs(t.winds[n - 1] - W.finWind) < 1e-6, `(w) the finisher: held ${W.finHold} s, wound up ${W.finWind} s`);
+    assert(t.ghost < 0.05, `(w) no cold cast on the screen (grade.ghost ${t.ghost.toFixed(2)})`);
+    assert(t.cine && t.cine.zoom === W.zoom && W.zoom >= -4, `(w) the camera leans at most 4 m in, the letters keep their size (zoom ${t.cine?.zoom})`);
+    DBFX.setDbFx('b');
+  }
   RC.setRiposteMode(RC.RIPOSTE_DEFAULT);
+  DBFX.setDbFx(DBFX.DBFX_DEFAULT);
   assert(RC.RIPOSTE_CUT.opts.includes('old') && RC.RIPOSTE_CUT.opts.includes('planted') && RC.RIPOSTE_DEFAULT === 'deathblow', 'deathblow is the default; old and planted stay options');
   return G;
 }
@@ -5852,6 +5900,47 @@ async function scenarioAudit() {
   return last;
 }
 
+// ================================================================== scenario: oneparry (ADR-279)
+async function scenarioOneParry() {
+  out('\n== scenario ONEPARRY (?parry=one: every parry is a perfect parry; two: the plain parry as before) ==');
+  const RULES = await imp('src/combat/rules.js'), PS = await imp('src/combat/parrySparks.js');
+  const G = build();
+  duel(G, { dist: 2.2 });
+  const { game, input } = G;
+  const p = game.player;
+  p.debug.god = true;
+  p.debug.noRiposte = true;
+  run(G, 0.4);
+  const answer = (lead) => {
+    settle(G, 8); home(G); place(G, 2.2); run(G, 0.3);
+    let par = null, res = null;
+    const n0 = PS.PARRY_SPARKS_LAST.n;
+    const w = G.watch;
+    G.watch = (n, e) => { w?.(n, e); if (n === 'player:parry' && !par) par = { ...e }; if (n === 'combat:answer' && res === null && e.attack === 'plumThrust') res = e.result; };
+    answerMove(G, 'plumThrust', (left) => {
+      if (left > lead) return false;
+      input.up(1);
+      input.click(1);
+      return true;
+    }, 3);
+    G.watch = w;
+    return { par, res, spit: PS.PARRY_SPARKS_LAST.n > n0 };
+  };
+  const m0 = RULES.PARRY_KIND.mode;
+  assert(RULES.PARRY_KIND_DEFAULT === 'one' && m0 === 'one', `one parry is the default (${m0})`);
+  for (const lead of [0.05, 0.15, PLAIN_LEAD]) {
+    const t = answer(lead);
+    assert(t.res === RESULT.PARRIED && t.par?.perfect === true && t.spit, `one: a press ${lead.toFixed(3)} s before the blow is a perfect parry with its spark spit (${t.res}, perfect ${t.par?.perfect}, spit ${t.spit})`);
+  }
+  const late = answer(DEFENSE.parryWindow + 0.04);
+  assert(late.res !== RESULT.PARRIED, `one: a press ${(DEFENSE.parryWindow + 0.04).toFixed(2)} s before (outside the window) parries nothing (${late.res})`);
+  RULES.setParryKind('two');
+  const plain = answer(PLAIN_LEAD);
+  RULES.setParryKind(m0);
+  assert(plain.res === RESULT.PARRIED && plain.par?.perfect === false && !plain.spit, `two: a press ${PLAIN_LEAD.toFixed(3)} s before is a plain parry, no spark spit (${plain.res}, perfect ${plain.par?.perfect})`);
+  return G;
+}
+
 // ================================================================== scenario: parryrearm
 // The anti-mash wait counts from the PRESS, not the release: a guard held and let go never makes the next press wait.
 async function scenarioParryRearm() {
@@ -5906,6 +5995,101 @@ async function scenarioParryRearm() {
   return G;
 }
 
+async function scenarioBlackout() {
+  out('\n== scenario BLACKOUT (a black blow darkens the picture, clears on every cancel; the red trail from the flare on) ==');
+  const { TELL_STYLE } = await imp('src/combat/rules.js');
+  const B = await imp('src/combat/blackout.js');
+  const RT = await imp('src/combat/redTrail.js');
+  const { K_FIRE } = await imp('src/entities/enemies/duelist/fx.js');
+  const G = build();
+  duel(G, { dist: 5 });
+  const { game, input } = G;
+  const d = game.dragon, p = game.player, O = TELL_STYLE.black.out, bo = game.blackout;
+  run(G, 0.3);
+  const BI = await imp('src/combat/blackImpact.js'), bi = game.blackImpact;
+  assert(bo && typeof bo.beat === 'function' && bi && B.getBlack() === B.BLACK_DEFAULT && B.BLACK_DEFAULT === 'b' && RT.getRedTrail() === 'a' && BI.getBlackImpact() === 'a', 'game.blackout and game.blackImpact are up (ui/tells.js); defaults: black b, redTrail a, blackImpact a');
+  p.debug.god = true;
+  const tide = (mode, cut = null) => {
+    B.setBlack(mode);
+    settle(G, 8);
+    home(G);
+    place(G, 5);
+    run(G, 0.3);
+    p.guard = p.maxGuard;
+    let t0 = null, flashT = null, dur = 0, cutT = null, edgeMax = 0;
+    const ks = [];
+    G.watch = (n, e) => {
+      if (n === 'combat:charge' && t0 === null) { t0 = game.time; dur = e.dur; }
+      if (n === 'combat:flash' && e?.tell === TELL.BLACK && flashT === null) flashT = game.time;
+    };
+    d.debug.trigger('blackTide');
+    run(G, 4.5, () => {
+      input.press(1);
+      game.mouseGround.set(d.position.x, 0, d.position.z);
+      if (cut && t0 !== null && cutT === null && game.time - t0 >= cut.at) { cutT = game.time; cut.fn(); }
+    }, () => {
+      ks.push([game.time, bo.k]);
+      edgeMax = Math.max(edgeMax, game.hud.tells.chargeAt >= 0 ? 1 : 0);
+      return (flashT !== null && game.time > flashT + 1) || (cutT !== null && game.time > cutT + 1);
+    });
+    G.watch = null;
+    input.up(1);
+    const kAt = (t) => ks.reduce((best, x) => (Math.abs(x[0] - t) < Math.abs(best[0] - t) ? x : best), [Infinity, 0])[1];
+    return { ks, t0, dur, flashT, cutT, kAt, edgeMax, kMax: Math.max(...ks.map((x) => x[1])) };
+  };
+  const z = tide('0');
+  assert(z.flashT !== null && z.kMax === 0 && z.edgeMax === 1 && B.blackBody() === 1 && B.flareStyle(TELL.BLACK) === TELL_STYLE.black.flare, `?black=0: the grade untouched (max ${z.kMax})`);
+  const a = tide('a');
+  const V = O.a;
+  assert(a.flashT !== null && a.t0 !== null && a.dur > 1.2, `?black=a: Black Tide charged ${a.dur.toFixed(2)} s, cued`);
+  assert(a.kAt(a.flashT - V.over - 0.1) < 0.02 && a.kAt(a.flashT - V.over / 2) > 0.3 && a.kAt(a.flashT) > 0.95, `... dark over last ${V.over} s`);
+  assert(a.kAt(a.flashT + O.hold - 2 * DT) > 0.95 && a.kAt(a.flashT + O.hold + O.snap + 3 * DT) === 0, `... held ${O.hold} s to strike, snaps back`);
+  assert(a.edgeMax === 0 && B.blackBody() === 0 && B.flareStyle(TELL.BLACK) === TELL_STYLE.black.pale.flare && !B.flareStyle(TELL.BLACK).tint && B.flareStyle(TELL.RED) === TELL_STYLE.red.flare, '... pale black tell');
+  const b = tide('b');
+  assert(b.kAt(b.t0 + b.dur * 0.5) > 0.3 && b.kAt(b.t0 + b.dur * 0.5) < 0.7 && b.kAt(b.flashT) > 0.95, `?black=b: builds through charge`);
+  const W = game.world, gb = W.groundBlow;
+  const blasts = [];
+  W.groundBlow = (x, z, o) => { if (o?.kind === 'blast') blasts.push({ x, z, t: game.time, power: o.power }); return gb?.call(W, x, z, o); };
+  const lands = (mode) => { BI.setBlackImpact(mode); const f0 = bi.stats.fired, n0 = blasts.length; const r = tide('b'); return { r, fired: bi.stats.fired - f0, blasts: blasts.slice(n0) }; };
+  const held = lands('a');
+  const T0 = d.T, lead = Array.isArray(T0.flashLead) ? T0.flashLead[0] : T0.flashLead;
+  const dt0 = held.blasts[0] ? held.blasts[0].t - held.r.flashT : NaN;
+  assert(held.fired === 1 && held.blasts.length === 1 && held.blasts[0].power >= 2 && Math.abs(dt0 - lead) < 0.1, `?blackImpact=a lands blast (${dt0.toFixed(2)} s)`);
+  BI.setBlackImpact('a'); B.setBlack('b'); settle(G, 8); home(G); place(G, 12); run(G, 0.3);
+  const f1 = bi.stats.fired, hp1 = p.hp;
+  d.debug.trigger('blackTide');
+  run(G, 4, () => game.mouseGround.set(d.position.x, 0, d.position.z), () => bi.stats.fired > f1 && d.mode !== 'act');
+  assert(bi.stats.fired - f1 === 1 && hp1 - p.hp === 0 && bi.stats.last && !bi.stats.last.hit, '... and a miss still lands its blast');
+  const none = lands('0');
+  assert(none.fired === 0 && none.blasts.length === 0, '?blackImpact=0: no blast');
+  BI.setBlackImpact('a');
+  W.groundBlow = gb;
+  for (const [what, fn] of [['a stagger', () => d.debug.stagger()], ['a posture break', () => d.debug.postureBreak()], ['a Lab interrupt', () => d.debug.trigger('plumThrust')], ['a retry', () => { game.events.emit('game:retry', {}); d.debug.reset(); }], ['his death', () => d.debug.kill()]]) {
+    const c = tide('b', { at: 0.9, fn });
+    const late = c.ks.filter((x) => x[0] > c.cutT + O.drop + 0.2 && x[0] < c.cutT + 1);
+    assert(c.cutT !== null && c.flashT === null && c.kAt(c.cutT - DT) > 0.2 && late.length > 5 && late.every((x) => x[1] === 0), `${what}: dark drops cleanly`);
+    if (what === 'his death' || what === 'a retry') { d.debug.reset(); game.flow.debug.toState('boss'); d.debug.setAI(false); run(G, 0.5); }
+  }
+  const fx = d.fx, ink = fx._ink, sw = fx.sweep;
+  const trail = (mode, move) => {
+    RT.setRedTrail(mode); settle(G, 8); home(G); place(G, 3); run(G, 0.3);
+    let inSweep = false, firstRed = null, flashes = 0; const reds = [];
+    fx.sweep = (...x) => { inSweep = true; try { return sw.apply(fx, x); } finally { inSweep = false; } };
+    fx._ink = (...x) => { if (inSweep && x[11] === K_FIRE) reds.push(game.time); return ink.apply(fx, x); };
+    G.watch = (n, e) => { if (n === 'combat:flash' && e?.tell === TELL.RED) { flashes++; if (firstRed === null) firstRed = game.time; } };
+    d.debug.trigger(move);
+    run(G, 4, () => game.mouseGround.set(d.position.x, 0, d.position.z), () => d.mode !== 'act' && game.time > (firstRed ?? Infinity) + 1.2);
+    G.watch = null; fx.sweep = sw; fx._ink = ink;
+    return { reds, firstRed, flashes };
+  };
+  const off = trail('0', 'twinEmbers'), on = trail('a', 'twinEmbers'), white = trail('a', 'plumThrust');
+  assert(off.flashes === 2 && off.reds.length === 0 && on.flashes === 2 && on.reds.length > 4 && on.reds.every((t) => t >= on.firstRed) && white.flashes === 0 && white.reds.length === 0, 'redTrail lays red strokes only after red flare');
+  RT.setRedTrail('a');
+  B.setBlack('b');
+  p.debug.god = false;
+  return G;
+}
+
 const SCENARIOS = {
   motion: scenarioMotion,
   react: scenarioReact,
@@ -5920,10 +6104,20 @@ const SCENARIOS = {
   riposteplanted: scenarioRipostePlanted,
   deathblow: scenarioDeathblow,
   flare: scenarioFlare,
+  blackout: scenarioBlackout,
   fxlooks: scenarioFxLooks,
   telemetry: scenarioTelemetry,
   heavy: scenarioHeavy,
-  moments: scenarioMoments,
+  // (the blade lock's own checks: ?dbLock=lock, the deathblow does not take the perfect blue parry from it; ADR-280)
+  moments: async () => {
+    const M = await imp('src/entities/player/deathblow.js'), m0 = M.dbLockMode();
+    M.setDbLock('lock');
+    try {
+      return await scenarioMoments();
+    } finally {
+      M.setDbLock(m0);
+    }
+  },
   // (a boss-AI check, measured with the flurry before the dodge looks: the Thunder Thrust's held lunge
   // keeps the hero by him longer, and the seeded fight runs another way)
   pressure: async () => {
@@ -5948,6 +6142,8 @@ const SCENARIOS = {
   flashchain: scenarioFlashChain,
   clashdance: scenarioClashDance,
   deflect: scenarioDeflect,
+  oneparry: scenarioOneParry,
+  parryrearm: scenarioParryRearm,
   ghostep: scenarioGhostep,
   tempo: scenarioTempo,
   chain: scenarioChain,
@@ -5986,8 +6182,25 @@ const SCENARIOS = {
     const moves = ['plumThrust', 'fallingAsh', 'swallow', 'ashRain', 'chaseRain', 'riposte'].filter((n) => MOVES[n]);
     return await contactCheck({ THREE, imp, build, duel, place, run, settle, home, DT, assert, out, RESULT, moves });
   },
-  parryrearm: scenarioParryRearm,
 };
+// (one parry, ADR-279: ?parry=one, the default, makes every parry perfect. These scenarios press a PLAIN parry on purpose
+// (a perfect one would lock the blades, break him, or send a shot back): they run with ?parry=two)
+{
+  const RULES = await imp('src/combat/rules.js');
+  for (const k of ['clash', 'parryfx', 'streak', 'impact', 'moments', 'perfect', 'deathblow', 'flare']) {
+    const f = SCENARIOS[k];
+    if (typeof f !== 'function') continue;
+    SCENARIOS[k] = async () => {
+      const m0 = RULES.PARRY_KIND.mode;
+      RULES.setParryKind('two');
+      try {
+        return await f();
+      } finally {
+        RULES.setParryKind(m0);
+      }
+    };
+  }
+}
 const runs = [];
 const OPT_IN = new Set(['probe', 'strategy', 'bots', 'ranged', 'answer', 'audit']); // run only when named
 // `all`, one scenario or a comma list; GCD_SKIP (a comma list) leaves scenarios out of `all`

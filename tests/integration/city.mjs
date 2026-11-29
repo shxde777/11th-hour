@@ -32,6 +32,8 @@ const { Halcyon } = await imp('src/entities/enemies/halcyon/halcyon.js');
 const { MOVES, MOVE_NAMES, CLIP, TRANSITIONS, realise } = await imp('src/entities/enemies/halcyon/moves.js');
 const { TUNING } = await imp('src/entities/enemies/halcyon/tuning.js');
 const { Hud } = await imp('src/ui/hud.js');
+const { setRiposteMode, riposteMode } = await imp('src/entities/player/riposteCut.js');
+const { deathblowTotal } = await imp('src/entities/player/deathblow.js');
 const { Bindings, installActions } = await imp('src/core/bindings.js');
 const { TouchControls } = await imp('src/ui/touch.js');
 const { AudioEngine } = await imp('src/audio/audio.js');
@@ -626,7 +628,34 @@ async function scenarioGlare() {
 
 // ================================================================== scenario: pass (Fly-By, the crash)
 async function scenarioPass() {
-  out('\n== scenario PASS (Fly-By: a parry gives the crash into the first cover on his line; nothing there, the skid) ==');
+  out('\n== scenario PASS (Fly-By is blue: a parry beats him out of the air and the deathblow lands; with ?parryRiposte=old the crash into the first cover on his line, nothing there the skid) ==');
+  {
+    // ADR-294: every blue blow of a body takes the deathblow, his flying ones too: he drops in front of the hero, no crash
+    const G = build(SEED, true);
+    const { game } = G;
+    const d = game.dragon, p = game.player;
+    duel(G, { dist: 5 });
+    p.debug.god = true;
+    const step = parryAt(G, 'flyBy', false);
+    let crash = null, db = null, firstY = NaN, hits = 0;
+    const w = G.watch;
+    G.watch = (n, e) => {
+      w(n, e);
+      if (n === 'dragon:crash') crash = { ...e };
+      if (n === 'player:flurry' && e?.art === 'deathblow') db = { ...e };
+      if (n === 'player:flurryHit' && e?.planted) { if (!hits) firstY = d.position.y; hits++; }
+    };
+    const hp0 = d.hp;
+    d.debug.trigger('flyBy');
+    run(G, 6, step, () => db && p.db.phase === '' && hits > 0);
+    out(`     deathblow: ${JSON.stringify(db && { strikes: db.strikes })}, ${hits} blows, him at ${firstY.toFixed(2)} m at the first, ${hp0 - d.hp} damage, crash ${JSON.stringify(crash)}`);
+    assert(db && hits >= 1 && !crash && d.flight.stats.crashes === 0, 'a parried blue pass: the deathblow, no crash');
+    assert(hp0 - d.hp >= deathblowTotal(1) - 1, `the combo's damage lands on him (${hp0 - d.hp})`);
+    assert(firstY < 1.0, `he is out of the air when the first blow lands (${firstY.toFixed(2)} m)`);
+  }
+  const was = riposteMode();
+  setRiposteMode('old');
+  try {
   for (const withCover of [true, false]) {
     const G = build(SEED, true);
     const { game } = G;
@@ -648,6 +677,7 @@ async function scenarioPass() {
     if (withCover) assert(crash && crash.why === 'parry' && crash.cover && hp0 - d.hp >= TUNING.crash.damage - 1, `a parried pass: THE CRASH into a ${crash?.cover} (${hp0 - d.hp} damage)`);
     else assert(crash && crash.cover === null && d.flight.stats.skids === 1, 'nothing on his line: he skids');
   }
+  } finally { setRiposteMode(was); }
 }
 
 // ================================================================== scenario: car (Curbside, the fuses)
@@ -1235,6 +1265,8 @@ async function scenarioHeroLike() {
   const { Pipeline } = await imp('src/render/pipeline.js');
   const picks = { halLetters: 'a', halPrint: 'a', halCapeSize: 'b' };
   for (const [k, v] of Object.entries(picks)) assert(LS.PICKED?.[k] === v && !LS.PENDING.includes(k), `?${k}= is the owner's pick, ${v} (PICKED, not PENDING; 2026-11-23)`);
+  // (these are the switches of his body before the reference pack: ?halRef=0, a being the default since 2026-11-28)
+  LS.setLook('halRef', '0');
   const G = build();
   const d = G.game.dragon, kit = d.kit, on = {};
   for (const o of ['0', 'a']) { LS.setLook('halLetters', o); on[o] = !!kit.letters; }
@@ -1287,6 +1319,8 @@ async function scenarioHeroLike() {
     assert(C.sheets.length === 5 && Math.abs(len(C) - k * len(full)) < 1e-9 && Math.abs(wid(C) - k * wid(full)) < 1e-9 && C.breeze === full.breeze,
       `?halCapeSize=${o}: the cape ${(len(C)).toFixed(2)} m long, its widest hem ${wid(C).toFixed(2)} m (x${k}), the billow kept`);
   }
+  let base = 0;
+  build().game.dragon.rig.root.traverse((m) => { if (m.isMesh) base++; });
   for (const o of ['0', 'c']) {
     LS.setLook('halCapeSize', o);
     let meshes = 0, ok = true;
@@ -1295,9 +1329,10 @@ async function scenarioHeroLike() {
       g.game.dragon.rig.root.traverse((m) => { if (m.isMesh) meshes++; });
       run(g, 0.5);
     } catch (e) { ok = false; out(`     ${o}: ${e.message}`); }
-    assert(ok && meshes === 90, `?halCapeSize=${o} builds, the same ${meshes} meshes (no new object on his rig)`);
+    assert(ok && meshes === base && (base === 90 || LOOK.halRefOn()), `?halCapeSize=${o} builds, the same ${meshes} meshes as at its own size (${base}; no new object on his rig)`);
   }
   LS.setLook('halCapeSize', null);
+  LS.setLook('halRef', null);
 }
 
 // ================================================================== scenario: looks
@@ -1305,6 +1340,7 @@ async function scenarioLooks() {
   out('\n== scenario LOOKS (each ?halLook= / ?halCape= / ?glare= / ?city= builds; all four are the owner\'s picks, in PICKED) ==');
   const LS = await imp('src/entities/enemies/duelist/lookSwitch.js');
   const PICK = LS.PICKED ?? {};
+  LS.setLook('halRef', '0');
   assert(PICK.halLook === 'a' && !LS.PENDING.includes('halLook'), '?halLook= is the owner\'s pick, a (PICKED, not PENDING; 2026-11-23)');
   assert(PICK.city === 'a' && !LS.PENDING.includes('city'), '?city= is the owner\'s pick, a, Neon Rain (PICKED, not PENDING; 2026-11-23)');
   assert(PICK.glare === 'a' && !LS.PENDING.includes('glare'), '?glare= is the owner\'s pick, a, crimson with a white-hot core (PICKED, not PENDING; 2026-11-23)');
@@ -1370,6 +1406,62 @@ async function scenarioLooks() {
     assert(ok, `?city=${v} builds`);
   }
   LS.setLook('city', null);
+  LS.setLook('halRef', null);
+}
+
+async function scenarioHalRef() {
+  out('\n== scenario HALREF (ADR-289: the reference pack behind ?halRef / ?halRefMove: the look and the poses, never the timing) ==');
+  const LS = await imp('src/entities/enemies/duelist/lookSwitch.js');
+  const { HAL_REF_CLIPS } = await imp('src/entities/enemies/halcyon/moves.js');
+  const { HOVER_REACT } = await imp('src/entities/enemies/halcyon/motion.js');
+  const rnd = (s) => () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const key = (A) => JSON.stringify([A.end, A.recoveryStart, A.hits, A.beats.map((b) => [b.index, b.start, b.impact, b.end, b.W, b.H, b.A, b.S, b.F, b.close, b.flash, b.feint])]);
+  let n = 0; const diff = [];
+  for (const combo of [{}, { halMotion: 'a' }, { halMotion: '0' }, { halPace: 'a' }]) {
+    for (const [k, v] of Object.entries(combo)) LS.setLook(k, v);
+    for (const name of MOVE_NAMES) {
+      const def = MOVES[name];
+      for (let ph = 1; ph <= 3; ph++) {
+        if (def.transition && ph !== def.phase) continue;
+        for (let s = 1; s <= 4; s++) {
+          const opts = def.streak ? { count: 2 + s } : null;
+          LS.setLook('halRefMove', '0'); const a = realise(name, ph, rnd(s * 7919), opts);
+          LS.setLook('halRefMove', 'a'); const b = realise(name, ph, rnd(s * 7919), opts);
+          if (!a || !b) continue; n++;
+          if (key(a) !== key(b)) diff.push(`${name} p${ph} s${s}`);
+        }
+      }
+    }
+    for (const k of Object.keys(combo)) LS.setLook(k, null);
+  }
+  LS.setLook('halRefMove', null);
+  assert(!diff.length && n > 900, `${n} realisations time every beat the same with ?halRefMove on and off`);
+  const flown = Object.keys(HAL_REF_CLIPS.flown);
+  const clipBad = flown.filter((k) => HAL_REF_CLIPS.flown[k].dur !== HAL_REF_CLIPS.base[k].dur || !!HAL_REF_CLIPS.flown[k].hold !== !!HAL_REF_CLIPS.base[k].hold);
+  LS.setLook('halRefMove', 'a');
+  const served = flown.every((k) => CLIP[k] === HAL_REF_CLIPS.flown[k]) && ['stagger', 'recoil', 'reeling', 'trampled', 'broken', 'executed', 'death', 'crashed', 'blinded'].every((k) => CLIP[k] === HAL_REF_CLIPS.base[k]);
+  const d0open = build(SEED).game.dragon.brain.open;
+  LS.setLook('halRefMove', '0');
+  const back = flown.every((k) => CLIP[k] === HAL_REF_CLIPS.base[k]);
+  LS.setLook('halRefMove', null);
+  assert(flown.length === HOVER_REACT.length && flown.length === 10 && !flown.some((k) => d0open.has(k)) && !clipBad.length && served && back, `${flown.length} flown reactions match timings`);
+  const fight = (on) => {
+    LS.setLook('halRefMove', on ? 'a' : '0');
+    const G = build(SEED + 11); duel(G, { dist: 3, ai: true }); G.defend = makeDefender(G);
+    const h0 = G.hits.length; run(G, 24, () => G.defend.act()); LS.setLook('halRefMove', null);
+    return G.hits.slice(h0).map((h) => `${h.t.toFixed(3)} ${h.attack} ${h.r} ${h.damage}`);
+  };
+  const A = fight(false), B = fight(true), firstDiff = A.findIndex((h, i) => h !== B[i]);
+  assert(A.length > 4 && A.length === B.length && firstDiff < 0, `seeded 24 s fight identical (${A.length} / ${B.length})`);
+  const mk = (q) => { for (const [k, x] of Object.entries(q)) LS.setLook(k, x); const G = build(SEED + 3); for (const k of Object.keys(q)) LS.setLook(k, null); return G; };
+  const G1 = mk({ halRef: 'a', halRefMove: 'a' }), d1 = G1.game.dragon; const used = new Set();
+  d1.rig.root.traverse((o) => { if (o.isMesh) used.add(o.material); });
+  const M = d1.rig.materials;
+  const blond = used.has(M.hairTip), bare = used.has(M.skin) && !used.has(M.welt), dressLook = d1.rig.root.userData.dress?.look;
+  LS.setLook('halRef', 'a'); LS.setLook('halRefMove', 'a'); duel(G1, { dist: 3, ai: true }); run(G1, 6);
+  const finite = Number.isFinite(d1.position.x + d1.position.y + d1.position.z);
+  LS.setLook('halRef', null); LS.setLook('halRefMove', null);
+  assert(blond && bare && dressLook === 'd' && finite, `?halRef=a builds clean and finite`);
 }
 
 // ================================================================== scenario: audit (opt-in)
@@ -1668,8 +1760,10 @@ async function scenarioLimbs() {
   }
   assert(n > 150 && !diff.length, `${n} realisations: the same beats, windups, impacts, flashes and ends as a (${diff.slice(0, 6).join(', ') || 'all'})`);
   LS.setLook('halMotion', 'b');
+  LS.setLook('halRefMove', '0');
   const rows = auditMoves(['meetAndGreet', 'backhand', 'tap', 'riposte', 'streakFlurry', 'flyBy', 'blink'], [false]).rows;
   LS.setLook('halMotion', null);
+  LS.setLook('halRefMove', (process.env.GCD_LOOK ?? '').match(/halRefMove=([^,]+)/)?.[1] ?? null);
   const C = rows.flatMap((r) => r.contact.map((c) => ({ ...c, name: r.name })));
   const STRAIGHT = new Set(['meetAndGreet', 'backhand', 'tap', 'riposte']);
   const straight = C.filter((c) => STRAIGHT.has(c.name) || (c.name === 'blink' && c.i !== 1 && c.i !== 3) || (c.name === 'streakFlurry' && c.i === 0));
@@ -1762,6 +1856,7 @@ const S = {
   training: scenarioTraining,
   looks: scenarioLooks,
   herolike: scenarioHeroLike,
+  halref: scenarioHalRef,
 };
 // (the bench, tests/integration/bench.mjs: the same mortal bots as veil.mjs, opt-in)
 S.bench = async () => { const { benchScenario } = await import('./bench.mjs'); return benchScenario({ build, duel, run, TUNING, TELL, DT, THREE, out, mulberry32 }, 'city'); };

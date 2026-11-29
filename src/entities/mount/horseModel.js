@@ -118,8 +118,16 @@ export function buildHorseModel(U) {
     clean(place(boxGeometry(0.58, 0.32, 0.46), 0, 0.06, 0.48, -0.22, 0, 0), 0),
     clean(place(boxGeometry(0.62, 0.28, 0.50), 0, 0.05, -0.46, 0.14, 0, 0), 1),
     clean(ring(0.34, 0.36, 0.06, 14).translate(0, 0.08, 0.58), 1),
+    clean(place(kiteGeometry(0.14, 0.22, 0.05, { zNeg: 0.7 }), 0, -0.02, 0.73, -0.22, 0, 0), 1),
   ];
   addMesh(body, mergeGeometries(armor), M.barding);
+  // Golden chestplate crest medallion + rear crupper armor straps
+  addMesh(body, mergeGeometries([
+    clean(ring(0.085, 0.085, 0.018, 10).translate(0, 0.04, 0.76), 0),
+    clean(place(kiteGeometry(0.055, 0.09, 0.02, { zNeg: 0.6 }), 0, 0.04, 0.78), 1),
+    clean(place(boxGeometry(0.045, 0.03, 0.36), -0.18, 0.31, -0.44, 0.12, -0.14, 0), 0),
+    clean(place(boxGeometry(0.045, 0.03, 0.36), 0.18, 0.31, -0.44, 0.12, 0.14, 0), 0),
+  ]), M.trim);
 
   // Leather war-saddle + cantle + stirrup straps on both flanks
   const saddle = mergeGeometries([
@@ -167,12 +175,19 @@ export function buildHorseModel(U) {
     clean(place(kiteGeometry(0.055, 0.11, 0.05, { zNeg: 0.6 }), 0.08, 0.14, -0.06, -0.18, 0, -0.2), 0),
   ]);
   addMesh(head, skull, M.hide);
-  // Steel Chamfron faceplate + central brow horn + spectral twin horns
+  // Steel Chamfron faceplate + central brow horn + nose bit & reins
   const chamfron = mergeGeometries([
     clean(place(boxGeometry(0.15, 0.06, 0.36), 0, 0.085, 0.21, 0.12, 0, 0), 0),
     clean(spike(0.18, 0.024, [0, 0.14, 0.12], [0, 0.68, 0.72], [0, 1, 0], 0.15, 5), 1),
+    clean(ring(0.032, 0.032, 0.008, 8).rotateY(Math.PI / 2).translate(-0.085, -0.05, 0.33), 0),
+    clean(ring(0.032, 0.032, 0.008, 8).rotateY(Math.PI / 2).translate(0.085, -0.05, 0.33), 0),
   ]);
   addMesh(head, chamfron, M.trim);
+  // Leather reins sweeping back from bit toward saddle horn
+  addMesh(head, mergeGeometries([
+    clean(place(boxGeometry(0.012, 0.018, 0.46), -0.10, -0.06, 0.10, -0.16, 0.18, 0), 0),
+    clean(place(boxGeometry(0.012, 0.018, 0.46), 0.10, -0.06, 0.10, -0.16, -0.18, 0), 0),
+  ]), M.leather);
   // Spectral eyes + horned Torrent-like spectral antlers
   const headGlow = mergeGeometries([
     clean(ellipsoidGeometry(0.022, 0.018, 0.024, { widthSegs: 6, heightSegs: 4 }).translate(-0.11, 0.05, 0.06), 0),

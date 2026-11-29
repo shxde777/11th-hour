@@ -2115,6 +2115,133 @@ SCENARIOS.weaponStyles = async () => {
   P.dispose();
 };
 
+// ── ELDEN POLISH: HUD EXP gauge & weapon chip, Heal/EXP callouts, Target HP sub-tag, Cavalry charge, Skill links ──
+SCENARIOS.eldenPolish = async () => {
+  out('\n== scenario ELDEN POLISH (HUD gauges, Heal/EXP callouts, Target HP sub-tag, Horse FX & cavalry strike) ==');
+  const { Hud } = await imp('src/ui/hud.js');
+  const { Progression } = await imp('src/game/progression.js');
+  const { TestingDirector } = await imp('src/levels/testingDirector.js');
+  const { Player } = await imp('src/entities/player/player.js');
+  const { LEVELS } = await imp('src/levels/index.js');
+  const { Events } = await imp('src/core/events.js');
+  const { CONFIG } = await imp('src/core/config.js');
+  const { TESTING } = await imp('src/levels/testing.js');
+  const { createSharedUniforms } = await imp('src/render/shaderLib.js');
+  const { LightPool } = await imp('src/render/lights.js');
+  const { CameraRig } = await imp('src/core/cameraRig.js');
+  const { Colliders } = await imp('src/world/colliders.js');
+  const { resolveOn } = await imp('src/world/edge.js');
+
+  const ui = document.getElementById('ui');
+  ui.innerHTML = '';
+  if (typeof resetWindow === 'function') resetWindow();
+  globalThis.__lookMod?.setLook?.('menu', null);
+  const spawnedFx = [];
+  const bus = new Events();
+  const mem = new Map();
+  const store = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+  const prog = new Progression(store, bus);
+  const U = createSharedUniforms();
+  const col = new Colliders();
+  const cam = new THREE.PerspectiveCamera(50, 1.6, 0.1, 100);
+  cam.position.set(0, 3, -6);
+  cam.lookAt(0, 1, 2);
+  cam.updateMatrixWorld();
+
+  const game = {
+    THREE,
+    CONFIG: { ...CONFIG, world: { ...TESTING.world } },
+    U,
+    scene: new THREE.Scene(),
+    fxScene: new THREE.Scene(),
+    camera: cam,
+    cameraRig: new CameraRig(cam),
+    lights: new LightPool(U),
+    pipeline: { finalMat: { uniforms: { uHurt: { value: 0 } } } },
+    world: { colliders: col, resolve: (pos, r, b, soft, who) => resolveOn(col, null, pos, r, b, soft, who), setPusher() {}, clearPushers() {}, gust() {}, scorch: { burnCircle() {}, reset() {} }, life: { weather: null } },
+    input: { enabled: true, anyPressed: false, wheel: 0, mouse: { ndcX: 0, ndcY: 0 }, down: () => false, pressed: () => false, released: () => false, mouseDown: () => false, mousePressed: () => false, mouseReleased: () => false, moveAxis: () => ({ x: 0, y: 0 }), act: () => false, actPressed: () => false, actReleased: () => false },
+    events: bus,
+    fx: { alpha: null, add: { spawn(o) { spawnedFx.push({ ...o }); } } },
+    progression: prog,
+    state: 'explore',
+    level: { id: 'testing', name: 'Testing Grounds', isTesting: true, boss: 'Testing Dummy' },
+    levels: LEVELS,
+    realTime: 1,
+    hitstop() {}, shake() {}, punch() {}, kick() {}, applyQuality() {},
+    applyProgressionToPlayer() { this.player?.syncProgression?.(false); },
+  };
+
+  const director = new TestingDirector(game);
+  director.clearAll();
+  const [sk] = director.summon({ variant: 'champion', level: 3, count: 1 });
+  sk.position.set(0, 0, 4);
+  game.dragon = director;
+
+  const P = new Player(game);
+  P.equip('weapon', 'arsenal.bloodSucker');
+  P.syncProgression?.(false);
+  P.lockOn = true;
+  game.player = P;
+  director.update(1 / 60);
+
+  const hud = new Hud(game);
+  game.hud = hud;
+  hud.update(1 / 60);
+  assert(!!(hud.titleUi?.charButton || hud.titleUi?.menu?.charButton) && hud.titleUi.stageButtons.length === LEVELS.length + 1, 'TitleScreen mounts SKILLS [C] button cleanly');
+  assert(hud.expBtn.textContent.includes('[') && hud.expBtn.textContent.includes('LV 1'), `EXP badge shows ASCII meter (${hud.expBtn.textContent})`);
+  assert(hud.weaponBadge.classList.contains('on') && hud.weaponBadge.textContent.includes('CRIMSON LEECH'), `Weapon badge shows equipped weapon (${hud.weaponBadge.textContent})`);
+
+  // Skill tree links and EXP bar in CharacterPanel
+  const cp = hud.charUi;
+  assert(Object.keys(cp._links ?? {}).length === 9, 'CharacterPanel renders 9 branch tier connectors (3 per branch)');
+  prog.grantExp(140, 'mob');
+  hud.update(1 / 60);
+  assert(hud.calls.calls.some((c) => c.active && c.kind === 'exp' && c.span.textContent.includes('+140 EXP')), 'EXP gain floats +EXP callout');
+  assert(hud.expBtn.classList.contains('has-pts') && hud.expBtn.textContent.includes('PT'), 'Unspent points light up HUD EXP badge');
+  cp.open();
+  assert(cp.summaryEl.textContent.includes('[') && cp.combatStatsEl.textContent.includes('MOUNT ×'), 'CharacterPanel displays EXP bar and Mount scaling');
+  cp.close();
+
+  // Target HP bar in Testing NameTags
+  sk.hp = sk.maxHp * 0.5;
+  hud.tags.update(1 / 60);
+  assert(hud.tags.dragon.sub.classList.contains('on') && hud.tags.dragon.sub.textContent.includes('['), `NameTags renders target ASCII HP sub-bar (${hud.tags.dragon.sub.textContent})`);
+
+  // Lifesteal floating heal callout
+  P.hp = P.maxHp * 0.5;
+  P.weaponFx.onHit(80, { x: 0, y: 1, z: 4 }, { x: 0, z: 1 }, false, { kind: 'light', combo: 1 }, director);
+  assert(hud.calls.calls.some((c) => c.active && c.kind === 'heal' && c.span.textContent.startsWith('+')), 'Lifesteal hit triggers floating +HP heal callout');
+
+  // Mount hoof FX, air jump wave & cavalry speed strike bonus
+  spawnedFx.length = 0;
+  P.mount.summon();
+  P.groundVel = { x: 0, z: 12.0 };
+  P.mount.update(0.25);
+  assert(spawnedFx.length >= 2, 'Mounted gallop spawns spectral hoof spark/dust particles');
+  spawnedFx.length = 0;
+  P.mount.jump();
+  P.mount.y = 0.6;
+  P.mount.jump(); // air double jump shockwave
+  assert(spawnedFx.length >= 20, 'Mounted air double-jump emits spectral shockwave burst');
+
+  const baseDmg = sk.hp;
+  P.groundVel = { x: 0, z: 0 };
+  P.mount.dismount();
+  const targSphere = sk.hurtSpheres[0];
+  P._applyHit({ damage: 40, poise: 20, def: { kind: 'light', heavy: false, combo: 1 } }, { sphere: targSphere, x: 0, y: 1, z: 4 });
+  const groundDealt = baseDmg - sk.hp;
+
+  sk.hp = sk.maxHp;
+  P.mount.summon();
+  P.groundVel = { x: 0, z: 12.8 };
+  P._applyHit({ damage: 40, poise: 20, def: { kind: 'light', heavy: false, combo: 1 } }, { sphere: targSphere, x: 0, y: 1, z: 4 });
+  const mountedDealt = sk.maxHp - sk.hp;
+  assert(mountedDealt > groundDealt, `Mounted charge deals bonus cavalry strike damage (${mountedDealt} > ${groundDealt})`);
+
+  director.clearAll();
+  P.dispose();
+};
+
 globalThis.__lookMod = await imp('src/entities/enemies/duelist/lookSwitch.js');
 const WANT = SCEN === 'all' ? Object.keys(SCENARIOS) : SCEN.split(',');
 for (const name of WANT) {

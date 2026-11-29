@@ -11,6 +11,7 @@ export class CharacterPanel {
     this.on = false;
     this._attrEls = {};
     this._skillEls = {};
+    this._links = {};
 
     this.root = el('div', 'ab-char-wrap', null, parent);
     this.root.addEventListener('pointerdown', (e) => e.stopPropagation?.());
@@ -123,7 +124,12 @@ export class CharacterPanel {
       const col = el('div', 'ab-char-branch', null, branches);
       el('div', 'ab-char-btitle', br.name, col);
       const nodes = SKILL_TREE.filter((s) => s.branch === br.id);
-      for (const sk of nodes) {
+      for (let i = 0; i < nodes.length; i++) {
+        const sk = nodes[i];
+        if (i > 0) {
+          const link = el('div', 'ab-char-link', '▼', col);
+          this._links[sk.id] = link;
+        }
         const card = button(col, 'ab-char-node', () => {
           if (this.game?.progression?.unlockSkill?.(sk.id)) {
             this.game?.applyProgressionToPlayer?.();
@@ -147,6 +153,8 @@ export class CharacterPanel {
     const snap = prog.snapshot();
     const D = snap.derived;
     const pct = Math.min(100, Math.round((snap.exp / Math.max(1, snap.next)) * 100));
+    const fill = Math.max(0, Math.min(12, Math.round((pct / 100) * 12)));
+    const expBar = `${'█'.repeat(fill)}${'░'.repeat(12 - fill)}`;
     this.summaryEl.innerHTML = '';
     const mk = (k, v, cls = '') => {
       const c = el('div', `ab-sbx-stat ${cls}`, null, this.summaryEl);
@@ -154,7 +162,7 @@ export class CharacterPanel {
       el('span', 'v', v, c);
     };
     mk('LEVEL', `LV ${snap.level}`);
-    mk('EXPERIENCE', `${snap.exp} / ${snap.next} (${pct}%)`);
+    mk('EXPERIENCE', `[${expBar}] ${snap.exp}/${snap.next} (${pct}%)`);
     mk('STAT POINTS', String(snap.statPoints), snap.statPoints > 0 ? 'hi' : '');
     mk('SKILL POINTS', String(snap.skillPoints), snap.skillPoints > 0 ? 'hi' : '');
     mk('KILLS (MOB / BOSS)', `${snap.kills.mobs} / ${snap.kills.bosses}`);
@@ -172,14 +180,21 @@ export class CharacterPanel {
       r.card.classList.toggle('ready', can);
       r.card.disabled = owned || !can;
       r.st.textContent = owned ? 'LEARNED' : can ? 'UNLOCK [1 SP]' : (r.sk.req ? `REQ T${r.sk.tier - 1}` : 'NEED 1 SP');
+      const link = this._links?.[id];
+      if (link) {
+        link.classList.toggle('owned', owned);
+        link.classList.toggle('ready', !owned && can);
+      }
     }
 
     if (this.combatStatsEl) {
       const p = this.game?.player;
+      const wItem = p?.rig?.weaponItem;
+      const wName = wItem ? String(wItem.name || '').replace(/\s*\([^)]*\)/g, '') : "Wanderer's Longsword";
       const maxHp = Math.round(p?.maxHp ?? (160 + D.maxHpBonus));
       const maxGd = Math.round(p?.maxGuard ?? (100 + D.maxGuardBonus));
       this.combatStatsEl.textContent =
-        `HP ${maxHp} · GD ${maxGd} · MELEE ×${D.meleeMult.toFixed(2)} · SPELL ×${D.spellMult.toFixed(2)} · FAITH ×${D.faithMult.toFixed(2)} · FLASKS ${5 + D.flaskBonus}`;
+        `${wName} · HP ${maxHp} · GD ${maxGd} · MELEE ×${D.meleeMult.toFixed(2)} · SPELL ×${D.spellMult.toFixed(2)} · FAITH ×${D.faithMult.toFixed(2)} · MOUNT ×${(D.mountMult ?? 1).toFixed(2)} · FLASKS ${5 + D.flaskBonus}`;
     }
   }
 

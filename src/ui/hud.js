@@ -224,7 +224,13 @@ export class Hud {
     });
     on('player:hitDragon', (d) => this.calls.number(d.damage, d.point, { crit: !!d.crit, heavy: !!d.heavy }));
     on('player:exp', (d) => {
-      if (d?.gained > 0) this.feed?.log?.(`+${d.gained} EXP (LV ${d.level})`, 'lore');
+      if (d?.gained > 0) {
+        this.feed?.log?.(`+${d.gained} EXP (LV ${d.level})`, 'lore');
+        if (this.game.state !== 'title') this.calls.note?.(`+${d.gained} EXP`, 'exp');
+      }
+    });
+    on('player:mount', (d) => {
+      this.feed?.log?.(d?.mounted ? 'Spectral Warhorse summoned' : 'Spectral Warhorse dismissed', 'lore');
     });
     on('player:levelUp', (d) => {
       this.calls.banner('LEVEL UP', `LV ${d.level ?? '?'} · +1 STAT · +1 SKILL PT [C]`);
@@ -308,9 +314,11 @@ export class Hud {
       this.expBtn.blur?.();
     });
     this.mountBadge = el('span', 'ab-mount-badge', 'STEED · [G]', foot);
+    this.weaponBadge = el('span', 'ab-wep-badge ab-nontouch', '', foot);
     this.lockEl = el('span', 'ab-lock', '◎ LOCKED ON', foot);
     this._lvKey = '';
     this._mnt = false;
+    this._wepKey = '';
 
     this._hp = null;
     this._fl = null;
@@ -625,11 +633,39 @@ export class Hud {
       if (this.expBtn && this.game.progression) {
         const pr = this.game.progression;
         const pts = (pr.statPoints || 0) + (pr.skillPoints || 0);
-        const lKey = `${pr.level}:${pr.exp}:${pts}`;
+        const snap = pr.snapshot?.();
+        const frac = snap ? Math.min(1, snap.exp / Math.max(1, snap.next)) : 0;
+        const barW = 5;
+        const filled = Math.max(0, Math.min(barW, Math.round(frac * barW)));
+        const expBar = `${'█'.repeat(filled)}${'░'.repeat(barW - filled)}`;
+        const lKey = `${pr.level}:${filled}:${pts}:${this.compact ? 1 : 0}`;
         if (lKey !== this._lvKey) {
           this._lvKey = lKey;
-          this.expBtn.textContent = pts > 0 ? `LV ${pr.level} · +${pts} PT [C]` : `LV ${pr.level} [C]`;
+          if (this.compact) {
+            this.expBtn.textContent = pts > 0 ? `LV${pr.level} +${pts} [C]` : `LV${pr.level} [C]`;
+          } else {
+            this.expBtn.textContent = pts > 0
+              ? `LV ${pr.level} [${expBar}] · +${pts} PT [C]`
+              : `LV ${pr.level} [${expBar}] [C]`;
+          }
           this.expBtn.classList.toggle('has-pts', pts > 0);
+        }
+      }
+
+      if (this.weaponBadge) {
+        const wItem = p.rig?.weaponItem;
+        const st = p.weaponFx?._stats;
+        const wKey = `${wItem?.id ?? ''}:${st?.style ?? ''}:${this.compact ? 1 : 0}`;
+        if (wKey !== this._wepKey) {
+          this._wepKey = wKey;
+          if (wItem && !this.compact) {
+            const shortName = String(wItem.name || '').replace(/\s*\([^)]*\)/g, '').toUpperCase();
+            const tag = st?.style && st.style !== 'sword' ? ` · ${String(st.style).toUpperCase()}` : '';
+            this.weaponBadge.textContent = `${shortName}${tag}`;
+            this.weaponBadge.classList.add('on');
+          } else {
+            this.weaponBadge.classList.remove('on');
+          }
         }
       }
 

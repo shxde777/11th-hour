@@ -113,13 +113,20 @@ export class TitleScreen {
     this.newsButton = null;
     this.settingsButton = null;
     this.testingButton = null;
-    if (news || settings || (stage?.pick && stage?.current !== 'testing' && !records?.inRush)) {
+    this.charButton = null;
+    if (news || settings || charUi || (stage?.pick && stage?.current !== 'testing' && !records?.inRush)) {
       const row = el('div', 'ab-stage ab-news-row', null, this.root);
       if (settings) {
         const s = button(row, 'ab-news-btn', () => settings.open());
         el('span', '', 'SETTINGS', s);
         s.dataset.level = 'settings';
         this.settingsButton = s;
+      }
+      if (charUi) {
+        const c = button(row, 'ab-news-btn', () => charUi.open?.());
+        el('span', '', 'SKILLS [C]', c);
+        c.dataset.level = 'char';
+        this.charButton = c;
       }
       if (news) {
         const b = button(row, 'ab-news-btn', () => news.open());

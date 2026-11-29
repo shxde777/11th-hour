@@ -5,6 +5,16 @@ verification, open issues / next steps. Keep entries short; link commits/PRs whe
 
 ---
 
+## 2026-11-29 — Elden RPG HUD, Cavalry Combat, Skill Tree & Skeleton Visual Polish
+
+**Goal:** surface the Elden RPG progression, lifesteal, mounted combat, and skeleton archetype feedback clearly through the HUD, world callouts, mount VFX, and model details without altering core boss/run invariants.
+
+- **HUD EXP Meter, Weapon Badge, Floating Heal/EXP & Target HP (`hud.js`, `hudStyle.js`, `callouts.js`, `nameTags.js`, `weaponFx.js`, `screens.js`):** added `[█░]` EXP gauge + point counter and active weapon trait chip on the bottom HUD row, pooled floating `heal` / `exp` world callouts (`Callouts.note`), Testing Grounds overhead ASCII target HP sub-bars (`NameTags`), and classic TitleScreen `SKILLS [C]` trigger.
+- **Tarnished Ledger Skill Tree Links (`characterPanel.js`):** added EXP progress bar in summary, branch connector arrows (`▼`) between Tier 1-4 cards with emerald active state, and live Mount affinity in the derived combat summary.
+- **Warhorse Barding, Hoof FX & Cavalry Strikes (`horseModel.js`, `horse.js`, `player.js`, `skeletonModel.js`):** sculpted bridle reins, chest crest medallion, and crupper straps on `horseModel`; added gallop hoof sparks/dust & double-jump wave rings in `MountController`; scaled horseback attack damage & poise up to +28% with gallop speed in `Player._applyHit`; and added orbiting sigil halos to Bone Mage + grave-mantles to Skeleton Champion.
+
+---
+
 ## 2026-11-29 — Per-Weapon Combat Movesets, Stances, Procedural Animations & Signature VFX
 
 **Goal:** ensure all 13 playable Arsenal weapons feel genuinely different from one another in stance silhouette, procedural swing animation, combo moveset, slash color, and per-swing VFX rather than sharing generic longsword/katana/mage/dual templates.
@@ -12,6 +22,16 @@ verification, open issues / next steps. Keep entries short; link commits/PRs whe
 - **13 Distinct Weapon Styles & Stances (`stances.js`, `anim.js`, `arsenal.js`, `arsenalRelics.js`):** assigned unique `style` keys and handcrafted ready/fight poses for `swordDagger` (fencer + main-gauche), `twinDaggers` (low reverse-grip assassin), `poison` (serpentine crouch), `blood` (feral ripper), `bloodSaber` (high Starless saber), `jian` (Wuxia two-finger sword mudra), `moonKatana` (low Iaijutsu sheath hold), `odachi`, `greatsword`, `spear`, `wand` (one-hand Carian spellsword), `staff` (upright Archmage plant), and `faith` (prayer benediction), keeping `wanderer.sword` baseline untouched.
 - **15 New Procedural Swing Clips & Individual Movesets (`weaponClips.js`, `weaponAbilities.js`, `player.js`):** added `viperSnap`, `serpentSweep`, `fangDrop`, `bloodHook`, `saberFlick`, `crimsonFrenzy`, `jianThread`, `swallowFlick`, `moonArc`, `daggerRiposte`, `spearFlurryPoke`, `wandFlickR`, `staffSweep`, `staffPlant`, and `faithDiscus`; mapped `resolveWeaponMoveset(stats)` across all attack chains, sprint, roll, heavy, and charged cleave; and added Sacred Seal `Discus of Light` + sky-striking `Honed Sky Bolt`, Wand `Glintblade Twin Flick`, and Greatstaff `Gravity Well Pulse`.
 - **Chromatic `SlashFx`, `SwordMystic` & Swing VFX (`slashFx.js`, `weaponFx.js`):** wired `weaponTrail` (`trailPal` / `trailColor`) into `SlashFx._draw()` so default instant slash lines render per weapon palette alongside per-swing `spawnSwingStyleFx` ASCII bursts.
+
+---
+
+## 2026-11-29 — Elden RPG HUD, Cavalry Combat, Skill Tree & Skeleton Visual Polish
+
+**Goal:** surface the Elden RPG progression, lifesteal, mounted combat, and skeleton archetype feedback clearly through the HUD, world callouts, mount VFX, and model details without altering core boss/run invariants.
+
+- **HUD EXP Meter, Weapon Badge, Floating Heal/EXP & Target HP (`hud.js`, `hudStyle.js`, `callouts.js`, `nameTags.js`, `weaponFx.js`, `screens.js`):** added `[█░]` EXP gauge + point counter and active weapon trait chip on the bottom HUD row, pooled floating `heal` / `exp` world callouts (`Callouts.note`), Testing Grounds overhead ASCII target HP sub-bars (`NameTags`), and classic TitleScreen `SKILLS [C]` trigger.
+- **Tarnished Ledger Skill Tree Links (`characterPanel.js`):** added EXP progress bar in summary, branch connector arrows (`▼`) between Tier 1-4 cards with emerald active state, and live Mount affinity in the derived combat summary.
+- **Warhorse Barding, Hoof FX & Cavalry Strikes (`horseModel.js`, `horse.js`, `player.js`, `skeletonModel.js`):** sculpted bridle reins, chest crest medallion, and crupper straps on `horseModel`; added gallop hoof sparks/dust & double-jump wave rings in `MountController`; scaled horseback attack damage & poise up to +28% with gallop speed in `Player._applyHit`; and added orbiting sigil halos to Bone Mage + grave-mantles to Skeleton Champion.
 
 ---
 

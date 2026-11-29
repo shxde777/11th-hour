@@ -259,13 +259,19 @@ function buildLimbsAndWeapon(arms, legs, weapon, M, variant) {
     ]), M.boneShade);
 
     if (variant === 'champion') {
-      // Jagged graveyard iron pauldrons on both Champion upper arms
+      // Jagged graveyard iron pauldrons + ragged shoulder grave-mantle on Skeleton Champion
       addMesh(a.upper, mergeGeometries([
-        cleanPart(place(boxGeometry(0.11, 0.075, 0.10), side * 0.03, -0.02, 0, 0, 0, side * 0.32), 0),
-        cleanPart(spike(0.10, 0.016, [side * 0.06, 0.02, 0], [side * 0.65, 0.72, 0], [0, 0, 1], 0.25, 4), 1),
+        cleanPart(place(boxGeometry(0.115, 0.08, 0.11), side * 0.03, -0.02, 0, 0, 0, side * 0.32), 0),
+        cleanPart(spike(0.12, 0.018, [side * 0.06, 0.02, 0], [side * 0.65, 0.72, 0], [0, 0, 1], 0.28, 5), 1),
       ]), M.rust);
+      addMesh(a.upper, cleanPart(tatterStrip(0.085, 0.30, 2, { curve: side * 0.04, flare: 0.06, seed: 83 + side }).translate(side * 0.02, -0.02, -0.05), 0), M.tatter);
     } else if (variant === 'caster') {
-      addMesh(a.upper, cleanPart(tatterStrip(0.065, 0.22, 2, { curve: side * 0.05, flare: 0.05, seed: 44 + side }), 0), M.tatter);
+      addMesh(a.upper, cleanPart(tatterStrip(0.065, 0.24, 2, { curve: side * 0.05, flare: 0.05, seed: 44 + side }), 0), M.tatter);
+      // Orbiting necromantic shoulder sigil halo + emerald soul shard
+      addMesh(a.upper, mergeGeometries([
+        cleanPart(ring(0.065, 0.065, 0.010, 10).rotateX(Math.PI / 2).translate(side * 0.08, 0.06, -0.02), 0),
+        cleanPart(place(kiteGeometry(0.018, 0.048, 0.018, { zNeg: 0.5 }), side * 0.08, 0.10, -0.02), 1),
+      ]), M.eye);
     }
   }
 

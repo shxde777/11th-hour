@@ -4053,9 +4053,11 @@ export class Player {
     const critMult = DEFENSE.ghostep.critMult + (wfx?.critMultBonus ?? 0) + (this.progMod?.critAdd ?? 0);
     const thrustMult = d.kind === 'thrust' ? (wfx?.thrustMult ?? 1) : 1;
     const pMult = (this.progMod?.meleeMult ?? 1) * (heavy ? (this.progMod?.heavyMult ?? 1) : 1);
-    const rawDmg = a.damage * (wfx?.dmgMult ?? 1) * thrustMult * pMult;
+    const mSp = this.mounted ? Math.hypot(fin(this.groundVel?.x), fin(this.groundVel?.z)) : 0;
+    const mBonus = this.mounted ? 1 + Math.min(0.28, (mSp / 12.8) * 0.28) : 1;
+    const rawDmg = a.damage * (wfx?.dmgMult ?? 1) * thrustMult * pMult * mBonus;
     const damage = a.rip ? a.rip.damage : rawDmg * (crit ? critMult : 1); // raw: the dragon applies part multipliers
-    const rawPoise = (a.poise * (wfx?.poiseMult ?? 1) + (heavy ? (wfx?.guardCrushBonus ?? 0) : (wfx?.guardCrushBonus ?? 0) * 0.5)) * (this.progMod?.poiseMult ?? 1);
+    const rawPoise = (a.poise * (wfx?.poiseMult ?? 1) + (heavy ? (wfx?.guardCrushBonus ?? 0) : (wfx?.guardCrushBonus ?? 0) * 0.5)) * (this.progMod?.poiseMult ?? 1) * mBonus;
     const dir = { x: Math.sin(this.yaw), z: Math.cos(this.yaw) }; // the facing: the shove
     const C = !viaShards && this._contactPoint(dr, d.kind, this._cut) ? this._cut : null;
     const point = C ? { x: C.x, y: C.y, z: C.z } : { x: h.x, y: h.y, z: h.z };

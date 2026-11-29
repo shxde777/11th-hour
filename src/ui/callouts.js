@@ -53,6 +53,8 @@ const KINDS = {
   lockWon: { text: 'BREAKTHROUGH', life: 1.3, rise: 30, pop: 1.6, cls: 'deflect' },
   mikiri: { text: 'MIKIRI', life: 1.3, rise: 30, pop: 1.7, cls: 'deflect', streak: true },
   fullDeflect: { text: 'PERFECT DEFLECT', life: 1.5, rise: 32, pop: 1.7, cls: 'deflect', streak: true },
+  heal: { text: '+0', life: 0.95, rise: 24, pop: 1.25, cls: 'heal' },
+  exp: { text: '+0 EXP', life: 1.25, rise: 30, pop: 1.32, cls: 'exp' },
 };
 const NUM = { life: 0.95, rise: 34 };
 const COUNT = { life: 0.9, rise: 10 }; // a flurry's cut counter over its target
@@ -158,6 +160,32 @@ export class Callouts {
     it.span.textContent = k.text;
     it.node.className = `ab-call on k-${k.cls ?? kind}`;
     it.streak.style.display = k.streak ? '' : 'none';
+    this._start(it);
+  }
+
+  /** Pop a floating resource/reward notice (+HP drain, +EXP gained) at a world point or over hero head. */
+  note(text, kind = 'heal', point = null) {
+    const k = KINDS[kind] ?? KINDS.heal;
+    let lift = 0;
+    for (const c of this.calls) if (c.active && c.age < STACK_GAP) lift = Math.max(lift, c.lift + STACK_PX);
+    const it = this._take(this.calls);
+    it.kind = kind;
+    it.life = k.life;
+    it.rise = k.rise;
+    it.pop = k.pop;
+    it.lift = Math.min(lift, STACK_PX * 3);
+    it.jx = kind === 'heal' ? -22 : 22;
+    if (point && Number.isFinite(point.x + point.z)) {
+      it.head = false;
+      it.x = num(point.x, 0);
+      it.y = num(point.y, 1.5) + 0.65;
+      it.z = num(point.z, 0);
+    } else {
+      it.head = true;
+    }
+    it.span.textContent = String(text ?? k.text);
+    it.node.className = `ab-call on k-${k.cls ?? kind}`;
+    it.streak.style.display = 'none';
     this._start(it);
   }
 

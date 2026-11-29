@@ -184,7 +184,11 @@ export class PlayerWeaponEffects {
       const rawHeal = Math.round(dealt * L.ratio * (p.progMod?.healMult ?? 1)) + bonus;
       const heal = clamp(rawHeal, L.min, L.max + bonus);
       if (heal > 0) {
-        p.hp = clamp(p.hp + heal + (p.progMod?.killHealFrac ? Math.round(p.maxHp * 0.015) : 0), 0, p.maxHp);
+        const bonusHeal = p.progMod?.killHealFrac ? Math.round(p.maxHp * 0.015) : 0;
+        const prevHp = p.hp;
+        p.hp = clamp(p.hp + heal + bonusHeal, 0, p.maxHp);
+        const gainedHp = Math.round(p.hp - prevHp);
+        if (gainedHp >= 3) p.game?.hud?.calls?.note?.(`+${gainedHp}`, 'heal', p.position);
         this._spawnBloodDrain(point?.x ?? p.position.x, fin(point?.y, 1.1), point?.z ?? p.position.z, heavy ? 10 : 6);
       }
     }

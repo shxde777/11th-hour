@@ -31,6 +31,8 @@ export class MountController {
     this.phase = 0;
     this.speed = 0;
     this.bank = 0;
+    this._hoofT = 0;
+    this._hoofStep = 0;
     this._trampleAt = new Map();
     this._lastYaw = fin(player?.yaw, 0);
     this._v = new THREE.Vector3();
@@ -118,9 +120,26 @@ export class MountController {
       fin(p?.position?.x),
       Math.max(0.15, fin(p?.position?.y) + 0.25),
       fin(p?.position?.z),
-      isAir ? 16 : 10,
-      isAir ? [0.6, 1.75, 2.8] : [0.4, 1.25, 2.1]
+      isAir ? 22 : 12,
+      isAir ? [0.68, 1.85, 2.95] : [0.42, 1.30, 2.15]
     );
+    if (isAir) {
+      const add = p?.game?.fx?.add;
+      if (add?.spawn) {
+        const px = fin(p.position?.x), py = Math.max(0.25, fin(p.position?.y) + 0.15), pz = fin(p.position?.z);
+        for (let i = 0; i < 14; i++) {
+          const a = (i / 14) * Math.PI * 2;
+          add.spawn({
+            x: px + Math.cos(a) * 0.45, y: py, z: pz + Math.sin(a) * 0.45,
+            vx: Math.cos(a) * 4.2, vy: 0.4, vz: Math.sin(a) * 4.2,
+            life: 0.32, size: 0.34, sizeEnd: 0.08,
+            glyph: 'o*·+'[i % 4],
+            color: [0.85, 2.1, 3.0], colorEnd: [0.22, 0.65, 1.4],
+            alpha: 0.9, alphaEnd: 0, drag: 2.5,
+          });
+        }
+      }
+    }
     return true;
   }
 
@@ -189,6 +208,34 @@ export class MountController {
         const knee = Math.max(0, -Math.cos(ph)) * (0.15 + 0.72 * moveK);
         leg.upper.rotation.x = swing;
         leg.lower.rotation.x = knee;
+      }
+    }
+
+    // Gallop Hoof Sparks & Dust Trail
+    if (this.speed > 2.2 && this.y <= 0.08) {
+      this._hoofT -= dt;
+      if (this._hoofT <= 0) {
+        this._hoofT = clamp(0.18 - spNorm * 0.11, 0.055, 0.18);
+        const add = g?.fx?.add;
+        if (add?.spawn) {
+          const side = (this._hoofStep++ & 1) ? 0.24 : -0.24;
+          const cy = Math.cos(fin(p.yaw, 0)), sy = Math.sin(fin(p.yaw, 0));
+          const hx = fin(p.position.x) - sy * 0.42 + cy * side;
+          const hz = fin(p.position.z) - cy * 0.42 - sy * side;
+          const fast = this.speed >= 9.0;
+          for (let k = 0; k < (fast ? 3 : 2); k++) {
+            add.spawn({
+              x: hx + (k - 1) * 0.08, y: 0.08, z: hz,
+              vx: -sy * (1.2 + k * 0.5) + (k - 0.5) * 0.4,
+              vy: 0.7 + k * 0.45,
+              vz: -cy * (1.2 + k * 0.5),
+              life: 0.24 + k * 0.05, size: fast ? 0.22 : 0.17, sizeEnd: 0.04,
+              glyph: fast ? '*+·~'[k & 3] : ".,'~"[k & 3],
+              color: fast ? [0.65, 1.75, 2.65] : [0.55, 0.58, 0.65],
+              colorEnd: [0.18, 0.38, 0.75], alpha: 0.8, alphaEnd: 0, drag: 3.0,
+            });
+          }
+        }
       }
     }
 

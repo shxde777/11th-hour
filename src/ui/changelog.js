@@ -19,6 +19,15 @@ export const RELEASES = [
     entries: [
       {
         date: '2026-11-29',
+        title: 'Elden RPG HUD & Visual Polish: Tarnished EXP Gauge, Floating Heal/EXP Callouts, Warhorse Cavalry Strikes & Skill Tree Connectors',
+        notes: [
+          'Added an inline ASCII EXP bar and equipped weapon trait badge to the bottom player HUD, plus floating emerald heal and golden EXP callouts during combat.',
+          'Added overhead target HP bars in Testing Grounds, vertical link connectors inside the Tarnished Ledger skill tree, and a SKILLS (C) button directly on the classic title screen.',
+          'Added bridle reins, chestplate crest barding, gallop hoof sparks, double-jump shockwave rings, and velocity-scaled cavalry strike damage to the Spectral Warhorse, alongside Bone Mage shoulder sigils and Skeleton Champion grave-mantles.',
+        ],
+      },
+      {
+        date: '2026-11-29',
         title: 'Unique Combat Movesets, Stances, Procedural Animations & Signature VFX for Every Arsenal Weapon',
         notes: [
           'Gave every Arsenal weapon its own distinct combat stance, procedural swing animations, and combo flow: Wuxia sword-finger Ashen Jian, low-sheath Iaijutsu Moonveil, serpentine Venomfang Viper Sword, savage Crimson Leech, regal Blade of Red Light, Fencing Sword and Main-Gauche Dagger, 5-hit Shadow Twin Daggers, two-handed Ashwind Odachi, Repeating Moonpiercer Spear, Colossus Greatsword, nimble Starcaller Wand, towering Astral Greatstaff, and prayer-cast Golden Order Seal.',

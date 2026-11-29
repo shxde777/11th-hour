@@ -17,9 +17,10 @@ export const LOCK_MARK = Object.freeze({ peak: 0.55, hold: 0.5, fade: 2.4 });
 export const HERO_TAG = Object.freeze({ over: 1.25, follow: 16, fallback: 2.2 });
 
 class Tag {
-  constructor(layer, className, text) {
+  constructor(layer, className, text, withSub = false) {
     this.node = el('div', className, null, layer);
     this.label = el('span', '', text, this.node);
+    this.sub = withSub ? el('span', 'sub', '', this.node) : null;
     this.on = false;
     this.x = -1e4;
     this.y = -1e4;
@@ -42,7 +43,7 @@ export class NameTags {
     this.game = game;
     this.layer = el('div', 'ab-tags ab-play', null, parent);
     this.player = new Tag(this.layer, 'ab-tag', String(game.player?.name || 'wanderer'));
-    this.dragon = new Tag(this.layer, 'ab-tag foe', bossNames(game.dragon?.name).short);
+    this.dragon = new Tag(this.layer, 'ab-tag foe', bossNames(game.dragon?.name).short, true);
     this.reticle = new Tag(this.layer, 'ab-tag ab-reticle', '◇');
     this.v = new THREE.Vector3();
     this.pv = new THREE.Vector3();
@@ -106,6 +107,19 @@ export class NameTags {
         ? (lv && lv > 1 && !String(rawName).startsWith('Lv.') ? `Lv.${lv} ${rawName}` : String(rawName))
         : '';
       if (this.dragon.label.textContent !== want) this.dragon.label.textContent = want;
+      if (this.dragon.sub) {
+        const curHp = num(targ?.hp ?? d?.hp, 0);
+        const maxHp = Math.max(1, num(targ?.maxHp ?? d?.maxHp, 1));
+        const showBar = !!d?.isTargetable?.() && (curHp < maxHp - 0.5 || !!p?.lockOn);
+        if (showBar) {
+          const fill = Math.max(0, Math.min(8, Math.round((curHp / maxHp) * 8)));
+          const barTxt = `[${'█'.repeat(fill)}${'░'.repeat(8 - fill)}] ${Math.max(0, Math.ceil(curHp))}`;
+          if (this.dragon.sub.textContent !== barTxt) this.dragon.sub.textContent = barTxt;
+        }
+        this.dragon.sub.classList.toggle('on', showBar);
+      }
+    } else if (this.dragon?.sub) {
+      this.dragon.sub.classList.remove('on');
     }
     const awake = isTest ? !!d?.isTargetable?.() : !!(d?.state && !AWAKE_HIDDEN.has(d.state));
     let lockOk = false;

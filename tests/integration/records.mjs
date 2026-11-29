@@ -1523,19 +1523,19 @@ SCENARIOS.testingWorld = async () => {
   const { GlyphParticles } = await imp('src/render/particles.js');
 
   // 1. Strict isolation from the 9 boss worlds & Boss Rush
-  assert(LEVELS.length === 9 && !LEVELS.some((l) => l.id === 'testing'), 'LEVELS stays 9 boss worlds without Testing');
-  assert(SPECIAL_LEVELS.includes(TESTING) && getLevel('testing') === TESTING, 'getLevel("testing") resolves SPECIAL_LEVELS');
-  assert(new URL(levelUrl('testing', 'http://localhost/')).searchParams.get('level') === 'testing', 'levelUrl serializes ?level=testing');
+  assert(LEVELS.length === 9 && !LEVELS.some((l) => l.id === 'testing' || l.id === 'foundry'), 'LEVELS stays 9 boss worlds without Testing or Foundry');
+  assert(SPECIAL_LEVELS.includes(TESTING) && getLevel('testing') === TESTING && getLevel('foundry')?.id === 'foundry', 'getLevel("testing") & getLevel("foundry") resolve SPECIAL_LEVELS');
+  assert(new URL(levelUrl('testing', 'http://localhost/')).searchParams.get('level') === 'testing' && new URL(levelUrl('foundry', 'http://localhost/')).searchParams.get('level') === 'foundry', 'levelUrl serializes ?level=testing & ?level=foundry');
 
   // Title button present on classic + new menus without breaking stageButtons/navButtons assertions
   const mkStage = () => ({ levels: LEVELS.map((L) => ({ id: L.id, name: L.name, sub: L.sub, boss: L.boss })), current: 'cinderwood', pick() {}, begin() {} });
   const setLook = (k, v) => globalThis.__lookMod?.setLook?.(k, v);
   setLook('menu', 'a');
   const Tm = new TitleScreen(ui, true, mkStage(), { open() {}, unseenCount: () => 0, onChange() {}, on: false }, { bestFor: () => null, startRush() {} }, null);
-  assert(!!Tm.testingButton && Tm.testingButton.dataset.level === 'testing' && Tm.stageButtons.length === LEVELS.length + 1 && Tm.navButtons.length === LEVELS.length + 3, 'TitleMenu mounts TESTING button while keeping stageButtons/navButtons counts exact');
+  assert(!!Tm.testingButton && Tm.testingButton.dataset.level === 'testing' && !!Tm.foundryButton && Tm.foundryButton.dataset.level === 'foundry' && Tm.stageButtons.length === LEVELS.length + 1 && Tm.navButtons.length === LEVELS.length + 3, 'TitleMenu mounts TESTING and LAST FOUNDRY buttons while keeping stageButtons/navButtons counts exact');
   setLook('menu', '0');
   const Tc = new TitleScreen(ui, true, mkStage(), { open() {}, unseenCount: () => 0, onChange() {}, on: false }, { bestFor: () => null, startRush() {} }, null);
-  assert(!!Tc.testingButton && Tc.testingButton.dataset.level === 'testing' && Tc.stageButtons.length === LEVELS.length + 1, 'Classic TitleScreen mounts TESTING button safely');
+  assert(!!Tc.testingButton && Tc.testingButton.dataset.level === 'testing' && !!Tc.foundryButton && Tc.foundryButton.dataset.level === 'foundry' && Tc.stageButtons.length === LEVELS.length + 1, 'Classic TitleScreen mounts TESTING and LAST FOUNDRY buttons safely');
   setLook('menu', null);
 
   // 2. TestingArena geometry, North Cliff Waterfall, Moonlit Pond & Weather override mechanics

@@ -19,6 +19,14 @@ export const RELEASES = [
     entries: [
       {
         date: '2026-11-29',
+        title: 'The Last Foundry & Anselm, the False Saint (Isolated Side Arena)',
+        notes: [
+          'Added The Last Foundry, a night-lit destructible steel mill arena with a glowing molten pour channel, overhead ladles, and 400 steel floor plates, accessible cleanly from the LAST FOUNDRY button on the title screen.',
+          'Added Anselm, the False Saint, a four-phase cybernetic martial boss with chipping body armor, booster rushes, orbital lances, and dedicated synthesized sound effects while leaving all 9 campaign worlds and Boss Rush untouched.',
+        ],
+      },
+      {
+        date: '2026-11-29',
         title: 'Testing Grounds North Cliff ASCII Waterfall & Moonlit Reflective Pond',
         notes: [
           'Added an animated 3D ASCII waterfall pouring from a rocky north cliff overhang down into a moonlit pond exclusively inside the Testing Grounds sandbox.',

@@ -3,6 +3,7 @@ import { THRONE } from '../throneHall.js';
 import { RING } from '../skybreakRing.js';
 import { GROVE } from '../windlessGrove.js';
 import { CROSSING } from '../veiledCrossing.js';
+import { FOUNDRY } from '../lastFoundry.js';
 
 // THE STEPS' numbers (steps.js reads them): what the ground is where, and how each surface answers a
 // foot. Every per-level choice is a block under `levels`; a level without one gets `fallback`.
@@ -53,6 +54,8 @@ export const STEPS = freeze({
     veil: { slab: 'stone', grass: 'ash', ground: 'ash', areas: [{ square: CROSSING.outer, surface: 'ash' }] },
     // the Testing Arena: carved stone flagstones over moonlit earth and meadow grass
     testing: { slab: 'stone', grass: 'grass', ground: 'earth' },
+    // the Last Foundry: the casting floor's steel plates and the path's plates tap; off the floor, cinder and slag
+    foundry: { slab: 'stone', grass: 'ash', ground: 'ash', areas: [{ square: FOUNDRY.half, surface: 'ash' }] },
   },
   fallback: { slab: 'stone', grass: 'grass', ground: 'earth' },
 

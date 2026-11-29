@@ -87,6 +87,7 @@ export class TitleMenu {
     screen.navButtons = this.entries.map((e) => e.btn);
     screen.newsButton = null; // (in navButtons already)
     screen.testingButton = this.testingButton ?? null;
+    screen.foundryButton = this.foundryButton ?? null;
     this.select(this.current, true);
     this.refresh();
 
@@ -230,6 +231,13 @@ export class TitleMenu {
       T.dataset.level = 'testing';
       el('span', 'gm-name', 'TESTING', T);
       this.testingButton = T;
+    }
+    this.foundryButton = null;
+    if (this.stage?.pick && this.stage?.current !== 'foundry' && !this.records?.inRush) {
+      const F = button(host, 'gm-e gm-x gm-small ab-foundry-btn', () => this.stage.pick('foundry'));
+      F.dataset.level = 'foundry';
+      el('span', 'gm-name', 'LAST FOUNDRY', F);
+      this.foundryButton = F;
     }
   }
 

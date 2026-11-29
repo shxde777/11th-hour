@@ -113,8 +113,9 @@ export class TitleScreen {
     this.newsButton = null;
     this.settingsButton = null;
     this.testingButton = null;
+    this.foundryButton = null;
     this.charButton = null;
-    if (news || settings || charUi || (stage?.pick && stage?.current !== 'testing' && !records?.inRush)) {
+    if (news || settings || charUi || (stage?.pick && !records?.inRush)) {
       const row = el('div', 'ab-stage ab-news-row', null, this.root);
       if (settings) {
         const s = button(row, 'ab-news-btn', () => settings.open());
@@ -143,6 +144,12 @@ export class TitleScreen {
         el('span', '', 'TESTING', t);
         t.dataset.level = 'testing';
         this.testingButton = t;
+      }
+      if (stage?.pick && stage?.current !== 'foundry' && !records?.inRush) {
+        const f = button(row, 'ab-news-btn ab-foundry-btn', () => stage.pick('foundry'));
+        el('span', '', 'LAST FOUNDRY', f);
+        f.dataset.level = 'foundry';
+        this.foundryButton = f;
       }
     }
     el('div', 'ab-press kb-only', 'PRESS ANY KEY', inner);

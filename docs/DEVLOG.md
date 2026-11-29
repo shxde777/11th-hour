@@ -5,6 +5,16 @@ verification, open issues / next steps. Keep entries short; link commits/PRs whe
 
 ---
 
+## 2026-11-29 — Isolated Port: The Last Foundry & Anselm, the False Saint
+
+**Goal:** integrate **The Last Foundry** arena and **Anselm, the False Saint** boss from `gcd-main` cleanly as an isolated bonus level (`SPECIAL_LEVELS`, `?level=foundry`) without merging or disturbing `11th hour`'s 9 campaign worlds, Boss Rush, Armory, Elden progression, Mount, or Testing Grounds.
+
+- **Standalone Modules:** imported `src/levels/foundry.js`, `src/world/lastFoundry.js`, `src/world/foundryProps.js`, `src/entities/enemies/falseSaint/*`, and `tests/integration/saint.mjs`.
+- **Minimal Additive Hooks Only:** registered `FOUNDRY_LEVEL` under `SPECIAL_LEVELS` in `src/levels/index.js`; added `saint` & `foundry` palettes in `firePalettes.js`, 35 `fs*` synth recipes in `sfx.js` + `audio.js`, `foundry` entries in `airTuning.js`, `lifeSfxTuning.js`, `trackList.js`, `arrivalTuning.js`, `breakTuning.js`, and `world/life/*Tuning.js`, plus `fsLook`/`fsLetters`/`fsMark` in `lookSwitch.js` and `LAST FOUNDRY` title buttons (`titleMenu.js`, `screens.js`, `hudStyle.js`).
+- **Verification:** updated `saint.mjs` & `records.mjs` for `SPECIAL_LEVELS` isolation; running full `saint.mjs`, `records.mjs`, `cost.mjs`, `integ.mjs`, `glyphcheck.mjs`, `changelogcheck.mjs`, and `npm run build`.
+
+---
+
 ## 2026-11-29 — Testing Grounds North Cliff ASCII Waterfall & Moonlit Reflective Pond
 
 **Goal:** add an animated ASCII waterfall plunging into a Moon-reflecting pond exclusively inside `Testing Grounds` (`?level=testing`) without touching any of the 9 campaign worlds or performance baselines.

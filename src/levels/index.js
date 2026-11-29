@@ -8,6 +8,7 @@ import { FOXFIRE } from './foxfire.js';
 import { SCRIPTHALL } from './scripthall.js';
 import { HALCYON } from './halcyon.js';
 import { VEIL } from './veil.js';
+import { FOUNDRY_LEVEL } from './foundry.js';
 import { TESTING } from './testing.js';
 import { createTrainingRoom, ROOM_WORLD } from '../world/trainingRoom.js';
 
@@ -23,7 +24,7 @@ import { createTrainingRoom, ROOM_WORLD } from '../world/trainingRoom.js';
 //                      phase4, again, rise (GameFlow falls back to Cinderwood's)
 
 export const LEVELS = Object.freeze([CINDERWOOD, ASHFALL, STARLESS, SKYBREAK, FOXFIRE, WINDLESS, SCRIPTHALL, HALCYON, VEIL]);
-export const SPECIAL_LEVELS = Object.freeze([TESTING]);
+export const SPECIAL_LEVELS = Object.freeze([TESTING, FOUNDRY_LEVEL]);
 export const DEFAULT_LEVEL = CINDERWOOD;
 
 /** The level with this id or alias (case-insensitive), or null. */

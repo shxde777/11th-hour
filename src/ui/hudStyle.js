@@ -1111,6 +1111,8 @@ html.gcd-pad .kb-only, html.gcd-pad .tp-only { display: none !important; }
 /* ---------- Testing Grounds Sandbox drawer & Title button ---------- */
 .ab-test-btn { border-color: rgba(127, 246, 255, 0.38); color: #bfeef4; }
 .ab-test-btn:hover { border-color: rgba(127, 246, 255, 0.78); color: #fff; }
+.ab-foundry-btn { border-color: rgba(255, 166, 92, 0.42); color: #ffd9b8; }
+.ab-foundry-btn:hover { border-color: rgba(255, 166, 92, 0.85); color: #fff; }
 .ab-sbx-toggle {
   position: absolute;
   right: 12px;

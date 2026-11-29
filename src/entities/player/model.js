@@ -234,8 +234,10 @@ export const HERO_INK = {
   spike: { part: 13, fill: [0.2, 0.2, 0.24], spec: 0.8, specPow: 16, line: [1, 1, 1, 0.9], rimLine: [1, 1, 1, 1.0], fillGain: 1.05, farLine: 0.55, farFill: 0.9 },
   bevel: { part: 14, fill: [0.3, 0.31, 0.38], spec: 0.5, line: [1, 1, 1, 0.8], fillGain: 1.1, farLine: 0.5, farFill: 0.85 },
   welt: { part: 15, fill: [0.3, 0.31, 0.36] },
-  trim: { part: 16, fill: [0.24, 0.25, 0.3], spec: 0.8, line: [1, 1, 1, 0.85], fillGain: 1.0, farLine: 0.55, farFill: 0.95 },
+  // costume 11's white inlays (`?inlay=1`, gear/inlay.js; its material is made only then): on the trim's part, its
+  // values the trim's own (listed before it: a part's lines are the last entry's), white letters of its own below
   inlay: { part: 16, fill: [0.24, 0.25, 0.3], spec: 0.8, line: [1, 1, 1, 0.85], fillGain: 1.0, farLine: 0.55, farFill: 0.95 },
+  trim: { part: 16, fill: [0.24, 0.25, 0.3], spec: 0.8, line: [1, 1, 1, 0.85], fillGain: 1.0, farLine: 0.55, farFill: 0.95 },
   blade: { part: 17, fill: [0.2, 0.42, 0.72], spec: 0.6, glow: 0.45, line: [0.8, 1.15, 1.4, 1.6], fillGain: 1.0, solid: true, farLine: 1, farFill: 1.5 },
   bladeTip: { part: 17, fill: [0.62, 0.86, 1.05], glow: 0.8, line: [1.0, 1.2, 1.4, 1.7], fillGain: 1.0, solid: true, farLine: 1, farFill: 1.5 },
   gem: { part: 18, fill: [0.3, 0.06, 0.7], glow: 1, rim: 0, line: [1.1, 0.45, 1.8, 2.0], solid: true, farLine: 1 },

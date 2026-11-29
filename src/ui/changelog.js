@@ -19,6 +19,15 @@ export const RELEASES = [
     entries: [
       {
         date: '2026-11-29',
+        title: 'Hero Combo Polish, Middle Guard Stance & Touch Swipe/Block Controls',
+        notes: [
+          'Added Hero Combo Polish: calmer cloak drapes during swings, an upright idle bearing, a post-combo blade flick, a level straight fourth thrust, blade-aligned slash lines, and natural off-hand poses without altering any Arsenal weapon movesets or stances.',
+          'Added middle-guard stance tuning and five hold presets selectable in the sandbox while preserving all 13 Arsenal weapon combat stances and Costume 11.',
+          'Added Touch Swipe Dodge (flick on the bare right side to roll in that direction) plus Left/Right Block toggles, draggable guard padlock, and split pad layouts while preserving the touch Technique button.',
+        ],
+      },
+      {
+        date: '2026-11-29',
         title: 'Boss Rebuilds (Halcyon, Xin Yi, Varr Nihil), Cinder Wyrm Motion/Tell Fixes & Blackout/RedTrail FX',
         notes: [
           'Added Blackout charge grading, heavy Black Impact shockwaves/craters, Red Trail red-flash blade crescents, and foreground-visible parry/white glints without changing your parry timing or Arsenal weapon mechanics.',

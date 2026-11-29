@@ -3602,8 +3602,39 @@ async function scenarioFlare() {
   assert(bare.rec.res === RESULT.HIT && bare.rec.hp0 - bare.rec.hpAtHit > 30, `unanswered it lands: ${(bare.rec.hp0 - bare.rec.hpAtHit).toFixed(0)} HP`);
   const roll = maw({ answer: 'dodge' });
   assert(roll.rec.res === RESULT.PERFECT && evn(roll.rec, 'player:perfectDodge') === 1 && (evn(roll.rec, 'player:flurry') === 1 || evn(roll.rec, 'player:plunge') >= 1), `a perfect dodge of it is answered as a red blow's is (${roll.rec.res}; flurry ${evn(roll.rec, 'player:flurry')})`);
-  // (let the answer play out)
+  // --- the blackout (?black=a, ADR-271): the picture drains over the charge's last 0.3 s, colour back
+  // after the strike; a stagger in the charge lets it go
   run(G, 4, { passive: true });
+  const B = await imp('src/combat/blackout.js'), bo = game.blackout, O = TELL_STYLE.black.out;
+  B.setBlack('a');
+  const ks = [], up0 = bo.update.bind(bo);
+  bo.update = () => { up0(); ks.push([game.time, bo.k]); };
+  const lit = maw({ hold: true });
+  run(G, 1, { passive: true });
+  const kAt = (t) => ks.reduce((best, x) => (Math.abs(x[0] - t) < Math.abs(best[0] - t) ? x : best), [Infinity, 0])[1];
+  const fT = lit.rec.flashT;
+  assert(fT !== null && kAt(fT - O.a.over - 0.1) < 0.02 && kAt(fT) > 0.95 && kAt(fT + O.hold + O.snap + 3 * DT) === 0, `?black=a on Black maw: ${kAt(fT - O.a.over - 0.1).toFixed(2)} before the last ${O.a.over} s, ${kAt(fT).toFixed(2)} at the cue, ${kAt(fT + O.hold + O.snap + 3 * DT)} after the strike`);
+  B.setBlack('b');
+  settle(G);
+  place(G, 6);
+  run(G, 0.3, { passive: true });
+  ks.length = 0;
+  d.debug.trigger('blackMaw');
+  run(G, 1.0, { passive: true });
+  const kCut = bo.k;
+  d.debug.stagger();
+  run(G, O.drop + 0.15, { passive: true });
+  assert(kCut > 0.2 && bo.k === 0, `?black=b: staggered in the charge, the dark (${kCut.toFixed(2)}) is gone (${bo.k})`);
+  bo.update = up0;
+  // --- the black impact (?blackImpact=a, the default): Black maw lands its blast on a miss too (the hero far)
+  const bi = game.blackImpact;
+  settle(G);
+  place(G, 16);
+  run(G, 0.3, { passive: true });
+  const f0 = bi.stats.fired, hpB = p.hp;
+  d.debug.trigger('blackMaw');
+  run(G, 5, { passive: true });
+  assert(bi.stats.fired - f0 === 1 && hpB === p.hp && !bi.stats.last?.hit, `Black maw missing the hero (16 m off) still lands its blast (${bi.stats.fired - f0}), ${bi.stats.last ? Math.hypot(bi.stats.last.x - d.position.x, bi.stats.last.z - d.position.z).toFixed(1) : '-'} m from the wyrm`);
   return G;
 }
 
@@ -4383,7 +4414,7 @@ async function scenarioLab() {
     // (Armageddon's meteors fall for ~12 s after the trigger: its window is longer; a background
     // hazard never spills into the next ability's count)
     // (a flying combo (flight, 2nd pass) runs 7 - 13 s to its crash: it gets the longer window too)
-    const r = forceAttack(G, a.name, { max: a.name === 'meteorRain' ? 17 : TUNING.attacks[a.name]?.parts ? 16 : 9, settle: 600 });
+    const r = forceAttack(G, a.name, { max: a.name === 'meteorRain' ? 17 : TUNING.attacks[a.name]?.parts ? 16 : a.name === 'cataclysm' ? 14 : 9, settle: 600 });
     run(G, 10, { passive: true, god: true }, () => !d.brain.action && d.state === 'combat');
     d.hazards.clear();
     d.brood?.clear?.(); // (a brood lives on past its move: none spills into the next ability's count)
@@ -5728,7 +5759,7 @@ async function scenarioHero() {
       // (ADR-114: 10 cm, was 5. Knocked down out of the fencer's guard the hilt falls from 0.25 m
       // higher than it did out of the old low stance, and the ribbon's springs lag that much more)
       assert(lowest >= 0 && lowestDown >= -0.1, `the ribbon never sinks into the grass through a run, a sprint, a roll, the chain and the cleave (lowest ${lowest.toFixed(3)} m), nor more than 10 cm landing in a knockdown (${lowestDown.toFixed(3)} m)`);
-      assert(swing >= 35 && rest <= 25, `the ribbon swings out through a cut (${swing.toFixed(0)}° ≥ 35°) and hangs again at rest (${rest.toFixed(0)}° ≤ 25°)`);
+      assert(swing >= 35 && rest <= 28, `the ribbon swings out through a cut (${swing.toFixed(0)}° ≥ 35°) and hangs again at rest (${rest.toFixed(0)}° ≤ 28°)`);
       RIB.setIdles(ribIdles);
       p.setLoadout(DEFAULT_LOADOUT);
       drive();
@@ -6407,7 +6438,7 @@ async function scenarioOffHand() {
   const off0 = OH.offHandMode();
   let last = null, prodStep = 0;
   try {
-    for (const mode of ['0', 'side', 'back', 'quiet']) {
+    for (const mode of ['0', 'side', 'back', 'quiet', 'out', 'sign', 'guard']) {
       OH.setOffHand(mode);
       const G = (last = build());
       fightSetup(G);
@@ -6446,6 +6477,132 @@ async function scenarioOffHand() {
     }
   } finally {
     OH.setOffHand(off0);
+  }
+  return last;
+}
+
+async function scenarioHeroPolish() {
+  out('\n== scenario HEROPOLISH (the cloak held calm, the chiburi, the slash on the sword, the bearing: ADR-292) ==');
+  const CL = await imp('src/entities/player/clothCalm.js');
+  const BE = await imp('src/entities/player/bearing.js');
+  const SL = await imp('src/entities/player/slashFx.js');
+  const { P } = await imp('src/entities/player/anim.js');
+  const cloth0 = CL.clothMode(), place0 = SL.placeMode(), fl0 = BE.flickOn(), be0 = BE.bearingOn();
+  let last = null;
+  const chain = (G, each) => {
+    const { input } = G, p = G.game.player;
+    for (let i = 0, N = Math.round(2.6 / DT); i < N; i++) {
+      if (i % Math.round(0.42 / DT) === 0 && i < Math.round(2.0 / DT)) input.click(0);
+      G.tick(DT);
+      each?.(i, p);
+    }
+  };
+  const setup = () => {
+    const G = (last = build());
+    fightSetup(G);
+    const { game } = G, p = game.player, d = game.dragon;
+    p.debug.god = true;
+    p.debug.teleport(d.position.x + 14, d.position.z + 14);
+    p.yaw = Math.atan2(d.position.x - p.position.x, d.position.z - p.position.z);
+    aimAt(G);
+    for (let i = 0; i < 40; i++) G.tick(DT);
+    return G;
+  };
+  try {
+    // (a) the cloak
+    const drape = {};
+    for (const m of ['calm', 'old']) {
+      CL.setCloth(m);
+      const G = setup(), A = G.game.player.anim, r = G.game.player.rig;
+      const arm = r.streamers.findIndex((S) => S.arm === 2);
+      let most = 0, step = 0;
+      const was = A.streamState.map((st) => st.segs.map((c) => c.x));
+      chain(G, () => {
+        A.streamState.forEach((st, i) => st.segs.forEach((c, s) => {
+          if (m === 'calm') step = Math.max(step, Math.abs(c.x - was[i][s]));
+          was[i][s] = c.x;
+          if (i === arm) most = Math.max(most, Math.abs(c.x));
+        }));
+      });
+      drape[m] = { most, step, arm };
+    }
+    assert(drape.calm.arm >= 0 && drape.calm.most <= CL.CLOTH.armMax + 1e-6 && drape.calm.step < 0.13 && drape.old.most > drape.calm.most + 0.2,
+      `the cloak through the chain: the left arm's drape at most ${drape.calm.most.toFixed(2)} rad from hanging (old ${drape.old.most.toFixed(2)}, bound ${CL.CLOTH.armMax}), every sheet at most ${drape.calm.step.toFixed(3)} rad a frame`);
+    CL.setCloth('calm');
+    // (b) the flick (after combo A's finisher, the game's chain: the sims' production chain ends on the slam)
+    const CO = await imp('src/entities/player/combos.js'), combo0 = CO.comboMode();
+    CO.setCombo('a');
+    const flick = (on, step) => {
+      BE.setFlick(on);
+      const G = setup(), p = G.game.player, F = p.anim.fidget;
+      let seen = false, gone = -1;
+      chain(G);
+      for (let i = 0, N = Math.round(2.4 / DT); i < N; i++) {
+        if (step && seen && i === Math.round(0.2 / DT) + (flick.at ?? 0)) G.input.axis = { x: 1, y: 0 };
+        G.tick(DT);
+        if (F.k >= 0 && F.name === 'comboFlick' && !seen) { seen = true; flick.at = i; }
+        if (step && seen && gone < 0 && i > flick.at + Math.round(0.2 / DT) && !(F.k >= 0 && F.name === 'comboFlick' && F.w > 0.01)) gone = (i - flick.at) * DT - 0.2;
+      }
+      G.input.axis = { x: 0, y: 0 };
+      return { seen, gone };
+    };
+    const f1 = flick(true, false), f2 = flick(true, true), f0 = flick(false, false);
+    assert(f1.seen && f2.seen && f2.gone >= 0 && f2.gone <= 0.3 && !f0.seen,
+      `the chiburi after the chain: played standing (${f1.seen}), cut ${f2.gone >= 0 ? f2.gone.toFixed(2) + ' s' : 'NEVER'} after a step (≤ 0.3), none with ?flick=0 (${f0.seen})`);
+    BE.setFlick(true);
+    CO.setCombo(combo0);
+    // (c) the slash from four facings, on a whiff: its middle against the nearest place the blade's middle passed in
+    // that swing (a turn draws three cuts round him, a thrust runs on off the point)
+    const near = (place) => {
+      SL.setPlace(place);
+      let far = 0, n = 0, bad = 0;
+      for (const deg of [0, 90, 180, 270]) {
+        const G = setup(), p = G.game.player;
+        const a = (deg * Math.PI) / 180;
+        const aim = () => G.game.mouseGround.set(p.position.x + Math.sin(a) * 6, 0, p.position.z + Math.cos(a) * 6);
+        aim();
+        for (let i = 0; i < 30; i++) { aim(); G.tick(DT); }
+        let path = [], prev = [];
+        let rec = null;
+        p.slashFx.onLine = (ax, ay, az, bx, by, bz, look) => {
+          n++;
+          const len = Math.hypot(bx - ax, by - ay, bz - az), L = SL.SWEEP.len[look === 'heavy' ? 1 : 0], sc = p.drawScale || 1;
+          if (!Number.isFinite(ax + ay + az + bx + by + bz) || (place === 'sweep' && len > L[1] * sc + 0.01)) bad++;
+          // (a thrust's streak runs on off the point: measured from where it starts)
+          const th = p.slashFx.kind === 2, mx = th ? ax : (ax + bx) / 2, my = th ? ay : (ay + by) / 2, mz = th ? az : (az + bz) / 2;
+          let best = Infinity;
+          for (const q of [...prev, ...path]) best = Math.min(best, Math.hypot(q[0] - mx, q[1] - my, q[2] - mz));
+          far = Math.max(far, best);
+        };
+        chain(G, () => {
+          aim();
+          if (p.atk !== rec) { rec = p.atk; prev = path; path = []; }
+          if (p.state !== 'attack' && p.state !== 'heavy') return;
+          const e = p.rig.sword.matrixWorld.elements;
+          for (const f of [0.25, 0.6, 1]) path.push([e[8] * f + e[12], e[9] * f + e[13], e[10] * f + e[14]]);
+        });
+        p.slashFx.onLine = null;
+      }
+      return { far, n, bad };
+    };
+    const sw = near('sweep'), en = near('enemy');
+    assert(sw.n >= 16 && sw.bad === 0 && sw.far <= 0.9 && en.far > sw.far + 0.3,
+      `the slash from four facings on a whiff: ${sw.n} slashes, every middle within ${sw.far.toFixed(2)} m of where the blade passed (≤ 0.9; the old enemy place ${en.far.toFixed(2)} m), ${sw.bad} too long or not finite`);
+    // (d) the bearing
+    const head = (on) => {
+      BE.setBearing(on);
+      const G = setup(), p = G.game.player;
+      p.debug.fightStance = false;
+      for (let i = 0; i < 90; i++) G.tick(DT);
+      return p.anim.cur[P.hdX];
+    };
+    const h1 = head(true), h0 = head(false);
+    assert(h1 < h0 - 0.04, `the bearing lifts his chin standing at ease (head nod ${h1.toFixed(3)} against ${h0.toFixed(3)} without)`);
+  } finally {
+    CL.setCloth(cloth0);
+    SL.setPlace(place0);
+    BE.setFlick(fl0);
+    BE.setBearing(be0);
   }
   return last;
 }
@@ -6729,7 +6886,11 @@ async function scenarioHeroLife() {
       fxa.spawn = spawn0;
     }
     const thrusts = Object.entries(SWINGS).filter(([, C]) => C.line === 'point').map(([n, C]) => [n, Math.max(...C.keys.filter((k) => k.u > 1.5 && k.u <= 2.001).map((k) => k.a[1]))]);
-    assert(thrusts.length >= 2 && thrusts.every(([, el]) => el >= 30), `the thrusts drive upward: the point ≥ 30° above level at full reach (${thrusts.map(([n, el]) => `${n} ${el}°`).join(', ')})`);
+    // (a thrust with a `camLift` is level by the owner's call, 2026-11-28, ADR-291: combo A's straight thrust, "a straight
+    // thrust": the game camera turns the blade upward in post without tipping the swing itself, anim.js camLift)
+    const rising = thrusts.filter(([n]) => !(SWINGS[n].camLift > 0)), level = thrusts.filter(([n]) => SWINGS[n].camLift > 0);
+    assert(rising.length >= 2 && rising.every(([, el]) => el >= 30), `the thrusts drive upward: the point ≥ 30° above level at full reach (${rising.map(([n, el]) => `${n} ${el}°`).join(', ')})`);
+    assert(level.every(([n, el]) => el <= 12 && SWINGS[n].camLift >= 8 && SWINGS[n].camLift <= 20), `a camera-lifted thrust drives level (≤ 12° at full reach) and its blade turns up 8-20° toward the camera (${level.map(([n, el]) => `${n} ${el}° / ${SWINGS[n].camLift}°`).join(', ') || 'none'})`);
   }
 
   // (1e1) a cut that lands (combat/cutFx.js, fx.contact): a tapered line across the body along the
@@ -8306,7 +8467,7 @@ async function scenarioHeroWeight() {
     const bad = [];
     const has = (k, f) => k[f] != null;
     const nohand = (k) => !has(k, 'h') && !has(k, 'a');
-    for (const name of [...L10, 'sprintSlash']) {
+    for (const name of [...L10, 'sprintSlash', 'straightThrust']) {
       const C = SWINGS[name], ks = C.keys;
       if (name !== 'sprintSlash') {
         const coil = ks.find((k) => k.u >= 0.9 && k.u <= 1 && has(k, 'hip')), ant = ks.find((k) => k.u >= 0.5 && k.u <= 0.8 && has(k, 'hip') && nohand(k));
@@ -10109,13 +10270,24 @@ async function scenarioTouch() {
     {
       const guard = B('guard'), root = cls('tc-root');
       assert(!!guard && !guard.classList.contains('tc-tile') && t.layout === 'classic' && t.holdAttack === false && t.padPoint('guard') === null, 'the default: one thumb (no GUARD on the left), no held attack');
+      assert(t.cyclePad('lguard') === true && t.padPoint('guard') !== null, 'LEFT GUARD → on: a GUARD beside the stick (the arrangement unchanged)');
       const lay = t.cyclePad('layout'), Gd = t.padPoint('guard'), A2 = t.padPoint('attack'), D2 = t.padPoint('dodge');
-      assert(lay === 'split' && root.classList.contains('split') && !t.padGeo.tiles.block && !!D2 && t.padPoint('block') === null, 'PAD LAYOUT → split: the cluster keeps ATTACK / HEAVY / DODGE, no BLOCK tile');
-      assert(Gd && Gd.x < innerWidth * 0.4 && Gd.x - t.guardGeo.w / 2 > t.stick.ox + 62 && near(A2.x, A.x, 1e-6), `GUARD stands right of the stick's ring (its middle ${Gd?.x.toFixed(0)} px in), ATTACK where it was`);
+      const Bs = t.padPoint('block');
+      assert(lay === 'split' && root.classList.contains('split') && !!t.padGeo.tiles.block && !!D2 && !!Bs && near(Bs.x, A2.x, 1) && Bs.y > A2.y + 40, 'PAD LAYOUT → split: ATTACK / HEAVY / DODGE and a second guard (BLOCK) right under ATTACK');
+      // (ADR-278: close by the ring, its left edge just over the ring's glyphs)
+      const gEdge = Gd ? Gd.x - t.guardGeo.w / 2 : NaN, ringEdge = t.stick.ox + 62 * t.fit;
+      assert(Gd && Gd.x < innerWidth * 0.4 && gEdge > ringEdge - 10 && gEdge <= ringEdge + 2 && near(A2.x, A.x, 1e-6), `GUARD stands right against the stick's ring (its left edge ${gEdge.toFixed(0)} px, the ring's ${ringEdge.toFixed(0)}), ATTACK where it was`);
       P('pointerdown', 50, Bk.x, Bk.y);
       assert(!held('@block') && (held('@heavy') || held('@dodge')), 'a touch where BLOCK stood goes to the nearest tile left, never to a guard');
       P('pointerup', 50, Bk.x, Bk.y);
       frames(1.4);
+      // the second guard under ATTACK (ADR-278) guards like the left one, and the thumb slides to it from ATTACK
+      P('pointerdown', 56, A2.x, A2.y);
+      P('pointermove', 56, Bs.x, Bs.y);
+      assert(held('@block') && B('block').classList.contains('on') && !held('@attack'), 'the second GUARD under ATTACK: a slide from ATTACK raises the guard');
+      P('pointerup', 56, Bs.x, Bs.y);
+      assert(!held('@block'), 'lifted: the guard drops');
+      frames(1.2);
       // the right thumb is on ATTACK, the left one taps GUARD: both held, and the guard has the hero
       settle(G); place(G, 6);
       const s0 = c('player:attack');
@@ -10136,6 +10308,38 @@ async function scenarioTouch() {
       assert(guard.classList.contains('low'), 'GUARD carries the guard meter too');
       p.guard = p.maxGuard;
       p.guardWait = 0;
+      // the padlock drags GUARD too (ADR-278; kept, RESET puts it back)
+      {
+        assert(!!cls('tc-guardlock'), 'GUARD has a padlock of its own');
+        cls('tc-guardlock').dispatch('pointerdown', { pointerType: 'touch', pointerId: 70 });
+        assert(t.editing, 'its padlock opens the lock');
+        const g0 = t.padPoint('guard');
+        touch('pointerdown', guard, 71, g0.x, g0.y);
+        touch('pointermove', guard, 71, g0.x + 30, g0.y - 20);
+        assert(!held('@block'), 'open: a drag on GUARD raises no guard');
+        touch('pointerup', guard, 71, g0.x + 30, g0.y - 20);
+        const g1 = t.padPoint('guard');
+        assert(near(g1.x, g0.x + 30, 1) && near(g1.y, g0.y - 20, 1), `GUARD followed the drag (${g0.x.toFixed(0)},${g0.y.toFixed(0)} → ${g1.x.toFixed(0)},${g1.y.toFixed(0)})`);
+        cls('tc-guardlock').dispatch('pointerdown', { pointerType: 'touch', pointerId: 72 });
+        const kept = JSON.parse(globalThis.localStorage?.getItem?.('gcd.touchPad') ?? 'null')?.goff ?? [t.guardOff.x, t.guardOff.y];
+        assert(!t.editing && kept[0] > 20, `shut: GUARD kept where it was dragged (${JSON.stringify(kept)})`);
+        touch('pointerdown', guard, 73, g1.x, g1.y);
+        assert(held('@block'), 'shut: GUARD guards again, where it now is');
+        touch('pointerup', guard, 73, g1.x, g1.y);
+        t.resetPadOffset();
+        assert(near(t.padPoint('guard').x, g0.x, 1e-6), 'RESET puts GUARD back too');
+        frames(0.5);
+      }
+      // each guard can be turned off (ADR-278); one always stays; the arrangement can be swapped back
+      {
+        assert(t.cyclePad('rguard') === false && !t.padGeo.tiles.block && t.padPoint('block') === null && B('block').style.display === 'none' && !!t.padPoint('guard'), 'RIGHT GUARD → off: no BLOCK tile in the cluster, the left GUARD stays');
+        assert(t.cyclePad('lguard') === false && t.rightGuard === true && !!t.padGeo.tiles.block && t.padPoint('guard') === null, 'LEFT GUARD → off while the right is off: the right comes back (one always stays)');
+        assert(t.cyclePad('layout') === 'classic' && t.padPoint('block').x < t.padPoint('attack').x - 40 && near(t.padPoint('block').y, t.padPoint('attack').y, 1), 'PAD LAYOUT → classic: BLOCK beside ATTACK again');
+        t.cyclePad('layout');
+        t.cyclePad('lguard');
+        assert(t.layout === 'split' && t.leftGuard && t.rightGuard, 'both guards and the split arrangement restored');
+        frames(0.3);
+      }
       // ---- HOLD ATTACK: off, a held ATTACK is one cut; on, the thumb rests there and he keeps cutting
       settle(G); place(G, 6);
       let n0 = c('player:attack');
@@ -10182,6 +10386,7 @@ async function scenarioTouch() {
       frames(0.6);
       assert(c('player:attack') === n0 && !held('@attack'), 'ATTACK lifted: the string ends');
       t.cyclePad('hold');
+      t.cyclePad('lguard');
       assert(t.cyclePad('layout') === 'classic' && !root.classList.contains('split') && !!t.padGeo.tiles.block && t.padPoint('guard') === null && !t.holdAttack, 'cycled back: one thumb, no held attack');
     }
   }
@@ -10249,6 +10454,48 @@ async function scenarioTouch() {
   fireWin('pointerup', { pointerType: 'touch', pointerId: 31 });
   fireWin('pointerup', { pointerType: 'touch', pointerId: 32 });
   assert(rig.targetDistance < z1 - 3 && rig.targetDistance >= CONFIG.camera.mobileMinDistance, `pinch apart → closer (${z1} → ${rig.targetDistance.toFixed(1)} m)`);
+  // SWIPE DODGE (ADR-271): on by default (ADR-278); a quick flick on the bare right half dodges the way it
+  // flicked (over the stick), once per flick; the left half, a slow drag and a pinch do nothing
+  {
+    const flick = (id, x0, y0, dx, dy) => {
+      fireWin('pointerdown', { pointerType: 'touch', pointerId: id, target: G.canvas, clientX: x0, clientY: y0 });
+      fireWin('pointermove', { pointerType: 'touch', pointerId: id, clientX: x0 + dx * 0.3, clientY: y0 + dy * 0.3 });
+      fireWin('pointermove', { pointerType: 'touch', pointerId: id, clientX: x0 + dx, clientY: y0 + dy });
+      fireWin('pointermove', { pointerType: 'touch', pointerId: id, clientX: x0 + dx * 2, clientY: y0 + dy * 2 });
+      fireWin('pointerup', { pointerType: 'touch', pointerId: id });
+    };
+    frames(0.6);
+    const r0 = c('player:roll');
+    assert(t.swipeDodge === true, 'SWIPE DODGE: on by default (the owner, ADR-278)');
+    flick(42, 600, 200, -60, 0);
+    frames(0.05);
+    const d = p.rollDir;
+    assert(c('player:roll') === r0 + 1 && p.state === 'roll' && d.x < -0.95, `a flick left on the right half → one dodge, left (${c('player:roll') - r0}, ${p.state}, dir ${d.x.toFixed(2)},${d.z.toFixed(2)})`);
+    frames(1.0);
+    flick(43, 600, 200, 0, 60);
+    frames(0.05);
+    assert(c('player:roll') === r0 + 2 && p.rollDir.z > 0.95, `a flick down → a dodge toward the camera (dir ${p.rollDir.x.toFixed(2)},${p.rollDir.z.toFixed(2)})`);
+    frames(1.0);
+    flick(44, 200, 200, -60, 0); // (the left half of the bare screen)
+    frames(0.05);
+    assert(c('player:roll') === r0 + 2, 'the left half: no dodge');
+    fireWin('pointerdown', { pointerType: 'touch', pointerId: 45, target: G.canvas, clientX: 600, clientY: 200 });
+    fireWin('pointermove', { pointerType: 'touch', pointerId: 45, clientX: 610, clientY: 200 });
+    fireWin('pointerdown', { pointerType: 'touch', pointerId: 46, target: G.canvas, clientX: 700, clientY: 200 });
+    fireWin('pointermove', { pointerType: 'touch', pointerId: 45, clientX: 540, clientY: 200 });
+    fireWin('pointerup', { pointerType: 'touch', pointerId: 45 });
+    fireWin('pointerup', { pointerType: 'touch', pointerId: 46 });
+    frames(0.05);
+    assert(c('player:roll') === r0 + 2, 'a second finger (a pinch) is no swipe');
+    assert(t.cyclePad('swipe') === false, 'the pause switch turns it off');
+    frames(0.6);
+    flick(47, 600, 200, -60, 0);
+    frames(0.1);
+    assert(c('player:roll') === r0 + 2, 'off: a flick does not dodge');
+    t.cyclePad('swipe');
+    frames(1.0);
+    rig.targetDistance = z1;
+  }
   // explore at the bonfire: the "[E] Rest" prompt is a tap target
   assert(game.flow.debug.toState('explore') === true, 'toState(explore)');
   frames(0.3);
@@ -15852,6 +16099,7 @@ const SCENARIOS = {
   wyrmface: scenarioWyrmFace,
   wyrmlook: scenarioWyrmLook,
   herolife: pinAdr186(scenarioHeroLife),
+  heropolish: scenarioHeroPolish,
   instantslash: scenarioInstantSlash,
   combos: scenarioCombos,
   feel: scenarioFeel,

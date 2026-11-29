@@ -5,6 +5,16 @@ verification, open issues / next steps. Keep entries short; link commits/PRs whe
 
 ---
 
+## 2026-11-29 — Isolated Port (Phase 3): Hero Combo Polish, Middle Guard Stance, Touch Controls & Test Sync
+
+**Goal:** complete the upstream sync from `gcd-main` / `eshin087/gcd` for hero motion/cloth/slash polish (`ADR-292`), middle-guard stance (`ADR-275`), touch Swipe Dodge (`ADR-271`) & left/right guard options (`ADR-278`), plus integration test & `--changed` CI runner alignment while keeping `11th hour` costumes (`DEFAULT_LOOK = 'shroud'`, `MAGE_LOOKS`, `ELDEN_LOOKS`, `REF11_LOOKS`), 13 Arsenal weapons/movesets/stances/VFX, `SwordSweep` `this.dims`, `armoryPal`, `progression`, `saveSettings`, `Mount`, `Testing Grounds` (+ waterfall/pond), and `SPECIAL_LEVELS` Foundry completely isolated and intact.
+
+- **Hero Polish & Middle Guard (`bearing.js`, `clothCalm.js`, `combos.js`, `offHand.js`, `idles.js`, `swings.js`, `gear/shroud.js`, `model.js`, `refStance.js`, `slashFx.js`, `anim.js`, `lab.js`):** added `BEARING`/`FLICK` (`_bearing`, `COMBO_FLICK`), `CLOTH` calm drape damping/spring clamping, `straightThrust` with `camLift: 14`, `SWEEP` slash placement along the blade swing while keeping `weaponTrail`/`REF11_LOOKS`/`HERO_LOOKS` color routing, `HOLDS` (`a|ref|b|c|d`) gated safely around `weaponStyle`/`applyWeaponCategoryStance`/`applyMountPose`, and `bearing` suppressed while mounted or off-hand equipped.
+- **Touch Controls & Directional Dodge (`input.js`, `player.js`, `config.js`, `touch.js`, `touchStyle.js`, `screens.js`):** added `dodgeAim`/`dodgeToward` and `rollAim`, touch Swipe Dodge on the bare right half + pause switch (`SWIPE DODGE`), and dual `LEFT BLOCK` / `RIGHT BLOCK` (`LEFT_LOOKS` `a/b/c`, guard padlock drag, Guard meter bar, split pad `block` below `attack`) while preserving the touch `TECH` button (`technique`) and Settings/Save/Skills menu items.
+- **Test Sync & Runner (`tests/changed.mjs`, `tests/changedcheck.mjs`, `tests/run.mjs`, `tests/integration/{asc,veil,world,integ}.mjs`, `src/world/scars.js`):** added `reseedMarks`, updated test scenarios (`heropolish`, `offhand`, `herolife`, `heroweight`, `flare` blackout, `touch` split/swipe, `world` foundry/reseed, `asc`/`veil` `parry=two`/`dbLock`), and added `--changed` / `--list --json` / `saint` runner tasks aware of `Testing Grounds` and `Skeletons`.
+
+---
+
 ## 2026-11-29 — Isolated Port (Phase 2): Boss Rebuilds, Cinder Wyrm Fixes & Blackout/RedTrail FX
 
 **Goal:** integrate remaining non-colliding updates from `gcd-main` / `eshin087/gcd` commits `#196–#223` without overriding `11th hour`'s Armory Studio shaders, custom weapon movesets/stances, parry/deathblow rules, Elden RPG progression/mount, or boss reward unlocks.

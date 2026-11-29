@@ -36,13 +36,15 @@ import { SWORD_PARAM } from '../entities/player/gear/index.js';
 import { MYSTIC_IDS, MYSTIC_NAMES, mysticMode, setMystic } from '../entities/player/swordMystic.js';
 import { SLASH_IDS, slashMode, setSlash } from '../entities/player/slashFx.js';
 import { OFFHAND_IDS, offHandMode, setOffHand } from '../entities/player/offHand.js';
+import { CLOTH_IDS, clothMode, setCloth } from '../entities/player/clothCalm.js';
+import { bearingOn, setBearing, flickOn, setFlick } from '../entities/player/bearing.js';
 import { FEEL_IDS, feelMode, setFeel } from '../entities/player/feel.js';
 import { COMBO_IDS, COMBOS, comboMode, setCombo } from '../entities/player/combos.js';
 import { COUNTER_IDS, counterMode, setCounterMode } from '../combat/flashChain.js';
 import { CONTACT_IDS, contactMode, setContactMode } from '../combat/contact.js';
 import { PLACE_IDS, placeMode, setPlace, BEAT_IDS, beatMode, setBeat } from '../entities/player/slashFx.js';
-import { IDLES_IDS, IDLES_NAMES, idlesMode, setIdles, EASE_RESTS, FIGHT_RESTS, EASE_HABITS, EASE_TRICKS, EASE_REF_EXTRA, FIGHT_ACTS } from '../entities/player/idles.js';
-import { GUARD_IDS, GUARD_NAMES, guardMode, setGuard } from '../entities/player/refStance.js';
+import { IDLES_IDS, IDLES_NAMES, idlesMode, setIdles, EASE_RESTS, FIGHT_RESTS, EASE_HABITS, EASE_TRICKS, EASE_REF_EXTRA, FIGHT_ACTS, syncStandArm } from '../entities/player/idles.js';
+import { GUARD_IDS, GUARD_NAMES, guardMode, setGuard, HOLD_IDS, HOLD_NAMES, holdMode, setHold } from '../entities/player/refStance.js';
 import { CLASH_IDS, clashMode, setClashMode } from '../combat/clashDance.js';
 import { RUN_ARM_IDS, RUN_ARM_NAMES, runArmMode, setRunArm } from '../entities/player/runArms.js';
 import { RUN_SWORD_IDS, RUN_SWORD_NAMES, runSwordMode, setRunSword } from '../entities/player/runSword.js';
@@ -835,6 +837,7 @@ export class Lab {
   _syncIdleBtns() {
     for (const { m, el: b } of this.ui.idleBtns ?? []) setClass(b, 'on', idlesMode() === m);
     for (const { m, el: b } of this.ui.guardBtns ?? []) setClass(b, 'on', guardMode() === m);
+    for (const { m, el: b } of this.ui.holdBtns ?? []) setClass(b, 'on', holdMode() === m);
   }
 
   _syncStanceBtns() {
@@ -1227,6 +1230,21 @@ export class Lab {
       b.title = `?idles=${m}: ${IDLES_NAMES[m]}`;
       return { m, el: b };
     });
+    // the hero's fight hold (player/refStance.js, ADR-275; ?hold=): the middle guard (the owner's pick), the
+    // two-handed hold before, and the three turned down
+    const hdr = el('div', 'lab-row', null, body);
+    el('span', 'lab-lbl', 'hold', hdr).title = "the hero's fight stance: the middle guard (a, the default), the hold before (ref, ?hold=ref) or the three turned down (b high, c sword fingers, d low trailing)";
+    const hdg = el('div', 'lab-grid', null, hdr);
+    hdg.style.flex = '1';
+    this.ui.holdBtns = HOLD_IDS.map((m) => {
+      const b = button(hdg, m, () => {
+        setHold(m);
+        syncStandArm();
+        this._syncIdleBtns();
+      });
+      b.title = `?hold=${m}: ${HOLD_NAMES[m]}`;
+      return { m, el: b };
+    });
     // the hero's guard (player/refStance.js, ADR-207; ?guard=ward): the reference's braced guard, the blade
     // upright, or the cross ward before it
     const gdr = el('div', 'lab-row', null, body);
@@ -1560,10 +1578,13 @@ export class Lab {
       ['slash', SLASH_IDS, setSlash, 'slashBtns', "every swing's mark: line = the instant straight slash, arc = the curved crescent as before (?slash=arc)", (m) => m],
       ['combo', COMBO_IDS, setCombo, 'comboBtns', 'four light combos for the ending slash: prod = as it ships, a Iai, b Tempest, c Mountain, d Dancer (each with its feel and its free hand) (?combo=)', (m) => (m === '0' ? 'prod' : `${m} ${COMBOS[m].name}`)],
       ['counter', COUNTER_IDS, setCounterMode, 'counterBtns', 'the flash counter: chain (the default) = he strikes back after each one, three in a row and he reels; old = it ends his string and he reels at once (?counter=0)', (m) => (m === '0' ? 'old' : m)],
-      ['endslash', PLACE_IDS, setPlace, 'placeBtns', "where the ending slash is drawn: target = ahead of him where the foe stands, body = across him, enemy = across what it hit, blade = along the blade's path (?endslash=)", (m) => m],
+      ['endslash', PLACE_IDS, setPlace, 'placeBtns', "where the ending slash is drawn: sweep = where the steel crossed the screen, through what it hit (the default, ADR-292), target = ahead of him where the foe stands, body = across him, enemy = across what it hit, blade = along the blade's path (?endslash=)", (m) => m],
       ['endbeat', BEAT_IDS, setBeat, 'beatBtns', 'when the ending slash comes: beat = a short pause after the swing, 0 = as it ends (?endbeat=)', (m) => m],
       ['feel', FEEL_IDS, setFeel, 'feelBtns', "the swings' feel: prod = as it ships, snap = crisp, weight = grounded, flow = fluid; the same moves on another clock, each with its own free hand (?feel=)", (m) => (m === '0' ? 'prod' : m)],
-      ['offhand', OFFHAND_IDS, setOffHand, 'offHandBtns', "the free hand in a one-handed swing: auto = the feel's own, prod = as it ships, side = loose at his side, back = behind his back, quiet = its gestures pulled in (?offhand=)", (m) => (m === '0' ? 'prod' : m)],
+      ['offhand', OFFHAND_IDS, setOffHand, 'offHandBtns', "the free hand in a one-handed swing: auto = the combo's own, prod = as it ships, side = loose at his side, back = behind his back, quiet = its gestures pulled in, out = the counterweight out from his left side, sign = sword fingers held out at the foe, guard = the open hand raised before his chest (combo A's) (?offhand=)", (m) => (m === '0' ? 'prod' : m)],
+      ['cloth', CLOTH_IDS, setCloth, 'clothBtns', "the cloak in the swings (ADR-292): calm = the arm's drape hangs from the shoulder as the arm lifts, the arms' whip kept out of the sheets (the default); old = as before (?cloth=old)", (m) => m],
+      ['bearing', ['on', '0'], (m) => setBearing(m === 'on'), 'bearingBtns', 'his bearing (ADR-292): on = the chest carried up and the chin lifted, standing and between hits (the default); 0 = as before (?bearing=0)', (m) => (m === '0' ? 'off' : m)],
+      ['flick', ['on', '0'], (m) => setFlick(m === 'on'), 'flickBtns', 'the chiburi after the chain (ADR-292): on = when he stops after the last hit he flicks the blade clean (the default); 0 = none (?flick=0)', (m) => (m === '0' ? 'off' : m)],
       ['presence', PRESENCE_IDS, (m) => setPresence(m), 'presenceBtns', 'the outfit presence (costume 11 only, ADR-291): look = its own (the sway and one wisp, the default); wisp = one wisp circling him; wisps = faint letters drifting off the cloak hem; sway = a heavy cloak on the wind; aura = a violet pulse on heavy hits and the finisher; off = none (?presence=)', (m) => m],
       ['clash', CLASH_IDS, setClashMode, 'clashBtns', "the clash dance against the duelists (?clash=): dance = parries in a row inside one of his moves pay more posture each (x1, x1.25, x1.5, x1.75), their ring rises a little, and his posture recovers more slowly as his health drops; dance is the default; old = the numbers before (?clash=0). Read at each parry", (m) => (m === '0' ? 'old' : m)],
       ['contact', CONTACT_IDS, setContactMode, 'contactBtns', "where blows meet (?contact=, ADR-259): a = every hit, block and guard is drawn ON what it strikes (the edge bites in, a fist lands on the body; held through the freeze, a heavy longer, then the swing carries on), the sparks at the meeting, and the body hit answers by where it was struck; b = a, and a boss's blow that would fall short is reached into (his drawn body eases into it, feet planted): the default, the owner's pick; c = b, and past the reach his whole drawn body steps in; old = as before. Read at each contact", (m) => (m === '0' ? 'old' : m === 'b' ? 'b reach' : m === 'c' ? 'c step' : m)],
@@ -1693,6 +1714,9 @@ export class Lab {
     for (const { m, el: b } of this.ui.mysticBtns ?? []) setClass(b, 'on', mysticMode() === m);
     for (const { m, el: b } of this.ui.slashBtns ?? []) setClass(b, 'on', slashMode() === m);
     for (const { m, el: b } of this.ui.offHandBtns ?? []) setClass(b, 'on', offHandMode() === m);
+    for (const { m, el: b } of this.ui.clothBtns ?? []) setClass(b, 'on', clothMode() === m);
+    for (const { m, el: b } of this.ui.bearingBtns ?? []) setClass(b, 'on', (bearingOn() ? 'on' : '0') === m);
+    for (const { m, el: b } of this.ui.flickBtns ?? []) setClass(b, 'on', (flickOn() ? 'on' : '0') === m);
     for (const { m, el: b } of this.ui.presenceBtns ?? []) setClass(b, 'on', presenceMode() === m);
     for (const { m, el: b } of this.ui.feelBtns ?? []) setClass(b, 'on', feelMode() === m);
     for (const { m, el: b } of this.ui.comboBtns ?? []) setClass(b, 'on', comboMode() === m);

@@ -5,6 +5,16 @@ verification, open issues / next steps. Keep entries short; link commits/PRs whe
 
 ---
 
+## 2026-11-29 — Testing Grounds North Cliff ASCII Waterfall & Moonlit Reflective Pond
+
+**Goal:** add an animated ASCII waterfall plunging into a Moon-reflecting pond exclusively inside `Testing Grounds` (`?level=testing`) without touching any of the 9 campaign worlds or performance baselines.
+
+- **Cliff & Basin Sculpt (`testingWaterfall.js`, `testingArena.js`):** carved flanking cliff crags and an upper rock lip at `z = -20.6, y = 7.2`, skipped interfering north standing stones/trees, submerged a dark stone basin bed ringed by 14 mossy shore flagstones at `(0, -15.6)`, and registered a bare grass zone so blades never clip the water.
+- **Animated ASCII Waterfall & Moonlit Pond Shaders (`testingWaterfall.js`):** built `buildWaterfallCurtainGeometry` + `createWaterfallMaterial` (`uniform float uTime;`, glyph ramp `' .:!|Il*°o@#'`, flag `FLAG.NONE` after `markCaster` so water casts no solid moon shadows) cascading into `buildPondSurfaceGeometry` + `createMoonPondMaterial` with concentric impact ripples, specular `uMoonDir` glints, and a shimmering mare-textured lunar reflection disc + trail (`' .,~-_=+*o0O@'`), paired with local-PRNG `GlyphParticles` mist/droplets and cool cyan-silver rim light.
+- **Verification:** added coverage in `tests/integration/records.mjs` (`testingWorld`), plus `changelogcheck.mjs`, `glyphcheck.mjs`, `cost.mjs`, `integ.mjs`, `npm run build`, and headless browser WebGL runtime inspection.
+
+---
+
 ## 2026-11-29 — Elden RPG HUD, Cavalry Combat, Skill Tree & Skeleton Visual Polish
 
 **Goal:** surface the Elden RPG progression, lifesteal, mounted combat, and skeleton archetype feedback clearly through the HUD, world callouts, mount VFX, and model details without altering core boss/run invariants.

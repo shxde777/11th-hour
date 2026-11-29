@@ -1517,6 +1517,8 @@ SCENARIOS.testingWorld = async () => {
   const { resolveOn } = await imp('src/world/edge.js');
   const { Player } = await imp('src/entities/player/player.js');
   const { createSharedUniforms } = await imp('src/render/shaderLib.js');
+  const { LAYER_CASTER } = await imp('src/render/pipeline.js');
+  const { createForest } = await imp('src/world/forest.js');
   const { LightPool } = await imp('src/render/lights.js');
   const { GlyphParticles } = await imp('src/render/particles.js');
 
@@ -1536,12 +1538,43 @@ SCENARIOS.testingWorld = async () => {
   assert(!!Tc.testingButton && Tc.testingButton.dataset.level === 'testing' && Tc.stageButtons.length === LEVELS.length + 1, 'Classic TitleScreen mounts TESTING button safely');
   setLook('menu', null);
 
-  // 2. TestingArena geometry & Rain/Storm Weather override mechanics
+  // 2. TestingArena geometry, North Cliff Waterfall, Moonlit Pond & Weather override mechanics
   applyLevel(TESTING);
   const U = createSharedUniforms();
   const col = new Colliders();
   const arena = createTestingArena(U, col);
   assert(arena.group?.children?.length >= 4 && !!arena.bonfire && !!arena.ambience, 'createTestingArena builds moonlit plaza cleanly');
+  const wf = arena.waterfall;
+  const fallMesh = wf?.group?.getObjectByName('waterfallCurtain');
+  const pondMesh = wf?.group?.getObjectByName('moonlitPond');
+  const finitePos = (m) => {
+    const a = m?.geometry?.getAttribute?.('position')?.array;
+    return !!a && a.length > 0 && Array.prototype.every.call(a, Number.isFinite);
+  };
+  assert(!!wf && !!fallMesh && !!pondMesh && finitePos(fallMesh) && finitePos(pondMesh), 'TestingArena builds finite waterfallCurtain and moonlitPond meshes');
+  assert(/uniform\s+float\s+uTime\s*;/.test(wf.waterfallMat.vertexShader) && /reflect\(/.test(wf.pondMat.fragmentShader) && /uMoonDir/.test(wf.pondMat.fragmentShader), 'Waterfall vertexShader declares uTime and Pond fragmentShader reflects uMoonDir');
+  assert(!fallMesh.layers.isEnabled(LAYER_CASTER) && !pondMesh.layers.isEnabled(LAYER_CASTER), 'Waterfall & moonlit pond stay excluded from shadow caster layer');
+  let registeredParticles = 0;
+  let lightsAdded = 0;
+  const wfStubGame = {
+    U,
+    time: 1.5,
+    pipeline: { registerParticles: () => { registeredParticles++; } },
+    lights: { add: (o) => { lightsAdded++; return o; } },
+  };
+  arena.ambience.setup(wfStubGame);
+  const mathRndBefore = Math.random;
+  let mathRndCalls = 0;
+  Math.random = () => { mathRndCalls++; return 0.5; };
+  try {
+    for (let i = 0; i < 6; i++) arena.ambience.update(0.05, { ...wfStubGame, time: 1.5 + i * 0.05 });
+  } finally {
+    Math.random = mathRndBefore;
+  }
+  assert(registeredParticles >= 2 && lightsAdded >= 2, 'Testing ambience registers waterfall + beacon particles and lights cleanly');
+  const campaignSet = createForest(U, new Colliders());
+  assert(!campaignSet.waterfall && !campaignSet.group?.getObjectByName?.('waterfallCurtain') && !campaignSet.group?.getObjectByName?.('moonlitPond'), 'Campaign forest levels stay completely untouched without waterfall/pond');
+  wf.dispose();
   const lifeStub = {
     enabled: true,
     levelId: 'testing',
@@ -1795,6 +1828,8 @@ SCENARIOS.eldenRpg = async () => {
   const { CameraRig } = await imp('src/core/cameraRig.js');
   const { Events } = await imp('src/core/events.js');
   const { createSharedUniforms } = await imp('src/render/shaderLib.js');
+  const { LAYER_CASTER } = await imp('src/render/pipeline.js');
+  const { createForest } = await imp('src/world/forest.js');
   const { LightPool } = await imp('src/render/lights.js');
   const { GlyphParticles } = await imp('src/render/particles.js');
   const { Colliders } = await imp('src/world/colliders.js');

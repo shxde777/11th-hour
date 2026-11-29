@@ -11,6 +11,7 @@ import {
   buildDeadTree, buildStandingStone, buildBoulder, buildFlagstone,
   buildBonfire, buildStump, buildRubble, geosHeight,
 } from './forest.js';
+import { buildTestingWaterfall } from './testingWaterfall.js';
 
 /**
  * Isolated Testing Grounds arena (`?level=testing`).
@@ -89,13 +90,14 @@ export function createTestingArena(U, colliders) {
     beaconFlames.push({ x: b.x, y: 2.55, z: b.z });
   }
 
-  // Standing stone circle around perimeter (r = 22.5 m, gap at south bonfire path)
+  // Standing stone circle around perimeter (r = 22.5 m, gap at south bonfire path & north waterfall sanctuary)
   const ringR = 22.5;
   for (let i = 0; i < 14; i++) {
     const a = (i / 14) * TAU + 0.14;
     const x = Math.cos(a) * ringR;
     const z = Math.sin(a) * ringR;
     if (z > 15 && Math.abs(x) < 6.5) continue;
+    if (z < -13 && Math.abs(x) < 9.5) continue;
     const broken = i % 3 === 1;
     const h = broken ? range(rng, 1.6, 2.3) : range(rng, 2.9, 4.1);
     const w = range(rng, 1.05, 1.45), d = range(rng, 0.65, 0.88);
@@ -117,6 +119,7 @@ export function createTestingArena(U, colliders) {
     const x = Math.cos(a) * rad;
     const z = Math.sin(a) * rad;
     if (z > 20 && Math.abs(x) < 7) continue;
+    if (z < -14 && Math.abs(x) < 9.5) continue;
     const s = range(rng, 0.85, 1.35);
     treeGeos.push(...buildDeadTree(rng, x, z, s));
     if (rad < 31.5) colliders.add(x, z, 0.44 * s, 'trunk');
@@ -137,6 +140,9 @@ export function createTestingArena(U, colliders) {
   propGeos.push(...buildBonfire(rng, bf.x, bf.z));
   colliders.add(bf.x, bf.z, 0.75, 'bonfire');
   bare.push({ x: bf.x, z: bf.z, r: 1.8 });
+
+  // North Cliff Waterfall & Moonlit Reflective Pond (exclusive to Testing Grounds)
+  const waterfall = buildTestingWaterfall(rng, U, colliders, { stoneGeos, slabGeos, bare });
 
   // Target center pad hint (subtle square marker stones at origin)
   const centerPad = prep(slabGeometry([[-0.9, -0.9], [0.9, -0.9], [0.9, 0.9], [-0.9, 0.9]], { top: 0.025, inset: 0.05, drop: 0.02 }));
@@ -159,6 +165,8 @@ export function createTestingArena(U, colliders) {
   addMerged(stoneGeos, stoneMat, 'stones');
   addMerged(slabGeos, slabMat, 'flagstones');
   markCaster(group);
+  // Add translucent water meshes after markCaster so they do not cast opaque rectangular moon shadows
+  group.add(waterfall.group);
 
   // Subtle amber beacon lights & rising sparks so the glade stays atmospheric in rain/storms
   let sparkSys = null;
@@ -166,6 +174,7 @@ export function createTestingArena(U, colliders) {
   const beaconLights = [];
   const ambience = {
     setup(game) {
+      waterfall.setup(game);
       sparkSys = new GlyphParticles(game.U, { max: 96, additive: true });
       game.pipeline?.registerParticles?.(sparkSys);
       for (const b of beaconFlames) {
@@ -174,9 +183,11 @@ export function createTestingArena(U, colliders) {
       }
     },
     setVisible(on) {
+      waterfall.setVisible(on);
       if (sparkSys?.mesh) sparkSys.mesh.visible = !!on;
     },
     update(dt, game) {
+      waterfall.update(dt, game);
       sparkSys?.update(dt, game.time);
       if (!sparkSys) return;
       sparkAcc += dt * 10;
@@ -217,6 +228,7 @@ export function createTestingArena(U, colliders) {
     breakables,
     edge: { base: 28 },
     ambience,
+    waterfall,
   };
 }
 

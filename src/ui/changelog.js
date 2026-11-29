@@ -19,6 +19,15 @@ export const RELEASES = [
     entries: [
       {
         date: '2026-11-29',
+        title: 'Testing Grounds North Cliff ASCII Waterfall & Moonlit Reflective Pond',
+        notes: [
+          'Added an animated 3D ASCII waterfall pouring from a rocky north cliff overhang down into a moonlit pond exclusively inside the Testing Grounds sandbox.',
+          'Added real-time ripple waves radiating from where the waterfall plunges, reflecting a shimmering silver Moon and lunar water trail across ASCII water glyphs.',
+          'Added rising ASCII splash mist, falling cascade droplets, cool water bounce light, and mossy shoreline stepping stones without changing any campaign boss arena.',
+        ],
+      },
+      {
+        date: '2026-11-29',
         title: 'Elden RPG HUD & Visual Polish: Tarnished EXP Gauge, Floating Heal/EXP Callouts, Warhorse Cavalry Strikes & Skill Tree Connectors',
         notes: [
           'Added an inline ASCII EXP bar and equipped weapon trait badge to the bottom player HUD, plus floating emerald heal and golden EXP callouts during combat.',

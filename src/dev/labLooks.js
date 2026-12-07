@@ -35,7 +35,7 @@ export const LOOK_SWITCHES = Object.freeze([
   // --- ring: Tian Lei's body (his outfit, his hair by form)
   ['ascLook', ['a', 'c', 'd', 'h', 'g', 'v', 'e', 'r', 'w'], 'a', 'e', true, ['ring'], 'Tian Lei\'s body: a tunic, c monk, d = a in the dragon look; homages h orange gi, g purple gi, v blue suit; the gi with wraps e ember, r crimson, w bone (a reload)'],
   ['ascLetters', ['0', 'a'], '0', 'a', false, ['ring'], 'Tian Lei\'s letters: 0 the bosses\' fine cell, a they follow his size as the hero\'s do'],
-  ['ascHair', ['0', 'a', 'b'], '0', 'b', true, ['ring'], 'Tian Lei\'s gold hair (forms 2 - 3): 0 the tall crown, a a short crown, b his own hair risen (a reload)'],
+  ['ascHair', ['0', 'a', 'b', 'c', 'd', 'e'], '0', 'c', true, ['ring'], 'Tian Lei\'s hair (forms 2 - 3): 0 the tall gold crown, a a short crown, b his own hair risen gold; kept dark: c risen (the pick), d risen with a rim of the aura\'s gold, e risen without the lock over the brow (a reload)'],
   ['ascLift', ['0', 'a', 'b'], 'a', 'b', true, ['ring'], 'Tian Lei\'s print: 0 as the body shipped, a lifted off the floor, b the hero\'s quieter print (a reload)'],
   //
   // --- ring: Tian Lei's effects (the aura, the beam, the blasts, the transformation)
@@ -74,6 +74,7 @@ export const LOOK_SWITCHES = Object.freeze([
   ['clones', ['a', 'b'], 'a', 'a', true, ['fox'], 'the paper selves: a as him, b a step paler (a reload)'],
   ['foxFire3', ['a', 'b'], 'a', 'a', true, ['fox'], 'phase 3\'s fire (the mantle, the Nine-Tailed Fox, its beam): a the wyrm\'s orange-red, b jade (a reload)'],
   ['foxSpirit', ['a', 'b'], 'a', 'a', true, ['fox'], 'the Nine-Tailed Fox: a a body in the wyrm\'s letters wreathed in fire, b fire and ink lines only (a reload)'],
+  ['foxPearl', ['0', 'a', 'b', 'c'], '0', 'a', true, ['fox'], "the Pearl's drawing: a a ball of his own flame (jade), b a paper charm that burns, c the ball unspun in warm moon-white; no self's hands on it (the owner's pick, ADR-fox-pearl-fire); 0 as shipped (a reload)"],
   // --- grove: the Windless Grove and the Sheathed (ADR-145; the owner's picks, 2026-11-22: a / a / a)
   ['grove', ['a', 'b', 'c'], 'a', 'a', true, ['grove'], 'the grove: a moonlit mist, b grey dawn, c first snow (a reload)'],
   ['sheathLook', ['a', 'b', 'c', 'd'], 'a', 'a', true, ['grove'], 'Lu Wusheng\'s body: a mourning white, b reed cloak, c one sleeve, d the wanderer (a reload)'],
@@ -83,6 +84,10 @@ export const LOOK_SWITCHES = Object.freeze([
   ['oneLook', ['a', 'b', 'c'], 'a', 'a', true, ['code'], 'Xin Yi\'s body: a the long coat, b the cassock, c the grey coat (a reload)'],
   ['hall', ['a', 'b'], 'a', 'a', true, ['code'], 'the hall: a pale marble, green-black inlay; b dark basalt, jade-lit edges (a reload)'],
   ['script', ['a', 'b', 'c'], 'a', 'a', true, ['code'], 'the script wave: a a shimmer and the full turn, b nothing until the Source, c strong from the start (a reload)'],
+  // --- code: the hall's own colours and figures (awaiting: the owner picks from the sheet)
+  ['scriptInk', ['0', 'a', 'b', 'c'], '0', '0', true, ['code'], 'the ink of every written thing (the script, the Source, a struck watcher, the light, his shots and bolts): 0 green on black (as shipped), a gold on ink, b paper on ink, c ember (a reload)'],
+  ['watcher', ['off', '0', 'a', 'b'], '0', 'off', true, ['code'], "the watchers: off none (the owner's pick, the default), 0 the men in dark suits (as shipped before), a scribes with a scroll, b folded-paper figures (a reload)"],
+  ['hallDoor', ['0', 'a'], '0', 'a', true, ['code'], 'the two doors of the north wall: 0 the metal leaves (as shipped), a a stone arch over wooden leaves (a reload)'],
   // --- code: Xin Yi more like the hero (ADR-170; pending: the owner picks from the sheets)
   ['oneLetters', ['0', 'a'], '0', 'a', false, ['code'], 'Xin Yi\'s letters: 0 the bosses\' fine cell, a they follow his size as the hero\'s do (the default; live)'],
   ['onePrint', ['0', 'a', 'b'], '0', 'a', true, ['code'], 'Xin Yi\'s print: 0 the lifted print and the shapes he shipped with; a the hero\'s quiet print, simpler shapes, a coat that stirs from phase 1 (the default); b a, and one letter size bolder on a small screen (a reload)'],
@@ -110,6 +115,9 @@ export const LOOK_SWITCHES = Object.freeze([
   ['wyrmQuick', ['0', 'a'], '0', 'a', false, ['cinderwood'], 'Snap swipe: a quick white paw from its stance (a: in its moves)'],
   ['wyrmStrike', ['0', 'a'], '0', 'a', false, ['cinderwood'], "the wyrm's strikes (ADR-257): a in every bite its body surges first and the head snaps onto the beat (the owner's pick); 0 as shipped"],
   ['wyrmFix', ['0', 'a'], '0', 'a', false, ['cinderwood'], "the wyrm's motion audit fixes (motionFix.js, ADR-281): a the wings out of the ground, no teleporting paws / feet / head, the head on its neck, turns that speed up, a smooth tail, planted landings (the owner asked for them all, the default); 0 the wyrm before them"],
+  ['wyrmNeck', ['0', 'a'], '0', 'a', true, ['cinderwood'], "the wyrm's neck (a reload; ADR-wyrm-neck; the owner's pick, 2026-12-04): a the chest turns and dips after the head, a collar joins the neck to the chest (no gap, no neck sinking into the body), a foe behind it is lost (no flipping or wringing; the body turns to find him), the look holds through the flash cuts; 0 as shipped"],
+  ['wyrmSlam', ['0', 'a'], '0', 'a', false, ['cinderwood'], "the slam after the first perfect dodge (ADR-wyrm-neck; the owner's pick, 2026-12-04, round 4): a the head turns with the body through the spin, looks along its body at the ground in the slam and the thrash, finds the hero as it rises, on a loose neck thrown into the ground; 0 as before (the head held one way through the spin, the look on the hero every frame)"],
+  ['wyrmNeckMoves', ['0', 'a'], '0', 'a', false, ['cinderwood'], "the neck in every move but the flights (ADR-wyrm-neck; the owner's pick, 2026-12-05): a the neck rolls on itself no faster than ~340 deg/s (the flights keep it free: held, the sky hunt's head looked detached), the tail whip's spin (pivot lash, cinder rake, rear guard, cataclysm) carries the head round with the body (the neck no longer wrung ~175 deg); 0 as before"],
   ['pawBlue', ['0', 'a', 'b', 'c'], '0', 'a', false, ['cinderwood'], "the wyrm's BLUE paw blow (pawTells.js; the owner, 2026-11-27: the blue and red paw blows must be completely different): 0 the overhead as shipped; a the scythe (wound out wide and back, swept across; the owner's pick, the default); b the jab (crouched, the paw tucked under, a straight punch); c the uppercut (claws dragged low, swept up)"],
   ['pawRed', ['0', 'a', 'b'], '0', 'a', false, ['cinderwood'], "the wyrm's RED stomp (pawTells.js): 0 the rear-up as shipped; a the leap (crouch, the whole body jumps up with a wing beat, falls on both paws; the owner's pick, the default); b the quake (sunk low, wings flat, paws pressed wide, a shudder, then the heave and the slam)"],
   ['wyrmHead', ['0', 'a'], '0', 'a', false, ['cinderwood'], "the meteors' roar (ADR-258): a the neck rises up and forward, the snout to the sky ahead of it; 0 the head tipped back past upright"],
@@ -124,35 +132,49 @@ export const LOOK_SWITCHES = Object.freeze([
   ['halPrint', ['0', 'a', 'b'], 'a', 'a', true, ['city'], 'his print: 0 the lit step-3 figure, a the hero\'s quieter print, b between (a reload)'],
   ['halCapeSize', ['0', 'a', 'b', 'c'], 'b', 'b', true, ['city'], 'his cape\'s size: 0 as picked, a ~80 %, b ~65 %, c ~50 % (to the back of his knees) (a reload)'],
   ['glare', ['a', 'b', 'c'], 'a', 'a', true, ['city'], 'his eyes\' heat: a crimson, white core; b crimson alone; c orange fire (a reload)'],
+  ['halSuit', ['0', 'a', 'b', 'c'], '0', 'c', true, ['city'], "Halcyon's suit and cape colours (on halRef a; ADR-halcyon-colours): c (the owner's pick) the navy suit and gold kept, the cape gold; 0 as before, a the golden saint (ivory suit, pale gold edge, ivory cape), b black and chrome with the crimson cape (a reload)"],
+  ['halHeat', ['0', 'a', 'b'], '0', 'a', true, ['city'], "Halcyon's eye heat colour (his eyes, beams, sparks, the molten spot, the screens; ADR-halcyon-colours): a (the owner's pick) white-gold; 0 the crimson before, b white-hot (a reload)"],
   ['city', ['a', 'b', 'c'], 'a', 'a', true, ['city'], 'the city: a neon rain, b golden hour, c lockdown (a reload)'],
   // --- veil: the Veiled Crossing and Bai Wuji (the owner's picks, 2026-11-25)
   // Bai Wuji: body rows
   ['wjLook', ['a', 'b', 'c'], 'c', 'c', true, ['veil'], 'Bai Wuji\'s body: a the black high-collared coat and a black band, b a long indigo-black robe and a white cloth band, c a bone-white coat with a dark collar and band (a reload)'],
   ['wjHair', ['a', 'b'], 'b', 'b', true, ['veil'], 'his white hair: a a tall swept crown over the band (phase 1), long soft locks once it falls; b a shorter spikier burst, a choppier fringe (a reload)'],
+  ['wjHead', ['0', 'a', 'b'], '0', 'b', true, ['veil'], 'his head after the v02 sheet of the owner (a reload): the white hair swept back to a low tie, a smoked-black wraparound visor on a woven band with two ribbon tails; from phase 2 a the visor pushed up onto his brow, b the visor hung at his neck and a few locks loose; 0 the spiky hair and the cloth band'],
 
   // Bai Wuji: motion rows (round 3; awaiting: the owner picks from the sheets and films)
   ['wjMotion', ['0', 'a', 'b', 'c'], 'b', 'b', false, ['veil'], 'his melee motion: 0 as shipped; a pocket kicks (upright, planted, the leg straight at the contact, a blink when the hero slid away); b glide (the same blows, every later beat of a string out of a blink round the hero); c turned away (back kicks, spinning heels, backhand flicks, looking over his shoulder). Every take: blue / red held, snap blows, short recoveries, the hands in his pockets in phase 1, one out in phase 2, both in phase 3 (live, from his next move)'],
 
   ['wjPolish', ['0', 'a'], 'a', 'a', false, ['veil'], 'his motion audit (ADR-255): a the kicks ease back to the chamber (no snap off a dead stop), the palm, the poke, Dark Spark and the fist of the Yank land on the line to your chest; 0 round 3 as built (live, from his next move)'],
-  ['wjCastHand', ['0', 'a', 'b'], 'a', 'a', false, ['veil'], 'in phase 1, Azure Draw and the Yank: a his right hand out of its pocket for the whole cast (the finger raised, the reach); b out only for the pull and the flick at the end; 0 kept in the pocket (live)'],
+  ['wjCastHand', ['0', 'a', 'b'], 'a', 'a', false, ['veil'], 'in phase 1, the Draw and the Yank: a his right hand out of its pocket for the whole cast (the finger raised, the reach); b out only for the pull and the flick at the end; 0 kept in the pocket (live)'],
 
   // Bai Wuji: fx rows
   ['wjShell', ['a', 'b', 'c'], 'a', 'a', false, ['veil'], 'his barrier while up: a all but invisible, it shows where the blade comes at it; b a faint standing shell of sparse strokes; c two faint rings that breathe (live)'],
   ['wjStrike', ['0', 'a'], 'a', 'a', false, ['veil'], 'a cut stopped on his barrier: a a faint patch of the shell where it landed, a net of strokes gone in 0.22 s (the owner); 0 the ripple of rings as first shipped (live)'],
-  ['wjNull', ['a', 'b'], 'a', 'a', false, ['veil'], 'the Violet Null\'s body: a a hard-edged slab, crisp strokes along both edges; b a round bore, brightest at its core, rings running down it (live)'],
+  ['wjNull', ['a', 'b'], 'a', 'a', false, ['veil'], 'the Null\'s body: a a hard-edged slab, crisp strokes along both edges; b a round bore, brightest at its core, rings running down it (live)'],
+  ['wjSpells', ['0', 'a', 'b', 'c'], '0', 'c', false, ['veil'], 'his three spells (the pull, the push, the beam) in one colour family of his own: a moon (a moon-white pull, a pale-rimmed push round a dark core, a white beam with a black heart), b bone and ink (the colours of his coat), c cold jade; the red floor telegraphs and the red cues stay; his eyes follow at the next reload; 0 blue, red and violet as shipped (live)'],
 
   // Bai Wuji: world rows
   ['wjCity', ['a', 'b', 'c'], 'a', 'a', true, ['veil'], 'the crossing: a ash moon (cold moonlit ash-grey), b last lamps (sodium amber, dead screens), c black wet (wet black asphalt, pale bars) (a reload)'],
   ['wjVoid', ['a', 'b', 'c'], 'b', 'b', true, ['veil'], 'the void: a drifts (star clumps only), b the ring (a great pale ring on the floor round the fight), c the fall (stars falling as streaks, a line of light where the floor ends) (a reload)'],
+  // --- foundry: the Last Foundry and the False Saint (ADR-286; awaiting the owner's picks: each draws its call
+  // site's default until then)
+  ['fsLook', ['a', 'b'], 'a', 'a', true, ['foundry'], 'the False Saint\'s third milestone: a both legs plated (the second sheet\'s 03), b the right leg plated, the left trouser whole until phase 4 (the first sheet\'s 03) (a reload)', 'awaiting'],
+  ['fsLetters', ['0', 'a'], 'a', 'a', false, ['foundry'], 'his letters: a they follow his size on screen as the hero\'s do, 0 the bosses\' fixed fine cell (live)', 'awaiting'],
+  ['fsMark', ['target', 'disc', 'ring'], 'target', 'target', false, ['foundry'], 'the marks of his missiles and shells on the floor: target a thin dotted ring, four brackets closing in, a centre dot (the owner asked for subtler marks, 2026-11-29), disc a dim red disc under the ring that fills as it comes, ring a ring of red blobs and a ring closing in (live)', 'awaiting'],
+  ['fsMetal', ['0', 'a', 'b', 'c', 'd'], 'd', 'd', true, ['foundry'], 'his frame: d (the default) broad dark bands, silver midtones, narrow highlights, quiet outlines; c a mirror of hard black and near-white bands in cool steel, b the same in neutral silver, a one dark band and a streak, 0 the matte titanium he shipped with (a reload)', 'awaiting'],
+  ['fsReveal', ['0', 'a', 'b'], 'b', 'b', false, ['foundry'], 'how his disguise goes: b (the default) the skin torn off where the blows land, as much as his health allows, nothing bared at a change; a driven by damage in the reference\'s order (cheek and forearm first) with the pieces falling at a change, 0 a cut chips where it lands (live)', 'awaiting'],
+  ['fsBody', ['0', 'ref'], 'ref', 'ref', true, ['foundry'], 'his frame: ref (the default) after the owner\'s cyborg sheet (a thin green slit, plain fists with a thumb, narrow sleeves, a lapel, a slimmer torso), 0 the frame before (a reload)', 'awaiting'],
+  ['fsHead', ['a', 'b'], 'a', 'b', true, ['foundry'], 'his bare head: b one faceted helmet after the owner\'s sheet (tall and narrow, a keel down the face, a crown ridge swept back, cheek planes, a pointed chin, the thin slit), grown from inside his face as the last of it goes (the default); a the faceplate, cranium and jaw plates before (a reload)', 'awaiting'],
+  ['fsForms', ['0', 'a', 'b'], 'a', 'b', true, ['foundry'], 'his weapons: b the forms MACHINED after the transformer prototype (cut-corner chamfered plates, dark gunmetal, green lamps lit at the lock, parts that overshoot and settle, a rock at the lock, recoil on each shot; the default), a the forms before, 0 the small weapons he shipped with (a reload)', 'awaiting'],
 
   ['halMotion', ['0', 'a', 'b'], '0', 'a', false, ['city'], 'Halcyon\'s motion: b (ADR-254, the default) a plus straight punches on the line to the hero, straight kicks, long trailing legs, a level fly-by at chest height; a (ADR-225) a flier\'s legs in his blows, each blow aimed down at the hero (he dips into it), his arms open at the end, the held windups, his snap blows (Flick, Tap); 0 as before (live, from his next move)'],
   ['halEyes', ['0', 'a', 'b'], '0', 'a', false, ['city'], 'Halcyon\'s eye beams (ADR-254): a heat vision (the default), twin threads meeting in one hard crimson line, a shimmer rising, a molten spot spitting sparks; b the crimson pulse, rings racing down it, a scorch ring on the beat; 0 Tian Lei\'s beam in crimson (live)'],
   ['halShock', ['0', 'a', 'b'], '0', 'a', false, ['city'], 'Halcyon\'s shockwaves, Applause and Meteor (ADR-254): a a thunderclap ring of air, dust shoved ahead of it (the default); b a dome of pressure swelling out, grit lifted; 0 the dust front (live)'],
   ['halPace', ['0', 'a'], '0', 'a', false, ['city'], 'Halcyon\'s pace (ADR-254): 0 the pace he shipped with (the default, the owner\'s pick); a COMBAT rule 10\'s floor, a first blow >= 0.7 s, blows >= 0.45 s apart, the cue 0.35 s before (a held cock) (live)'],
-  // --- foundry: the Last Foundry and the False Saint
-  ['fsLook', ['a', 'b'], 'a', 'a', true, ['foundry'], 'the False Saint\'s third milestone: a both legs plated, b the right leg plated, the left trouser whole until phase 4 (a reload)', 'awaiting'],
-  ['fsLetters', ['0', 'a'], 'a', 'a', false, ['foundry'], 'his letters: a they follow his size on screen as the hero\'s do, 0 the bosses\' fixed fine cell (live)', 'awaiting'],
-  ['fsMark', ['disc', 'ring'], 'disc', 'disc', false, ['foundry'], 'the marks of his missiles and shells on the floor: disc a dim red disc under the ring that fills as it comes, ring a ring of red blobs and a ring closing in (live)', 'awaiting'],
+  // --- every boss's motion audit (ADR-302; the owner kept a, 2026-11-29)
+  ['bossMotion', ['0', 'a', 'b'], 'a', 'a', false, ['ash', 'starless', 'ring', 'fox', 'grove', 'code', 'city', 'veil', 'foundry'], 'every boss motion audit (ADR-302): a joints that snapped in one frame eased, feet that jumped or skated planted, elbows and knees kept where they bend, limbs kept out of the body; b the same and the overlap, the hips leading each move, the chest after them, the head and the free hand trailing; 0 as before (live, from his next move)'],
+  // --- Shen Hui's and Varr Nihil's free hand on a wrist (ADR-311; awaiting the owner's pick: 0 draws until then)
+  ['freeWrist', ['0', 'a', 'b'], '0', 'b', false, ['ash', 'starless'], 'the free hand on a wrist (live): a the fingers kept out of the chest and hips, the walking free arm taken round the shoulder (it went through his flank and up to his face in one frame); b the same and a raised hand cocked toward the foe; 0 the hand rigid on the forearm, as before', 'awaiting'],
   // --- every human boss (ADR-194)
   ['bossPrint', ['0', 'a', 'b'], '0', 'b', false, ['ash', 'starless', 'ring', 'fox', 'grove', 'code', 'city', 'veil'], 'the bosses printed the hero\'s way: b in their own colours (the default), a in the hero\'s greys, 0 as before (lit letter bodies, his strokes and dotted rims, the pale hem below the knee)'],
   // --- drawn in the hero's style (ADR-220): per boss, 0 as he shipped, a shaded as the hero is, b outlined as the
@@ -164,7 +186,7 @@ export const LOOK_SWITCHES = Object.freeze([
   ['sheathHero', ['0', 'a', 'b', 'c'], '0', 'c', false, ['grove'], 'Lu Wusheng in the style of the hero: a his shading, b his outline, c both (his colours and outfit kept)'],
   ['halHero', ['0', 'a', 'b', 'c'], '0', 'a', false, ['city'], 'Halcyon in the style of the hero: a his shading, b his outline, c both (his colours and outfit kept)'],
   // --- the title (ADR-196)
-  ['menu', ['0', 'a', 'b', 'c'], '0', 'c', true, ['cinderwood', 'ash', 'starless', 'ring', 'fox', 'grove', 'code', 'city', 'veil'], 'the title: c the sword\'s path (the default), a the world list, b the campfire grid, 0 the title before (a reload)'],
+  ['menu', ['0', 'a', 'b', 'c', 'home'], '0', 'home', true, ['cinderwood', 'ash', 'starless', 'ring', 'fox', 'grove', 'code', 'city', 'veil', 'foundry'], 'the title: home Conqueror\'s Awakening (the default), c the sword\'s path, a the world list, b the campfire grid, 0 the title before (a reload)'],
 ]);
 
 const NAMES = LOOK_SWITCHES.map((s) => s[0]);

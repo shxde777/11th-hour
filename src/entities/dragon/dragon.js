@@ -6,16 +6,18 @@ import { batchRigid } from '../../render/rigidBatch.js';
 import { LET_GO, letGoRow, letGoUniforms } from '../../render/letGo.js';
 import { damp, lerp, clamp, turnToward, yawTo, angleDiff, wrapAngle } from '../../core/math.js';
 import { TELL, TELL_STYLE, RESULT, POSTURE, tellDefaults, dodgeOnly, isFlare } from '../../combat/rules.js';
+import { BLUE_TIMING, blueTiming } from './tuningMotion.js';
 import { blackBody } from '../../combat/blackout.js';
 import { TUNING, SCALE } from './tuning.js';
 import { buildDrake, SHED } from './model.js';
-import { Rig, createPose, resetPose, NECK_MODE } from './rig/anim.js';
+import { Rig, createPose, resetPose, NECK_MODE, neckOn } from './rig/anim.js';
 import { Brain, SEQ, NO_PLUNGE } from './ai.js';
 import { ATTACKS, MELEE, perPhase, wyrmMark } from './attacks.js';
 import { DragonFx } from './fx.js';
 import { Hazards } from './hazards.js';
 import { Bullets } from './bullets.js';
 import { Terrain } from './terrain.js';
+import { TerrainHazards } from './terrainHazards.js';
 import { Ablaze, ablazeLook, setAblazeLook } from './ablaze.js';
 import { wallWind } from './wallReach.js';
 import { WyrmReact } from './react.js';
@@ -36,9 +38,9 @@ const S = SCALE;
 const TARGETABLE = new Set(['waking', 'combat', 'staggered', 'airborne']);
 const POSTURE_STATES = new Set(['combat', 'staggered', 'airborne']);
 const PARTS = TUNING.partMult;
+// hurt volumes in model units (x SCALE): order matches _refreshHurt (four-legged drake, v0.4)
 // the fastest the yaw rate may grow (rad/s per s; the motion audit, motionFix.js): 0 to 3.2 rad/s in ~0.13 s
 const TURN_ACC = 25;
-// hurt volumes in model units (x SCALE): order matches _refreshHurt (four-legged drake, v0.4)
 const HURT = [
   ['head', 0.85], ['neck', 0.6], ['neck', 0.56], ['neck', 0.5],
   ['body', 1.35], ['body', 1.3], ['body', 1.25], // deep chest, waist, hips
@@ -158,6 +160,7 @@ export class Dragon {
     this.hazards = new Hazards(this); // fire hazards (hazards.js): cleared by fx.reset(), death, phase changes
     this.bullets = new Bullets(this); // the bullet field + fire wheel (bullets.js): cleared like the hazards
     this.terrain = new Terrain(this); // the piece in its jaws / in the air, its mark and its blow (terrain.js, ADR-110)
+    this.terrainHaz = new TerrainHazards(this); // the clearing fights too: trees fall, debris burns, cover, the ground breaks (terrainHazards.js; ?hazards=)
     this.ablaze = new Ablaze(this); // phase 3: it sets itself on fire (ablaze.js)
     this.incantation = new Incantation(this); // the glyph circle a roar-cast spell burns (incantation.js, ADR-197)
     this.brood = new Brood(this); // the fire creatures it calls up (brood.js, ADR-197)
@@ -265,9 +268,14 @@ export class Dragon {
       dz = p ? this.position.z - p.z : 1;
     }
     const l = Math.hypot(dx, dz) || 1;
-    this.flinchDir.x = dx / l;
-    this.flinchDir.z = dz / l;
-    this.flinch = Math.min(1.2, this.flinch + (part === 'head' ? 0.9 : 0.3) * (o.heavy ? 1.3 : 1));
+    // (?wyrmNeck=a, ADR-wyrm-neck: a flinch still under way keeps its direction and grows little: the flash
+    // cuts' blows from every side pushed the head ~0.8 m one way, then the other, cut after cut)
+    const stun = neckOn() && this.flinch > 0.3;
+    if (!stun) {
+      this.flinchDir.x = dx / l;
+      this.flinchDir.z = dz / l;
+    }
+    this.flinch = Math.min(1.2, this.flinch + (part === 'head' ? 0.9 : 0.3) * (o.heavy ? 1.3 : 1) * (stun ? 0.25 : 1));
     this.flinchHead = part === 'head';
     const pt = o.point;
     // the spray flies along the cut (o.cut: the blade's ground-plane travel at the contact; the
@@ -388,10 +396,11 @@ export class Dragon {
     const wasBroken = this.broken;
     const heavy = execution && wasBroken;
     const pt = o.point && Number.isFinite(o.point.x + o.point.y + o.point.z) ? o.point : this.rig.pt.head;
+    const part = o.part === 'legs' ? 'legs' : 'head';
     const posture = Math.max(0, Number(o.posture) || 0);
-    const dmg = this.takeHit({ damage: Number(o.damage) || 0, part: 'head', point: pt, heavy: true, crit: true, exact: true, posture: 0 });
+    const dmg = this.takeHit({ damage: Number(o.damage) || 0, part, point: pt, heavy: true, crit: true, exact: true, posture: 0 });
     if (this.state === 'dying' || this.state === 'dead') {
-      this.emit('dragon:plunged', { execution });
+      this.emit('dragon:plunged', { execution, ...(execution && o.choice ? { choice: o.choice } : {}) });
       return dmg;
     }
     const a = this.brain.action;
@@ -406,8 +415,22 @@ export class Dragon {
     // the execution spends the break (the meter starts over); a plain plunge adds its posture (a full
     // meter breaks once the reaction is over)
     if (!heavy && posture > 0 && !this.broken) this.addPosture(posture);
-    this.emit('dragon:plunged', { execution });
+    this.emit('dragon:plunged', { execution, ...(execution && o.choice ? { choice: o.choice } : {}) });
     return dmg;
+  }
+
+  /** Aerial kick off the wyrm's head/flank after vaulting a tail sweep. */
+  onJumpKick(o = {}) {
+    if (!TARGETABLE.has(this.state)) return 0;
+    const dmg = Math.max(0, Number(o.damage) || 0);
+    const posture = Math.max(0, Number(o.posture) || 0);
+    const pt = o.point ?? this.rig.pt.head;
+    const dealt = this.takeHit({ damage: dmg, part: 'head', point: pt, heavy: !!o.sweep, crit: !!o.sweep, posture: 0 });
+    if (this.state === 'dying' || this.state === 'dead') return dealt;
+    if (posture > 0 && !this.broken) this.addPosture(posture);
+    this.flash = Math.max(this.flash, 0.45);
+    if (o.sweep && !this.broken && this.state === 'combat') this.brain?.recoil?.();
+    return dealt;
   }
 
   /** Start a deflected hit's knock-back: the struck part (paw / head / body) is thrown back <= 0.15 s. */
@@ -472,6 +495,7 @@ export class Dragon {
     }
     this.fx.reset();
     this.terrain.reset(); // (a piece still in the jaws falls; the world's own reset stands it up again)
+    this.terrainHaz?.reset(); // (its pits, what it threw, the logs' walls)
     this.ablaze.reset();
     this.incantation.reset();
     this.brood.reset();
@@ -617,12 +641,19 @@ export class Dragon {
     if (!Number.isFinite(target)) return;
     const before = this.yaw;
     if (fixOn() && dt > 0) {
+      // (the motion audit) a turn speeds up over a few frames instead of jumping to full speed in one (0 to
+      // 3.2 rad/s at a string's change of side jerked the whole body, its 20 m wings most): the yaw rate
+      // gains at most TURN_ACC rad/s a second, and never overshoots its target
+      // (every call of a frame starts from the last frame's rate: a move may turn the body twice a frame)
       if (this._turnAt !== this.time) {
         const fresh = this._turnAt !== undefined && this.time - this._turnAt < 2.5 * dt;
         this._turnV0 = fresh ? this._turnV : 0;
       }
       const v0 = this._turnV0;
       const diff = angleDiff(this.yaw, target), step = rate * dt;
+      // (a move that asks for a fast turn, the hurl's whip toward its tree, gets up to it as fast: ~1/8 s)
+      // (braking a turn, or reversing it, goes 3x as fast: a move whose turn began against the last one's
+      // momentum, the hurl's lunge, never came round in its 0.3 s)
       const acc = Math.max(TURN_ACC, rate * 8), want = clamp(diff, -step, step) / dt;
       const brake = want * v0 < 0 || Math.abs(want) < Math.abs(v0);
       const a = brake ? 3 * acc : acc;
@@ -650,9 +681,23 @@ export class Dragon {
 
   _collide() {
     const R = TUNING.radius, B = this.boundAt(this.position.x, this.position.z);
+    const ac = CONFIG.world.arenaCenter;
+    const cx = ac?.x ?? 0, cz = ac?.z ?? 0;
     if (this.state === 'airborne') {
-      const d = Math.hypot(this.position.x, this.position.z);
-      if (d > B) this.position.multiplyScalar(B / d);
+      const dx = this.position.x - cx, dz = this.position.z - cz;
+      const d = Math.hypot(dx, dz);
+      if (d > B) {
+        this.position.x = cx + (dx / d) * B;
+        this.position.z = cz + (dz / d) * B;
+      }
+    } else if (ac) {
+      const dx = this.position.x - cx, dz = this.position.z - cz;
+      const d = Math.hypot(dx, dz);
+      if (d > B) {
+        this.position.x = cx + (dx / d) * B;
+        this.position.z = cz + (dz / d) * B;
+      }
+      this.game.world?.resolve?.(this.position, R, Infinity, true);
     } else {
       // its body ploughs through wood: the trunks and stumps of breakable trees do not turn it (`soft`:
       // they are felled by its body as it goes, _wreck). Stone turns it until it breaks
@@ -729,6 +774,7 @@ export class Dragon {
         attack,
         attacker: this,
         plunge: o.plunge ?? cur?.plunge, // false: a perfect dodge never plunges (fire hazards)
+        sweep: !!o.sweep, // low sweep (tail): an on-foot jump clears it (player.js)
         perfect: o.perfect, // false: rolling through it is a plain dodge, no Ghostep (small bullets)
         light: !!o.bullet, // a parry of it is a light clash (no hit-stop pile-up in a bullet stream)
         // a string's blow that is not its last (the hero's parry of it is a deflect: a shorter
@@ -738,6 +784,8 @@ export class Dragon {
         last: !(a?.def?.string && (cur?.hit ?? 0) < (a.beats?.length ?? 1) - 1) || (!!cur?.flare && tell === TELL.BLUE),
         flare: !!cur?.flare && !o.bullet,
         melee: !!a && !o.bullet && (MELEE.has(a.name) || !!a.def?.melee),
+        // (?blueTiming=a: a blue blow of its body is parried from its flash on, tuningMotion.js BLUE_TIMING)
+        parryWindow: tell === TELL.BLUE && !o.bullet && !!a && blueTiming() === 'a' ? BLUE_TIMING.window : undefined,
         point: this._hitPt, // (what struck: the snout, the toe, the tail's tip; the hero's contact pass draws the hurt there)
       });
     } catch (err) {
@@ -875,7 +923,15 @@ export class Dragon {
     this.emit('dragon:explosion', { x, z, radius });
     const p = g.player?.position;
     const dist = p ? Math.hypot(p.x - x, p.z - z) : 99;
-    g.shake?.(dist < 15 ? 0.3 : 0.12);
+    {
+      // (TUNING.blastShake: by distance, and a rain of blasts as one rumble)
+      const B = TUNING.blastShake, now = this.time ?? 0;
+      const f = clamp((dist - B.r0) / (B.r1 - B.r0), 0, 1);
+      let amt = dist > B.r1 ? 0 : B.near + (B.far - B.near) * f;
+      if (now - (this._blastAt ?? -9) < B.gap) amt *= B.again;
+      this._blastAt = now;
+      if (amt > 0) g.shake?.(amt);
+    }
     g.world?.gust?.(x, z, 1.0, 8);
     if (p && !volley?.hitDone && dist <= radius + (g.player.radius ?? 0.45)) {
       const T = TUNING.attacks.fireball;
@@ -948,7 +1004,11 @@ export class Dragon {
 
   _step(dt) {
     // (last step's drawn reaction off the joints first: the step runs on its own joints)
-    this.react.restore();
+    const visual = this.game?.visualStep !== false;
+    if (this._reactApplied !== false) {
+      this.react.restore();
+      this._reactApplied = false;
+    }
     this.time += dt;
     this.flash = Math.max(0, this.flash - dt * TUNING.flashDecay);
     this.flinch = Math.max(0, this.flinch - dt * 4);
@@ -983,17 +1043,18 @@ export class Dragon {
     this.object3d.rotation.set(0, this.yaw, 0);
     this.fwd.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
 
-    this.rig.update(dt, this.pose);
+    this.rig.update(dt, this.pose, visual);
     this.brain.postRig(dt);
     if (this.state === 'dead') return; // the death sequence may have just finished
 
     this._refreshHurt();
-    this._refreshPushers();
+    if (visual) this._refreshPushers();
     this._wreck(dt);
     this.fx.update(dt);
     this.hazards.update(dt); // (guarded inside: never throws)
     this.bullets.update(dt); // (guarded inside: never throws)
     this.terrain.update(dt); // (guarded inside: never throws)
+    this.terrainHaz.update(dt); // (guarded inside: never throws; off: nothing runs)
     this.ablaze.update(dt); // (phase 3's fire on its wings, claws and tail; goes out while it dies)
     try {
       this.incantation.update(dt);
@@ -1001,15 +1062,22 @@ export class Dragon {
     } catch (err) {
       console.error('[dragon] incantation / brood update failed', err);
     }
-    if (this.state !== 'dying') {
-      if (wyrmTopKnobs().glint) this.fx.eyeGlints(dt, this.react.eyes(this.rig.pt.eyes), this.rig.s.eyes);
-      // phase 2 smoulders, phase 3 burns (TUNING.phaseEmbers)
-      const embers = perPhase(TUNING.phaseEmbers, this.phase);
-      if (embers > 0) this.fx.bodyEmbers(dt, this.hurtSpheres, embers, this.phase >= 3);
-    }
     this._applyMaterials(dt);
-    // the drawn reaction to a hit goes on last (react.js: taken off again at the next step's start)
-    this.react.apply(dt);
+    if (visual) {
+      const vdt = this._visDt > 0 ? dt + this._visDt : dt;
+      this._visDt = 0;
+      if (this.state !== 'dying') {
+        if (wyrmTopKnobs().glint) this.fx.eyeGlints(vdt, this.react.eyes(this.rig.pt.eyes), this.rig.s.eyes);
+        // phase 2 smoulders, phase 3 burns (TUNING.phaseEmbers)
+        const embers = perPhase(TUNING.phaseEmbers, this.phase);
+        if (embers > 0) this.fx.bodyEmbers(vdt, this.hurtSpheres, embers, this.phase >= 3);
+      }
+      // the drawn reaction to a hit goes on last (react.js: taken off again at the next step's start)
+      this.react.apply(vdt);
+      this._reactApplied = true;
+    } else {
+      this._visDt = (this._visDt || 0) + dt;
+    }
   }
 
   /**
@@ -1426,6 +1494,12 @@ function createDebug(d) {
       if (d.state === 'airborne') return false; // mid-leap: let it land first
       d.brain.force(def);
       return true;
+    },
+    /** The terrain's hazards now (terrainHazards.js force): 'fall' | 'branch' | 'collapse' | 'quake' | 'pit'. */
+    hazard(what) {
+      if (!alive()) return false;
+      if (d.state === 'sleeping' || d.state === 'waking') dbg.startFight();
+      return d.terrainHaz?.force(what) ?? false;
     },
     setAI(enabled) {
       d.brain.aiEnabled = !!enabled;

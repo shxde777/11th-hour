@@ -1,4 +1,5 @@
 import { CONFIG } from '../core/config.js';
+import { formatCreditsText } from '../game/credits.js';
 import { fpsCapOn, qualityLabel } from '../render/autoQuality.js';
 import { shakeLabel } from '../game/save.js';
 import { button, el } from './dom.js';
@@ -28,12 +29,27 @@ export class SettingsPanel {
     });
 
     const panel = el('div', 'ab-settings-panel ab-panel', null, this.root);
-    el('div', 'ab-pause-title', 'SETTINGS & SAVE', panel);
+    el('div', 'ab-pause-title', 'SETTINGS', panel);
+
+    this.tab = 'basic';
+    const tabs = el('div', 'ab-remap-tabs ab-settings-tabs', null, panel);
+    this.tabBasicBtn = button(tabs, '', () => this.setTab('basic'));
+    this.tabBasicBtn.dataset.settingsTab = 'basic';
+    this.tabBasicBtn.textContent = 'ESSENTIALS';
+    this.tabGameplayBtn = button(tabs, '', () => this.setTab('gameplay'));
+    this.tabGameplayBtn.dataset.settingsTab = 'gameplay';
+    this.tabGameplayBtn.textContent = 'GAMEPLAY';
+    this.tabSaveBtn = button(tabs, '', () => this.setTab('save'));
+    this.tabSaveBtn.dataset.settingsTab = 'save';
+    this.tabSaveBtn.textContent = 'SAVE & INFO';
 
     this.list = el('div', 'ab-remap-list ab-settings-list', null, panel);
+    this.basicPane = el('div', 'ab-settings-pane on', null, this.list);
+    this.gameplayPane = el('div', 'ab-settings-pane', null, this.list);
     this._buildRows();
 
-    const saveFoot = el('div', 'ab-remap-foot ab-settings-save', null, panel);
+    this.savePane = el('div', 'ab-settings-pane ab-settings-savepane', null, panel);
+    const saveFoot = el('div', 'ab-remap-foot ab-settings-save', null, this.savePane);
     this.btnExport = button(saveFoot, '', () => this.exportSave());
     this.btnExport.dataset.settingAction = 'export';
     this.btnExport.textContent = 'EXPORT SAVE';
@@ -42,11 +58,18 @@ export class SettingsPanel {
     this.btnImport.dataset.settingAction = 'import';
     this.btnImport.textContent = 'IMPORT SAVE';
 
+    this.btnCredits = button(saveFoot, '', () => this._toggleCredits());
+    this.btnCredits.dataset.settingAction = 'credits';
+    this.btnCredits.textContent = 'CREDITS';
+
     this.btnReset = button(saveFoot, '', () => this._resetSave());
     this.btnReset.dataset.settingAction = 'reset';
     this.btnReset.textContent = 'RESET SAVE';
 
-    this.ioWrap = el('div', 'ab-settings-tray', null, panel);
+    this.creditsWrap = el('div', 'ab-settings-tray ab-credits-tray', null, this.savePane);
+    this.creditsArea = el('pre', 'ab-credits-box', formatCreditsText(), this.creditsWrap);
+
+    this.ioWrap = el('div', 'ab-settings-tray', null, this.savePane);
     this.ioArea = el('textarea', 'ab-settings-io', null, this.ioWrap);
     this.ioArea.placeholder = 'Paste exported 11th-hour.save JSON here…';
     const ioBar = el('div', 'ab-remap-foot ab-settings-iobar', null, this.ioWrap);
@@ -72,12 +95,13 @@ export class SettingsPanel {
     if (typeof addEventListener === 'function') {
       addEventListener('keydown', (e) => this._guard(() => this._onKey(e)), true);
     }
-    this.refresh();
+    this.setTab('basic');
   }
 
   _buildRows() {
-    const addRow = (id, label, onClick, cls = '') => {
-      const btn = button(this.list, `ab-remap-row${cls ? ` ${cls}` : ''}`, () => {
+    const addRow = (id, label, onClick, tab = 'basic', cls = '') => {
+      const host = tab === 'gameplay' ? this.gameplayPane : this.basicPane;
+      const btn = button(host, `ab-remap-row${cls ? ` ${cls}` : ''}`, () => {
         this._disarmReset();
         onClick();
         this.refresh();
@@ -85,44 +109,72 @@ export class SettingsPanel {
       btn.dataset.setting = id;
       el('span', 'n', label, btn);
       const v = el('span', 'v', '', btn);
-      this.rows.push({ id, btn, v });
+      this.rows.push({ id, btn, v, tab });
     };
 
-    addRow('sound', 'SOUND', () => this.game.flow?.toggleMute?.());
-    addRow('musicVol', 'MUSIC VOLUME', () => this._cycleVol('musicVol'));
-    addRow('sfxVol', 'SFX VOLUME', () => this._cycleVol('sfxVol'));
-    addRow('quality', 'GRAPHICS QUALITY', () => this.game.flow?.cycleQuality?.());
-    addRow('fpsCap', `${CONFIG.fpsCap?.fps ?? 60} FPS CAP`, () => this.game.flow?.toggleFpsCap?.());
-    addRow('shakeScale', 'SCREEN SHAKE', () => this._cycleShake());
-    addRow('showFps', 'SHOW FPS [F3]', () => this.game.flow?.toggleShowFps?.());
+    // Tab 1: Essentials (clean, concise 7-item default screen; preserves [0]=sound, [1]=musicVol, [2]=sfxVol)
+    addRow('sound', 'SOUND', () => this.game.flow?.toggleMute?.(), 'basic');
+    addRow('musicVol', 'MUSIC VOLUME', () => this._cycleVol('musicVol'), 'basic');
+    addRow('sfxVol', 'SFX VOLUME', () => this._cycleVol('sfxVol'), 'basic');
+    addRow('inGameMusic', 'IN-GAME MUSIC', () => this.game.flow?.toggleInGameMusic?.(), 'basic');
+    addRow('menuMusic', 'MENU INTRO SONG', () => this.game.flow?.toggleMenuMusic?.(), 'basic');
+    addRow('quality', 'GRAPHICS QUALITY', () => this.game.flow?.cycleQuality?.(), 'basic');
+    addRow('fpsCap', `${CONFIG.fpsCap?.fps ?? 60} FPS CAP`, () => this.game.flow?.toggleFpsCap?.(), 'basic');
+    addRow('shakeScale', 'SCREEN SHAKE', () => this._cycleShake(), 'basic');
     addRow('controls', 'CONTROLS & KEYBINDS', () => {
       this.close();
       this.game.hud?.remapUi?.open?.();
-    }, 'ab-nontouch');
+    }, 'basic', 'ab-nontouch');
+
+    // Tab 2: Gameplay & Accessibility
+    addRow('camera', 'CAMERA DISTANCE', () => this.game.prefs?.step?.('camera', 1), 'gameplay');
+    addRow('hud', 'HUD SIZE', () => this.game.prefs?.step?.('hud', 1), 'gameplay');
+    addRow('guard', 'GUARD INPUT', () => this.game.prefs?.step?.('guard', 1), 'gameplay');
+    addRow('lock', 'LOCK-ON', () => this.game.prefs?.step?.('lock', 1), 'gameplay');
+    addRow('sprint', 'SPRINT', () => this.game.prefs?.step?.('sprint', 1), 'gameplay');
+    addRow('flash', 'FLASHES (ACCESSIBILITY)', () => this.game.prefs?.step?.('flash', 1), 'gameplay');
+    addRow('tellLabels', 'TELL LABELS (COLOUR-BLIND)', () => this.game.prefs?.step?.('tellLabels', 1), 'gameplay');
+    addRow('subtitles', 'SUBTITLES & CAPTIONS', () => this.game.prefs?.step?.('subtitles', 1), 'gameplay');
+    addRow('reverb', 'REVERB', () => this._cycleReverb(), 'gameplay');
+    addRow('showFps', 'SHOW FPS [F3]', () => this.game.flow?.toggleShowFps?.(), 'gameplay');
   }
 
-  /** Buttons walkable by gamepad navigation in visible order. */
+  setTab(tab = 'basic') {
+    this.tab = tab === 'gameplay' || tab === 'save' ? tab : 'basic';
+    this.refresh();
+  }
+
+  /** Buttons walkable by gamepad navigation in visible order (starts with sound[0], musicVol[1] on default tab). */
   get navButtons() {
     const touch = !!this.game.touch?.active;
+    const activeTab = this.tab || 'basic';
+    if (activeTab === 'save') {
+      return [
+        this.btnExport,
+        this.btnImport,
+        ...(this.ioOn ? [this.btnApplyImport, this.btnChooseFile] : []),
+        this.btnCredits,
+        this.btnReset,
+        this.tabBasicBtn,
+        this.tabGameplayBtn,
+        this.tabSaveBtn,
+        this.btnBack,
+      ].filter(Boolean);
+    }
     const rowBtns = this.rows
-      .filter((r) => touch || !r.btn.classList?.contains('ab-nontouch'))
+      .filter((r) => r.tab === activeTab && (touch || !r.btn.classList?.contains('ab-nontouch')))
       .map((r) => r.btn);
-    return [
-      ...rowBtns,
-      this.btnExport,
-      this.btnImport,
-      ...(this.ioOn ? [this.btnApplyImport, this.btnChooseFile] : []),
-      this.btnReset,
-      this.btnBack,
-    ].filter(Boolean);
+    return [...rowBtns, this.tabBasicBtn, this.tabGameplayBtn, this.tabSaveBtn, this.btnBack].filter(Boolean);
   }
 
-  open() {
+  open(tab = 'basic') {
     this.ioOn = false;
+    this.creditsOn = false;
     this._resetArmed = 0;
     this._msg = '';
     this._msgWarn = false;
     this.on = true;
+    this.tab = tab === 'gameplay' || tab === 'save' ? tab : 'basic';
     this.root.classList.add('on');
     this.game.hud?.pauseUi?.root?.classList?.add('settings');
     this.refresh();
@@ -173,6 +225,16 @@ export class SettingsPanel {
       this.refresh();
       return true;
     }
+    if (id === 'inGameMusic') {
+      g.flow?.toggleInGameMusic?.();
+      this.refresh();
+      return true;
+    }
+    if (id === 'menuMusic') {
+      g.flow?.toggleMenuMusic?.();
+      this.refresh();
+      return true;
+    }
     if (id === 'quality') {
       g.flow?.cycleQuality?.();
       this.refresh();
@@ -188,7 +250,25 @@ export class SettingsPanel {
       this.refresh();
       return true;
     }
+    if (id === 'reverb') {
+      this._cycleReverb(step);
+      this.refresh();
+      return true;
+    }
+    if (id === 'flash' || id === 'camera' || id === 'hud' || id === 'tellLabels' || id === 'subtitles' || id === 'guard' || id === 'lock' || id === 'sprint') {
+      g.prefs?.step?.(id, step);
+      this.refresh();
+      return true;
+    }
     return false;
+  }
+
+  _cycleReverb(dir = 1) {
+    const modes = ['full', 'lite', 'off'];
+    const a = this.game.audio;
+    if (!a?.setReverb) return;
+    const i = modes.indexOf(a.reverbMode);
+    a.setReverb(modes[((i < 0 ? 0 : i) + (dir < 0 ? -1 : 1) + modes.length) % modes.length]);
   }
 
   _cycleVol(key) {
@@ -210,6 +290,7 @@ export class SettingsPanel {
 
   exportSave() {
     this._disarmReset();
+    this.tab = 'save';
     const bundle = this.game.save?.exportSave?.() ?? null;
     if (!bundle) {
       this._setMsg('Save storage unavailable', true);
@@ -227,6 +308,7 @@ export class SettingsPanel {
 
   importJson(raw) {
     this._disarmReset();
+    this.tab = 'save';
     const sv = this.game.save;
     if (!sv?.importSave) {
       this._setMsg('Save store unavailable', true);
@@ -246,6 +328,8 @@ export class SettingsPanel {
 
   _toggleImport() {
     this._disarmReset();
+    this.tab = 'save';
+    this.creditsOn = false;
     this.ioOn = !this.ioOn;
     if (this.ioOn) {
       this._setMsg('Paste JSON or pick a backup .json file, then press APPLY IMPORT.');
@@ -255,10 +339,21 @@ export class SettingsPanel {
     this.refresh();
   }
 
+  _toggleCredits() {
+    this._disarmReset();
+    this.tab = 'save';
+    this.ioOn = false;
+    this.creditsOn = !this.creditsOn;
+    this._setMsg(this.creditsOn ? 'Open-source licenses (MIT / SIL OFL) and CC0 audio attributions.' : '');
+    this.refresh();
+    if (this.creditsOn) this.creditsWrap?.scrollIntoView?.({ block: 'end' });
+  }
+
   _onFile(e) {
     const file = e?.target?.files?.[0];
     if (!file || typeof file.text !== 'function') return;
     file.text().then((txt) => {
+      this.tab = 'save';
       this.ioOn = true;
       this.ioArea.value = txt;
       this.importJson(txt);
@@ -269,6 +364,7 @@ export class SettingsPanel {
   }
 
   _resetSave() {
+    this.tab = 'save';
     const now = Number(globalThis.performance?.now?.() ?? Date.now()) / 1000;
     if (this._resetArmed > 0 && now - this._resetArmed <= RESET_CONFIRM) {
       this._resetArmed = 0;
@@ -328,13 +424,25 @@ export class SettingsPanel {
     const shake = g.cameraRig?.shakeScale ?? g.settings?.shakeScale ?? 1;
     const fpsOn = !!g.settings?.showFps;
 
+    const P = g.prefs;
     const vals = {
       sound: muted ? 'MUTED' : 'ON',
       musicVol: `< ${pct(mVol)} >`,
       sfxVol: `< ${pct(sVol)} >`,
+      inGameMusic: (g.settings?.inGameMusic ?? g.audio?.inGameMusic) ? 'ON' : 'OFF',
+      menuMusic: (g.settings?.menuMusic ?? g.audio?.menuMusic) !== false ? 'ON' : 'OFF',
       quality: q,
       fpsCap: cap ? 'ON' : 'OFF',
       shakeScale: `< ${shakeLabel(shake)} >`,
+      camera: P?.text?.('camera') || 'NORMAL',
+      flash: P?.text?.('flash') || 'FULL',
+      hud: P?.text?.('hud') || 'NORMAL',
+      tellLabels: P?.text?.('tellLabels') || 'OFF',
+      subtitles: P?.text?.('subtitles') || 'OFF',
+      guard: P?.text?.('guard') || 'HOLD',
+      lock: P?.text?.('lock') || 'TOGGLE',
+      sprint: P?.text?.('sprint') || 'HOLD',
+      reverb: String(g.audio?.reverbMode ?? 'full').toUpperCase(),
       showFps: fpsOn ? 'ON' : 'OFF',
       controls: 'REMAP >',
     };
@@ -350,8 +458,16 @@ export class SettingsPanel {
     this.btnReset.classList.toggle('confirm', armed);
     this.btnReset.textContent = armed ? 'SURE? RESET ALL' : 'RESET SAVE';
 
+    this.basicPane?.classList?.toggle?.('on', this.tab === 'basic');
+    this.gameplayPane?.classList?.toggle?.('on', this.tab === 'gameplay');
+    this.savePane?.classList?.toggle?.('on', this.tab === 'save');
+    this.tabBasicBtn?.classList?.toggle?.('on', this.tab === 'basic');
+    this.tabGameplayBtn?.classList?.toggle?.('on', this.tab === 'gameplay');
+    this.tabSaveBtn?.classList?.toggle?.('on', this.tab === 'save');
+
     this.ioWrap.classList.toggle('on', !!this.ioOn);
-    this.hint.textContent = this._msg || 'Adjust audio, visuals, screen shake, or back up your save.';
+    this.creditsWrap?.classList?.toggle?.('on', !!this.creditsOn);
+    this.hint.textContent = this._msg || (this.tab === 'save' ? 'Export, import, or reset save data and inspect credits.' : 'Clean, essential settings. Switch tabs for more.');
     this.hint.classList.toggle('warn', !!this._msg && this._msgWarn);
   }
 

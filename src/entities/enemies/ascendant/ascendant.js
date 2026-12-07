@@ -26,7 +26,7 @@ import { clashOn, clashRegenK } from '../../../combat/clashDance.js';
 // mind) with his own kit: moves (moves.js and moves/*.js), numbers (tuning.js), three stances
 // (poses.js), effects (fx.js: AscFx, the effects agent's), gear and look (gear.js, look.js: the body
 // agent's). What only he does is here:
-//   - THREE FORMS (d.phase 1..3), each with its own health bar: the Challenger, Golden Ascension,
+//   - THREE FORMS (d.phase 1..3), each with its own health bar: the Challenger, Sunfire Ascension,
 //     Thunder Ascension. A bar emptied or his posture broken leaves him on one knee; the hero's
 //     execution is the DEATHBLOW: the form ends and he TRANSFORMS (ascend2 / ascend3); nothing lands on
 //     him from the deathblow until the transformation's shock ring goes out. The third kills him.
@@ -296,10 +296,11 @@ export class Ascendant extends Duelist {
   onExecute(o = {}) {
     if (!this.broken || this.mode === 'dying' || this.mode === 'dead') return 0;
     const dmg = Math.max(1, Math.round(fin(o.damage, TUNING.execution.damage)));
+    const part = o.part === 'legs' ? 'legs' : 'body';
     this.hp = 0;
     this.flash = 1;
-    this.emit('dragon:hurt', { damage: dmg, part: 'body', hp: 0, crit: true });
-    this.emit('dragon:plunged', { execution: true, deathblow: true, form: this.phase });
+    this.emit('dragon:hurt', { damage: dmg, part, hp: 0, crit: true });
+    this.emit('dragon:plunged', { execution: true, deathblow: true, form: this.phase, ...(o.choice ? { choice: o.choice } : {}) });
     this.broken = false;
     this.posture = 0;
     this.emitPosture(true);

@@ -9,8 +9,12 @@ import { SCRIPTHALL } from './scripthall.js';
 import { HALCYON } from './halcyon.js';
 import { VEIL } from './veil.js';
 import { FOUNDRY_LEVEL } from './foundry.js';
+import { INTERCHANGE } from './interchange.js';
 import { TESTING } from './testing.js';
+import { CINEMA } from './cinema.js';
+import { OPENWORLD } from './openWorld.js';
 import { createTrainingRoom, ROOM_WORLD } from '../world/trainingRoom.js';
+import { addBorder } from '../world/border.js';
 
 // Levels (docs/specs/ash-disciple.md §1, ARCHITECTURE.md → Levels). One level is built per page
 // load; `?level=<id>` picks it and switching level reloads the page, so nothing is ever torn down.
@@ -23,9 +27,22 @@ import { createTrainingRoom, ROOM_WORLD } from '../world/trainingRoom.js';
 //   text               the flow's lines: arrive[], stir, phase2, phase3, victory, fallen, restReset,
 //                      phase4, again, rise (GameFlow falls back to Cinderwood's)
 
-export const LEVELS = Object.freeze([CINDERWOOD, ASHFALL, STARLESS, SKYBREAK, FOXFIRE, WINDLESS, SCRIPTHALL, HALCYON, VEIL]);
-export const SPECIAL_LEVELS = Object.freeze([TESTING, FOUNDRY_LEVEL]);
-export const DEFAULT_LEVEL = CINDERWOOD;
+/** The level with its set closed by the end of its map (world/border.js, ADR-roam-whole-map): a ring of what
+ *  stands round it whose ground is the hero's and the boss's. Every builder of a set (the world, the tests, the
+ *  cost budget) goes through this one. */
+const bordered = (L) =>
+  Object.freeze({
+    ...L,
+    buildSet(U, colliders) {
+      const set = L.buildSet(U, colliders);
+      addBorder(set, L, colliders);
+      return set;
+    },
+  });
+
+export const LEVELS = Object.freeze([CINDERWOOD, ASHFALL, STARLESS, SKYBREAK, FOXFIRE, WINDLESS, SCRIPTHALL, HALCYON, VEIL, FOUNDRY_LEVEL, INTERCHANGE].map(bordered));
+export const SPECIAL_LEVELS = Object.freeze([TESTING, CINEMA, OPENWORLD]);
+export const DEFAULT_LEVEL = LEVELS[0];
 
 /** The level with this id or alias (case-insensitive), or null. */
 export function getLevel(id) {
@@ -74,6 +91,19 @@ export function applyLevel(level) {
   const W = level?.world;
   if (!W) return;
   for (const [k, v] of Object.entries(W)) CONFIG.world[k] = v && typeof v === 'object' ? { ...v } : v;
+}
+
+/** `href` for the training room with the Cinder Wyrm (the default level) in it: `?stage=lab&lab&training`.
+ *  The title screen's and the pause menu's LAB button go here, so the room opens ready to use, with no
+ *  stage or boss to pick first. `?rush` and `?level` are dropped (the default level is the wyrm). */
+export function trainingUrl(href) {
+  const u = new URL(href);
+  u.searchParams.delete('rush');
+  u.searchParams.delete('level');
+  u.searchParams.set('stage', 'lab');
+  u.searchParams.set('lab', '');
+  u.searchParams.set('training', '');
+  return u.toString().replace(/=(&|$)/g, '$1');
 }
 
 /** `href` with `?level=<id>` set (the other query parameters, e.g. `?lab`, are kept; `?rush` is not:

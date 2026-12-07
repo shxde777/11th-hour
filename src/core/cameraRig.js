@@ -53,6 +53,8 @@ export class CameraRig {
     const c = CONFIG.camera;
     this.camera = camera;
     this.pitch = c.pitch;
+    this.targetPitch = c.pitch;
+    this._smoothPitch = false;
     this.mobile = false;
     this.portrait = false; // a phone held upright (setMobile): further back, looking `lead` m south of the focus
     this.lead = 0;
@@ -69,6 +71,7 @@ export class CameraRig {
     this.focus = new THREE.Vector3();
     this.trauma = 0;
     this.shakeScale = 1;
+    this.distScale = 1;
     this.t = 0;
     this.extraZoom = 0; // gameplay may push the camera out (e.g. boss framing), in meters
     // a cinematic moment (flow.cinematic): `zoom` m added to the distance (negative = in close) and
@@ -120,6 +123,26 @@ export class CameraRig {
     this.targetDistance = this.defaultDistance;
   }
 
+  /** Smoothly ease or immediately apply desktop framing parameters (distance bounds + pitch). */
+  setFraming({ distance, minDistance, maxDistance, pitch, snap = false } = {}) {
+    if (Number.isFinite(minDistance)) this.minDistance = minDistance;
+    if (Number.isFinite(maxDistance)) this.maxDistance = maxDistance;
+    if (Number.isFinite(distance)) {
+      this.defaultDistance = distance;
+      this.targetDistance = clamp(distance, this.minDistance, this.maxDistance);
+      if (snap) this.distance = this.wheelDistance = this.targetDistance;
+    }
+    if (Number.isFinite(pitch)) {
+      this.targetPitch = pitch;
+      if (snap) {
+        this.pitch = pitch;
+        this._smoothPitch = false;
+      } else {
+        this._smoothPitch = true;
+      }
+    }
+  }
+
   snap(focus) {
     this._base.copy(focus);
     this.focus.copy(focus);
@@ -127,7 +150,11 @@ export class CameraRig {
     this.punchZ = 0;
     this.kickX = this.kickY = this.kickVX = this.kickVY = 0;
     this._n = 0;
-    this.distance = this.targetDistance + this._extra();
+    if (this._smoothPitch) {
+      this.pitch = this.targetPitch;
+      this._smoothPitch = false;
+    }
+    this.distance = (this.targetDistance + this._extra()) * this._dist();
     this.wheelDistance = this.targetDistance;
     this.update(0, focus);
   }
@@ -140,18 +167,13 @@ export class CameraRig {
   /** A zoom punch: jump `m` metres closer (at the desktop distance; scaled for the phone's closer
    *  camera), springing back in ~0.25 s. Stacks up to PUNCH.max. A blade's clash, a heavy hit. */
   punch(m) {
+    m *= this._shake();
     if (!(m > 0)) return;
     this.punchZ = Math.min(PUNCH.max, this.punchZ + m);
   }
 
-  /**
-   * A directional kick: the picture is thrown `m` metres (at the desktop distance; scaled for the
-   * phone's closer camera like the punch) along world direction (dx, dy, dz) as seen on screen, and
-   * springs back (one ~12 % overshoot, settled in ~0.25 s). Real time: it plays through a freeze.
-   * Stacks, clamped to KICK.max per axis. A landed cut (player.js). Non-finite or degenerate input
-   * does nothing.
-   */
   kick(dx, dy, dz, m) {
+    m *= this._shake();
     if (!(m > 0) || !Number.isFinite(dx + dy + dz + m)) return;
     const sx = dx, sy = dy * Math.cos(this.pitch) - dz * Math.sin(this.pitch), l = Math.hypot(sx, sy);
     if (!(l > 1e-6)) return;
@@ -183,10 +205,21 @@ export class CameraRig {
     return this.shakeScale;
   }
 
+  _shake() {
+    const s = this.shakeScale;
+    return Number.isFinite(s) ? Math.max(0, Math.min(1, s)) : 1;
+  }
+
+  _dist() {
+    const s = this.distScale;
+    return Number.isFinite(s) ? Math.max(0.5, Math.min(2, s)) : 1;
+  }
+
   /** amount 0..1; stacks and decays. ~0.25 light hit, ~0.6 big slam. */
   addTrauma(amount) {
-    if (!(amount > 0) || !(this.shakeScale > 0)) return;
-    this.trauma = Math.min(1, this.trauma + amount * this.shakeScale);
+    const k = this._shake();
+    if (!(amount > 0) || !(k > 0)) return;
+    this.trauma = Math.min(1, this.trauma + amount * k);
   }
 
   /**
@@ -261,8 +294,15 @@ export class CameraRig {
     b.x = damp(b.x, desiredFocus.x, c.followLambda, dt);
     b.y = damp(b.y, desiredFocus.y, c.followLambda, dt);
     b.z = damp(b.z, desiredFocus.z, c.followLambda, dt);
-    this.distance = damp(this.distance, this.targetDistance + this._extra(), 4, dt);
+    this.distance = damp(this.distance, (this.targetDistance + this._extra()) * this._dist(), 4, dt);
     this.wheelDistance = damp(this.wheelDistance, this.targetDistance, 4, dt);
+    if (this._smoothPitch) {
+      this.pitch = damp(this.pitch, this.targetPitch, 5.5, dt);
+      if (Math.abs(this.pitch - this.targetPitch) < 1e-4) {
+        this.pitch = this.targetPitch;
+        this._smoothPitch = false;
+      }
+    }
     if (!Number.isFinite(this.wheelDistance)) this.wheelDistance = this.targetDistance;
     this._fit(dt);
     this.focus.set(b.x + this.fitX, b.y, b.z + this.fitZ + this.lead);

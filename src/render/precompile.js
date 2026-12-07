@@ -106,3 +106,35 @@ export function warmDraw(renderer, scene, camera) {
   }
   return n;
 }
+
+/** Warm mid-fight particle pools, fire emitters, and hidden FX shaders into a 1x1 target before gameplay (`S1`). */
+export function warmMidFightFx(renderer, scene, camera, game) {
+  if (typeof renderer?.compile !== 'function' || !scene || !camera) return 0;
+  let warmed = 0;
+  try {
+    const pools = [game?.fx?.alpha, game?.fx?.add, game?.fx?.fire, game?.fx?.shed, game?.fx?.ripple, game?.fx?.streak];
+    for (const p of pools) {
+      const m = p?.mesh;
+      if (!m || !m.material) continue;
+      const was = m.visible;
+      m.visible = true;
+      renderer.compile(m, camera, scene);
+      m.visible = was;
+      warmed++;
+    }
+    if (game?.fxScene) {
+      game.fxScene.traverse?.((o) => {
+        if ((o.isMesh || o.isPoints) && o.material) {
+          const was = o.visible;
+          o.visible = true;
+          renderer.compile(o, camera, game.fxScene);
+          o.visible = was;
+          warmed++;
+        }
+      });
+    }
+  } catch (err) {
+    console.warn('[warmMidFightFx] skipped', err);
+  }
+  return warmed;
+}

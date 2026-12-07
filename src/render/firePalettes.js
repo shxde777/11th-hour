@@ -61,6 +61,12 @@ export const FIRE_PALETTES = {
     stops: [[0.08, 0.2, 0.62], [0.24, 0.55, 1.5], [0.6, 1.1, 2.3], [1.3, 1.9, 2.9], [2.6, 2.9, 3.3]],
     hdr: 0.55, fill: 0.06, back: [0.5, 0.8], lick: 0.45, erode: 0.8, boil: 10, warp: 0.8, haze: [0.5, 0.72, 1.0],
   },
+  // MOON WARM (?foxPearl=c): the Pearl's moon in a warm white: an amber-grey rim, cream digits, an
+  // ivory heart; no blue in it
+  moonWarm: {
+    stops: [[0.4, 0.3, 0.14], [0.95, 0.8, 0.5], [1.55, 1.4, 1.0], [2.25, 2.1, 1.65], [3.1, 3.0, 2.6]],
+    hdr: 0.55, fill: 0.06, back: [0.5, 0.8], lick: 0.45, erode: 0.8, boil: 10, warp: 0.8, haze: [1.0, 0.88, 0.62],
+  },
   // GLARE (Halcyon Plaza: Halcyon's eyes, his beams, and from his phase 2 every screen; ADR-159). A swap
   // of the void slot, as gold and foxfire (HalFx). `glare` (?glare=a): a deep crimson rim, a crimson
   // body, a white-hot heart (the beam's steel core prints over it); `glareDeep` (?glare=b): crimson all
@@ -81,7 +87,7 @@ export const FIRE_PALETTES = {
     stops: [[0.02, 0.07, 0.62], [0.05, 0.28, 1.6], [0.2, 0.78, 2.5], [0.85, 1.7, 3.0], [2.3, 2.85, 3.3]],
     hdr: 0.6, fill: 0.07, back: [0.5, 0.8], lick: 0.3, erode: 0.7, boil: 11, warp: 0.6, haze: [0.34, 0.6, 1.0],
   },
-  // CRIMSON (the Veiled Crossing: his red push, Crimson Cast). A swap of the FIRE slot for the length of
+  // CRIMSON (the Veiled Crossing: his red push, the Cast). A swap of the FIRE slot for the length of
   // his fight (WjFx; the engine's fire is back on a reset, his death, before the fight). Its rim keeps the
   // fire's red (the red cues, which print the fire kind at a low heat, read as they always do); the body
   // is crimson, the heart a hot pale rose, never orange or yellow. Climbs half as far as flame (a point
@@ -90,14 +96,22 @@ export const FIRE_PALETTES = {
     stops: [[0.44, 0.012, 0.03], [1.3, 0.04, 0.08], [2.2, 0.16, 0.2], [2.85, 0.8, 0.78], [3.2, 2.5, 2.45]],
     hdr: 0.6, fill: 0.08, back: [0.5, 0.8], lick: 0.5, erode: 0.75, boil: 12, warp: 0.6,
   },
-  // SAINT (the Last Foundry: the False Saint's jets, charges, lance and the beams' bodies). A swap of
-  // the void slot (falseSaint/fx.js FsFx), as gold. INCANDESCENT: jet exhaust and white-hot metal.
+  // SAINT (the Last Foundry: the False Saint's jets, charges, lance and the beams' bodies; ADR-285). A swap of
+  // the void slot (falseSaint/fx.js FsFx), as gold. INCANDESCENT: jet exhaust and white-hot metal, a dark
+  // amber rim, a pale amber-white body, a white heart; paler and whiter than `gold`, never red (the red cues
+  // keep the fire kind's red) and never cyan or blue (blue means a parry: nothing of his that signals an
+  // attack may be either; his cyan sensors are glyph particles, not heat). The fire slot stays the engine's
+  // (molten steel, what burns). It hardly climbs (a jet stays a tongue, a beam a beam) and boils fast.
   saint: {
     stops: [[0.46, 0.2, 0.04], [1.1, 0.58, 0.14], [1.8, 1.36, 0.66], [2.45, 2.2, 1.6], [3.05, 3.0, 2.8]],
     hdr: 0.6, fill: 0.07, back: [0.5, 0.8], lick: 0.35, erode: 0.6, boil: 13, warp: 0.5, haze: [1.0, 0.82, 0.55],
   },
-  // FOUNDRY (the Last Foundry: the molten steel of the pour, the ladles and the pools). A swap of
-  // the FIRE slot for the level (world/lastFoundry.js).
+  // FOUNDRY (the Last Foundry: the molten steel of the pour, the ladles and the pools; ADR-285). A swap of
+  // the FIRE slot for the level (world/lastFoundry.js, its ambience, once): the cues' red rim kept (a red
+  // cue prints the fire kind at a low heat and reads as it always does), an orange body, a heavy
+  // yellow-white heart. Molten metal does not climb as flame does: it lies and churns (lick low, slow
+  // boil, little erosion), so the pour reads as a surface and a pool as a pool; what burns on the level
+  // still flickers, lower.
   foundry: {
     stops: [[0.44, 0.02, 0.0], [1.2, 0.16, 0.01], [2.0, 0.6, 0.05], [2.6, 1.6, 0.36], [3.1, 2.7, 1.5]],
     hdr: 0.6, fill: 0.09, back: [0.5, 0.8], lick: 0.35, erode: 0.45, boil: 4.5, warp: 0.55,

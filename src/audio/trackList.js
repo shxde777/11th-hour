@@ -105,7 +105,8 @@ export const SCORE = {
         T('starless-p4'),
       ],
     },
-    // The Last Foundry borrows the Obsidian Throne's score (four phases: its last track twice) until dedicated tracks are picked.
+    // The Last Foundry borrows the Obsidian Throne's score (four phases: its last track twice) until the
+    // owner picks its own by ear (core's stand-in, wave 0)
     foundry: {
       explore: T('starless-explore', { xfade: 3 }),
       phases: [
@@ -116,6 +117,11 @@ export const SCORE = {
       ],
     },
   },
+  intro: [
+    T('intro-before-time-falls', { loop: false, xfade: 1.5 }),
+    T('intro-echoes-of-eternity', { loop: false, xfade: 1.5 }),
+    T('intro-when-gods-fall-silent', { loop: false, xfade: 1.5 }),
+  ],
   victory: T('victory', { loop: false }), // Victory Fanfare Short, cynicmusic
   death: T('death', { loop: false }), // Death of a Ninja (Game Over), Joth
 };
@@ -124,6 +130,7 @@ export const SCORE = {
 export function allTrackFiles() {
   const out = new Set();
   const add = (t) => t && out.add(t.file);
+  for (const t of SCORE.intro || []) add(t);
   for (const L of Object.values(SCORE.levels)) {
     add(L.explore);
     for (const p of L.phases) add(p);

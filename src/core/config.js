@@ -245,6 +245,15 @@ export const CONFIG = {
       { scale: 0.75, shadow: 1024, grass: 90000 },
       { scale: 0.5, shadow: 1024, grass: 90000 },
     ],
+    stepsAutoShadow: [
+      { scale: 2, shadow: 2048, grass: 260000 },
+      { scale: 1.5, shadow: 1024, grass: 260000 },
+      { scale: 1.25, shadow: 1024, grass: 170000 },
+      { scale: 1, shadow: 1024, grass: 170000 },
+      { scale: 0.75, shadow: 1024, grass: 90000 },
+      { scale: 0.5, shadow: 1024, grass: 90000 },
+    ],
+    shadowShare: 0.12,
     floor: 1, // the lowest scale AUTO may use: below 1x the letters get fewer and bigger (the owner picked 1x; ?autoqFloor=)
     target: 60, // fps
     window: 1.5, // s of frames per decision

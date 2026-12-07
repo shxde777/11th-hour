@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
 import { clamp, damp, lerp } from '../core/math.js';
-import { DEFENSE } from '../combat/rules.js';
+import { DEFENSE, TELL } from '../combat/rules.js';
 import { PERFECT_FEEL, perfectUpdate, perfectClear } from '../combat/perfectFx.js';
 import { ScreenGrade } from './grade.js';
 import { RunStats } from './stats.js';
@@ -12,6 +12,7 @@ import { formatTime } from './records.js';
 import { burstScreen } from '../entities/player/flurryBurst.js';
 import { fpsCapOn } from '../render/autoQuality.js';
 import { getDbFx } from '../combat/deathblowFx.js';
+import { subWeaponForLevel } from './subWeapons.js';
 
 // Game flow: owns game.state and every transition
 //   title → explore → bossIntro → boss → dead | victory   (+ paused from explore/bossIntro/boss)
@@ -101,7 +102,7 @@ export class GameFlow {
     this.stats = new RunStats();
     // what each of the boss's moves did to the hero (game/telemetry.js): this attempt's table and
     // the totals kept across sessions
-    this.moves = new MoveLog(globalThis.localStorage ?? null, game.level?.id ?? 'cinderwood');
+    this.moves = new MoveLog(game.level?.isCinemaWorld ? null : (globalThis.localStorage ?? null), game.level?.id ?? 'cinderwood');
     // saved records, the run's eligibility and the boss rush (game/recorder.js; ADR-179)
     this.recorder = new Recorder(game);
     this.recordView = null;
@@ -247,13 +248,19 @@ export class GameFlow {
         this._try(() => this.recorder.bank(), 'recorder.bank');
       }
     });
+    globalThis.addEventListener?.('11h:pause-blur', () => {
+      if (PLAY.has(this.game.state)) this.pause(true);
+      this._try(() => this.recorder.bank(), 'recorder.bank');
+    });
     // the rush clock is banked as the page goes (a reload mid-fight keeps the time and is a death)
     addEventListener('pagehide', () => this._try(() => this.recorder.bank(), 'recorder.bank'));
 
     game.state = 'title';
     game.timeScale = 1;
-    // a boss rush page skips the title: its fight starts at once (game/rush.js)
-    if (!this.recorder.inRush) game.hud?.showTitle?.();
+    // a boss rush page skips the title: its fight starts at once (game/rush.js); so does a page the
+    // stage picker travelled to (game.arrived, ui/bootLoader.js travelArrived)
+    this.autoBegin = !!game.arrived && !this.recorder.inRush;
+    if (!this.recorder.inRush && !this.autoBegin) game.hud?.showTitle?.();
   }
 
   // ------------------------------------------------------------------ public
@@ -302,6 +309,10 @@ export class GameFlow {
   }
 
   togglePause() {
+    if (this.game.hud?.coopUi?.on) {
+      this.game.hud.coopUi.close();
+      return;
+    }
     this.pause(this.game.state !== 'paused');
   }
 
@@ -320,7 +331,7 @@ export class GameFlow {
     this.pausedFrom = null;
     this._try(() => this.recorder.quit(), 'recorder.quit'); // a rush ends here, with no record
     if (typeof g.pickLevel === 'function' && typeof globalThis.location?.assign === 'function') {
-      this._try(() => g.pickLevel(g.level?.id), 'quitToTitle');
+      this._try(() => g.pickLevel(g.level?.id, { begin: false }), 'quitToTitle');
       return;
     }
     this._setState('title');
@@ -357,6 +368,28 @@ export class GameFlow {
     g.settings.fpsCap = !fpsCapOn(g);
     g?.save?.saveSettings?.({ fpsCap: g.settings.fpsCap });
     this._log(`${CONFIG.fpsCap.fps} fps cap: ${g.settings.fpsCap ? 'on' : 'off'}`, 'system');
+  }
+
+  toggleInGameMusic(force) {
+    const g = this.game;
+    if (!g.settings) return false;
+    const next = force === undefined ? !g.settings.inGameMusic : !!force;
+    g.settings.inGameMusic = next;
+    g.audio?.setInGameMusic?.(next);
+    g?.save?.saveSettings?.({ inGameMusic: next });
+    this._log(`In-game music: ${next ? 'on' : 'off'}`, 'system');
+    return next;
+  }
+
+  toggleMenuMusic(force) {
+    const g = this.game;
+    if (!g.settings) return true;
+    const next = force === undefined ? g.settings.menuMusic === false : !!force;
+    g.settings.menuMusic = next;
+    g.audio?.setMenuMusic?.(next);
+    g?.save?.saveSettings?.({ menuMusic: next });
+    this._log(`Menu intro music: ${next ? 'on' : 'off'}`, 'system');
+    return next;
   }
 
   setMusicVolume(v) {
@@ -512,7 +545,7 @@ export class GameFlow {
     const inp = g.input;
     if (!inp) return;
     if (inp.pressed('F2')) this.cycleQuality();
-    if (this._act('mute')) this.toggleMute();
+    if (this._act('mute') && !g.level?.isOpenWorld) this.toggleMute();
     if (inp.pressed('F3') && g.settings) this.toggleShowFps();
     if (this._act('help')) g.hud?.toggleHelp?.();
   }
@@ -572,8 +605,14 @@ export class GameFlow {
       if (this.recorder.reloadDeath) this._log('The page was left mid-fight: it counts as a death. The clock kept its time.', 'warn');
       return;
     }
+    if (this.autoBegin) {
+      this.autoBegin = false;
+      this._startGame();
+      return;
+    }
     if (this.game.hud?.newsUi?.on) return; // reading WHAT'S NEW: a key or click must not start the game
     if (this.game.hud?.titleUi?.holdsStart?.()) return; // the title's CONTROLS panel is open (?menu=)
+    if (this.game.hud?.titleUi?.menuLook === 'home') return; // Home Page: only clicking START / TESTING / LOAD GAME enters a world
     if (this.stateTime > TUNE.title.minTime && this._dismissPressed()) this._startGame();
   }
 
@@ -624,7 +663,13 @@ export class GameFlow {
     this.stats.reset();
     this._setState('explore');
     const area = this._area();
-    g.hud?.banner?.(area.name.toUpperCase(), 'area', { sub: area.sub });
+    if (g.level?.isOpenWorld) {
+      g.hud?.banner?.('THE ELEVENTH HOUR · AWAKENED', 'area', {
+        sub: "Wanderer's Longsword · Tarnished Ledger [C] · Chapter I: Echoes of the Fallen",
+      });
+    } else {
+      g.hud?.banner?.(area.name.toUpperCase(), 'area', { sub: area.sub });
+    }
     g.events?.emit('area', { name: area.name });
     g.audio?.setMusic?.('ambient');
     for (const line of this._text('arrive') ?? []) this._log(line, 'lore');
@@ -656,10 +701,26 @@ export class GameFlow {
     const pos = p?.position;
     if (!pos) return;
 
-    const bf = g.world?.bonfire;
+    const nearBf = typeof d?.nearestBonfire === 'function' ? d.nearestBonfire(pos, TUNE.restRadius) : null;
+    const bf = nearBf ?? g.world?.bonfire;
     const near = !!bf && Math.hypot(pos.x - bf.x, pos.z - bf.z) < TUNE.restRadius;
-    g.hud?.prompt?.(near ? '[@interact] Rest at bonfire' : null);
-    if (near && this.restCooldown <= 0 && this._act('interact')) this._rest();
+    const npcPrompt = !near && (g.level?.id === 'testing' || g.level?.isOpenWorld) ? g.dragon?.interactPrompt?.(pos) : null;
+    if (g.hud?.npcDialogUi?.on || g.hud?.worldMapUi?.on || g.hud?.bonfireUi?.on || g.hud?.armorStandUi?.on || g.hud?.coopUi?.on) {
+      g.hud?.prompt?.(null);
+    } else if (near) {
+      const bfPrompt = g.level?.isOpenWorld && nearBf?.region
+        ? (nearBf.unlocked
+          ? `[@interact] Rest & Fast Travel · ${nearBf.region.name}`
+          : `[@interact] Kindle & Unlock ${nearBf.region.name} Campfire`)
+        : '[@interact] Rest at bonfire';
+      g.hud?.prompt?.(bfPrompt);
+      if (this.restCooldown <= 0 && this._act('interact')) this._rest();
+    } else if (npcPrompt) {
+      g.hud?.prompt?.(npcPrompt);
+      if (this._act('interact')) g.dragon?.triggerNpcInteract?.(pos, g);
+    } else {
+      g.hud?.prompt?.(null);
+    }
 
     if (d && !g.level?.isTesting) {
       const ds = d.state;
@@ -688,9 +749,23 @@ export class GameFlow {
         p.hp = p.maxHp;
         p.flasks = p.maxFlasks;
       }
+      p?.mount?.revive?.();
     }, 'player.restAtBonfire');
+    const nearBf = g.level?.isOpenWorld && typeof d?.nearestBonfire === 'function'
+      ? d.nearestBonfire(p?.position, TUNE.restRadius)
+      : null;
+    let justKindled = false;
+    if (nearBf && d) {
+      justKindled = d.kindleBonfire?.(nearBf.region) ?? false;
+      d.activeCheckpoint = { x: nearBf.x, z: nearBf.z };
+      if (g.world) g.world.bonfire = d.activeCheckpoint;
+    }
+    d?.respawnHunts?.();
     const ds = d?.state;
-    if (d && ds && ds !== 'sleeping' && ds !== 'dying' && ds !== 'dead') {
+    const bossAwake = g.level?.isOpenWorld
+      ? !!(d?.activeBoss && !d._bossDead?.(d.activeBoss))
+      : !!(ds && ds !== 'sleeping' && ds !== 'dying' && ds !== 'dead');
+    if (d && bossAwake) {
       // resting while the wyrm is awake sends it back to its nest
       this._try(() => d.reset?.(), 'dragon.reset');
       this._try(() => g.world?.scorch?.reset?.(), 'scorch.reset');
@@ -700,10 +775,13 @@ export class GameFlow {
       this._log(this._text('restReset'), 'lore');
     }
     this._try(() => g.world?.atmosphere?.setBonfireLit?.(true), 'setBonfireLit');
-    g.hud?.banner?.('REST', 'bonfire');
+    if (!justKindled) g.hud?.banner?.('REST', 'bonfire');
     this.grade.dip(0.45, 1.0);
     g.events?.emit('bonfire:rest');
     this._log('You rest at the bonfire. Health and flasks restored.', 'system');
+    if (g.level?.isOpenWorld && nearBf?.region) {
+      g.hud?.bonfireUi?.open?.(nearBf.region);
+    }
   }
 
   _enterBossIntro(callStart) {
@@ -884,11 +962,19 @@ export class GameFlow {
     }
     if (!this.canRetry && this.deathT >= TUNE.deathHold) {
       this.canRetry = true;
-      g.hud?.bannerHint?.(g.gamepad?.active ? 'press any button to rise again' : g.touch?.active ? 'tap to rise again' : 'press any key to rise again');
+      g.hud?.bannerHint?.(g.gamepad?.active ? 'any other button: rise at the fire' : g.touch?.active ? 'tap to rise at the fire' : 'any other key: rise at the fire');
+      if (!(g.level?.isOpenWorld && !g.dragon?.activeBoss)) {
+        g.hud?.prompt?.('[@interact] Fight again at once');
+      }
     }
-    if (this.canRetry && !this.respawning && this._dismissPressed()) {
-      g.hud?.bannerHint?.(null);
-      this._beginRespawn(false);
+    if (this.canRetry && !this.respawning) {
+      const interact = this._act('interact');
+      const quick = !(g.level?.isOpenWorld && !g.dragon?.activeBoss) && interact;
+      if (quick || interact || this._dismissPressed()) {
+        g.hud?.bannerHint?.(null);
+        g.hud?.prompt?.(null);
+        this._beginRespawn(false, quick);
+      }
     }
   }
 
@@ -916,6 +1002,10 @@ export class GameFlow {
     // (a boss's fixed reward, ADR-146: the Sheathed's 'YOU LEARNED ONE BREATH')
     const note = this._try(() => g.dragon?.victoryNote?.(), 'victoryNote');
     if (typeof note === 'string' && note) this._log(note, 'lore');
+    const subReward = subWeaponForLevel(g.level?.id);
+    if (subReward && g.unlocks?.grant?.(subReward.id)) {
+      this._log(`SUB-WEAPON UNLOCKED: ${subReward.name} — ${subReward.line}`, 'lore');
+    }
   }
 
   _victory(rdt) {
@@ -984,7 +1074,16 @@ export class GameFlow {
    *  (three at most, the worst first) with how many of their blows landed. */
   deathRecap() {
     const M = this.moves, out = [];
-    if (M.killedBy) out.push(`SLAIN BY ${this.moveLabel(M.killedBy.attack).toUpperCase()}`);
+    if (M.killedBy) {
+      out.push(`SLAIN BY ${this.moveLabel(M.killedBy.attack).toUpperCase()}`);
+      const T = { [TELL.NORMAL]: 'a white tell: block, parry or dodge it', [TELL.BLUE]: 'a blue tell: parry it', [TELL.RED]: 'a red tell: dodge it', [TELL.BLACK]: 'a charged blow: dodge it' }[M.killedBy.tell];
+      if (T) out.push(T);
+    }
+    const d = this.game.dragon, hp = finite(d?.hp, NaN), max = finite(d?.maxHp, NaN);
+    if (max > 0 && Number.isFinite(hp)) {
+      const pct = clamp(Math.round((100 * hp) / max), 0, 100);
+      out.push(hp >= max ? 'he was untouched' : `he had ${pct > 0 || hp <= 0 ? pct : 1}% of his health left`);
+    }
     for (const w of M.worst(3)) {
       if (!(w.hit > 0)) continue;
       out.push(`${this.moveLabel(w.id)}  ${w.hit} of ${w.seen} blow${w.seen === 1 ? '' : 's'} landed`);
@@ -993,9 +1092,10 @@ export class GameFlow {
   }
 
   // ------------------------------------------------------------------ respawn / restart
-  _beginRespawn(resetRun) {
-    this.respawning = { stage: 'out', resetRun, t: 0 };
-    this.grade.fadeTo(1, 1.25);
+  /** quick: the death screen's FIGHT AGAIN AT ONCE: the hero rises in front of the boss, not at the fire. */
+  _beginRespawn(resetRun, quick = false) {
+    this.respawning = { stage: 'out', resetRun, quick: !!quick, t: 0 };
+    this.grade.fadeTo(1, quick ? 0.6 : 1.25);
   }
 
   _updateRespawn(rdt) {
@@ -1004,7 +1104,7 @@ export class GameFlow {
     r.t += rdt;
     if (r.stage === 'out') {
       if (this.grade.fade >= 0.999 || r.t > 3) {
-        this._doRespawn(r.resetRun);
+        this._doRespawn(r.resetRun, r.quick);
         r.stage = 'in';
         r.t = 0;
         this.grade.fadeTo(0, 0.85);
@@ -1015,10 +1115,15 @@ export class GameFlow {
     }
   }
 
-  /** Runs while the screen is fully black. */
-  _doRespawn(resetRun) {
+  /** Runs while the screen is fully black. quick: rise in front of the boss (quickSpot). */
+  _doRespawn(resetRun, quick = false) {
     const g = this.game;
     this._resetWorld();
+    if (quick) {
+      const q = this.quickSpot();
+      if (q) this._try(() => g.player?.respawn?.(q.x, q.z), 'player.respawn');
+      if (q && g.player?.position && g.cameraRig?.snap) this._try(() => g.cameraRig.snap(g.player.position), 'cameraRig.snap');
+    }
     if (resetRun) this.stats.reset();
     else this.stats.newAttempt();
     this.moves.reset();
@@ -1084,12 +1189,36 @@ export class GameFlow {
     this.debugVictoryT = -1;
   }
 
+  /** Where the quick retry puts the hero: on the line from the boss to the fire, inside the wake
+   *  radius (so the fight starts at once: the intro, then the boss), at most 12 m from the boss and
+   *  never past the fire. Null when there is no boss or no position. */
+  quickSpot() {
+    const W = CONFIG.world, d = this.game.dragon;
+    const open = !!this.game.level?.isOpenWorld;
+    if (open && !d?.activeBoss) return null;
+    const S = open ? (d.activeBossRegion?.bonfire ?? d.activeCheckpoint ?? W.playerSpawn) : W.playerSpawn;
+    const b = open ? d.activeBoss : d;
+    const bx = finite(b?.position?.x, finite(W.dragonSleep?.x, NaN)), bz = finite(b?.position?.z, finite(W.dragonSleep?.z, NaN));
+    if (!Number.isFinite(bx + bz)) return null;
+    const dx = finite(S.x) - bx, dz = finite(S.z) - bz, L = Math.hypot(dx, dz);
+    if (!(L > 0.5)) return null;
+    const r = Math.min(L, clamp(finite(W.wakeRadius, 9) - 1, 6, 12));
+    return { x: bx + (dx / L) * r, z: bz + (dz / L) * r };
+  }
+
   _respawnPlayer() {
-    const S = CONFIG.world.playerSpawn;
-    const p = this.game.player;
+    const g = this.game;
+    const d = g.dragon;
+    const S = g.level?.isOpenWorld && d?.activeCheckpoint
+      ? d.activeCheckpoint
+      : CONFIG.world.playerSpawn;
+    const p = g.player;
     this._try(() => {
       if (typeof p?.respawn === 'function') p.respawn(S.x, S.z);
       else p?.position?.set(S.x, 0, S.z);
+      if (g.level?.isOpenWorld && p?.position) {
+        g.world?.forest?.openWorld?.update?.(0, g);
+      }
     }, 'player.respawn');
   }
 

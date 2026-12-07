@@ -133,19 +133,20 @@ export class ScreenGrade {
   _write() {
     const u = this.uniforms;
     if (!u) return;
+    const fk = clamp(finite(this.game?.flashScale, 1), 0, 1);
     // low-HP heartbeat: sharp periodic pulse on the red edge
     const beat = this.lowHp > 0 ? this.lowHp * (0.1 + 0.16 * Math.pow(Math.max(0, Math.sin(this.t * 5.4)), 8)) : 0;
     const dip = this.dipT > 0 ? this.dipAmt * Math.sin(Math.PI * (1 - this.dipT / this.dipDur)) : 0;
-    if (u.uHurt) u.uHurt.value = clamp(Math.max(this.hurt, beat), 0, 1);
+    if (u.uHurt) u.uHurt.value = clamp(Math.max(this.hurt, beat) * (0.25 + 0.75 * fk), 0, 1);
     if (u.uFade) u.uFade.value = clamp(Math.max(this.fade, dip), 0, 1);
     const g = this.ghost * this.ghost * (3 - 2 * this.ghost) * (1 - this.mEnv); // (the code view replaces the cold cast)
-    if (u.uMatrix) u.uMatrix.value = this.mEnv * this.mTint;
-    if (u.uMatrixFlash) u.uMatrixFlash.value = this.mFlash;
+    if (u.uMatrix) u.uMatrix.value = this.mEnv * this.mTint * (0.35 + 0.65 * fk);
+    if (u.uMatrixFlash) u.uMatrixFlash.value = this.mFlash * fk;
     if (u.uDesat) u.uDesat.value = clamp(Math.max(this.desat, g * 0.38), 0, 1);
     if (u.uWarm) u.uWarm.value = clamp(this.warm * (1 - 0.85 * g), 0, 1);
     if (u.uExposure) {
       if (this.baseExposure === null) this.baseExposure = finite(u.uExposure.value, 1);
-      u.uExposure.value = this.baseExposure * (1 + 0.9 * this.flash) * (1 - DIM_EXPOSURE * this.dim);
+      u.uExposure.value = this.baseExposure * (1 + 0.9 * this.flash * fk) * (1 - DIM_EXPOSURE * this.dim * fk);
     }
   }
 }

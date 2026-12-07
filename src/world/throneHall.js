@@ -12,6 +12,7 @@ import { breakableFloor } from './floor.js';
 import { addSlabRims } from '../render/dragonFloor.js';
 import { STONE } from './forest.js';
 import { OUTSKIRTS, kindBag, buildOutskirt } from './starfallProps.js';
+import { addSkyline } from './skyline.js';
 import { lookOf } from '../entities/enemies/duelist/lookSwitch.js';
 
 // The Obsidian Throne: STARFALL (the Starless Lord's level; the owner's pick "A" of three rendered
@@ -56,7 +57,9 @@ export const THRONE = {
   entryZ: 14.8, // the south lip: where the path meets the floor
   // where the lord may stand (levels/starless.js → CONFIG.world.dragonBound, bossFloor): a circle
   // round the seal, south of the dais. A hero backed against the rim is still in his reach
-  floor: { r: 13.6, zN: -10.6 },
+  // (`x`: on a map that is all ground, ADR-roam-whole-map, north of zN only the dais, the throne and the star are closed to
+  // him, |x| < x and z > zS: he goes round them)
+  floor: { r: 13.6, zN: -10.6, x: 7, zS: -26.5 },
   bonfire: { x: 0, z: 30 },
   // the vents: pits where the star still burns under the floor ([x, z]; the Lord's effects read them)
   vents: [[-8.6, -1.6], [8.8, 0.2], [-7.0, 10.2], [8.4, 6.4]],
@@ -448,6 +451,7 @@ export function createThroneHall(U, colliders) {
   add(stoneGeos, stoneMat, 'stones');
   add(slabGeos, slabMat, 'paving');
   markCaster(group);
+  addSkyline(group, 'starless', stoneMat);
   // the floor breaks (world/floor.js): each plate a breakable 'range' piece of the paving mesh (the dais
   // is not one of them); the cracked and broken looks in two more meshes, hidden until first used
   {
@@ -461,7 +465,7 @@ export function createThroneHall(U, colliders) {
   // ambience.breathe(k), 0..1. The seal swells, a pulse of light runs out along the inlay and the cracks,
   // and red motes rise in a slow column over the seal and over the crater round the camera. 0 without
   // the weather: today's inlay exactly)
-  const st = { flare: 0, shown: -1, breath: 0, breathHold: 0, breathT: 0, breathOn: false, motes2: 0 };
+  const st = { phase: 1, flare: 0, shown: -1, breath: 0, breathHold: 0, breathT: 0, breathOn: false, motes2: 0 };
   const BREATH = {
     seal: 2.4, // the seal's glyphs brighten by this at a full breath
     wave: 4, waveW: 2.2, speed: 3, from: 1.5, // the pulse: added brightness, half-width m, m/s, from r m
@@ -558,7 +562,27 @@ export function createThroneHall(U, colliders) {
       st.breath = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
       st.breathHold = BREATH.hold;
     },
+    /** The fight's reset: crater vents calm down and the inlay returns to phase 1. */
+    reset() {
+      st.phase = 1;
+      st.flare = 0;
+      st.breath = 0;
+      st.breathHold = 0;
+      st.breathT = 0;
+      st.breathOn = false;
+      for (const b of fires) {
+        b.flare = 0;
+        b.flared = false;
+      }
+      fillGlow();
+    },
     update(dt, game) {
+      const ph = Math.max(1, game.boss?.phase ?? game.dragon?.phase ?? 1);
+      if (ph > st.phase) {
+        st.phase = ph;
+        ambience.flare(Math.min(1, 0.32 * ph));
+        for (const b of fires) if (b.kind === 'vent') b.flare = Math.max(b.flare ?? 0, 1.4 + 0.35 * ph);
+      }
       if (st.flare > 0) st.flare = Math.max(0, st.flare - dt * 0.7);
       if (st.breathHold > 0) st.breathHold -= dt;
       else if (st.breath > 0) st.breath = Math.max(0, st.breath - dt * BREATH.release);
@@ -605,7 +629,7 @@ export function createThroneHall(U, colliders) {
             pc.body.updateMatrixWorld(); // (its node does not auto-update: destructibles.js _place)
           }
         }
-        acc(b, 'fire', dt, vent ? 20 * (1 + 2.5 * Math.min(1, b.flare ?? 0)) : 5, () => {
+        acc(b, 'fire', dt, vent ? 20 * (1 + 0.25 * (st.phase - 1) + 2.5 * Math.min(1, b.flare ?? 0)) : 5, () => {
           const a = Math.random() * TAU, r = Math.random() * (vent ? 0.55 : b.r ?? 0.6), hot = Math.random();
           if (vent && fire) {
             // a vent's flame: heat in the fire field (render/fireField.js, ADR-113), cool blobs that
@@ -632,9 +656,9 @@ export function createThroneHall(U, colliders) {
           });
         });
       }
-      // red motes rising slowly over the crater's floor
+      // red motes rising slowly over the crater's floor (intensifying as phases escalate)
       const f = game.U.uFocus.value;
-      acc(st, 'motes', dt, 9, () => {
+      acc(st, 'motes', dt, 9 * (1 + 0.4 * (st.phase - 1)), () => {
         const x = f.x + (Math.random() - 0.5) * 30, z = f.z + (Math.random() - 0.5) * 24 - 3;
         if (Math.hypot(x, z) > R + 1) return;
         fx.spawn({

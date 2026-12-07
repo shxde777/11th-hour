@@ -1,8 +1,19 @@
 import * as THREE from 'three';
 import { SkeletonMob, SKELETON_VARIANTS } from '../entities/enemies/skeleton/skeleton.js';
+import { NpcSanctuary } from '../entities/npc/npcs.js';
 import { LEVELS } from './index.js';
+import { OPEN_ARMOR_STANDS } from '../world/openWorldLayout.js';
+import { SandboxSession } from '../world/sandbox/sandboxSession.js';
+import { WorldCreatorSession } from '../world/creator/worldCreator.js';
 
 const fin = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+
+const TESTING_SANCTUARY_KIT = Object.freeze({
+  letters: true,
+  heroLines: true,
+  printOwn: 0,
+  printShade: 0,
+});
 
 /**
  * Sandbox Director mounted as `game.dragon` inside `?level=testing`.
@@ -35,11 +46,14 @@ export class TestingDirector {
     this.state = 'explore';
     this.mode = 'idle';
     this.broken = false;
-    this.position = new THREE.Vector3(0, 0, -2);
+    this.position = new THREE.Vector3(0, 0, 11);
     this._v = new THREE.Vector3();
     this._spheres = [];
     this._circles = [];
     this._attached = false;
+    this.npcs = new NpcSanctuary(game, { enabled: game?.level?.id === 'testing' });
+    this.sandbox = null;
+    this.creator = null;
 
     this.maxHp = 180;
     this.hp = 180;
@@ -62,6 +76,11 @@ export class TestingDirector {
 
   get rig() {
     return this.activeBoss && !this._bossDead(this.activeBoss) ? (this.activeBoss.rig ?? null) : null;
+  }
+
+  get kit() {
+    const b = this.activeBoss;
+    return b && !this._bossDead(b) ? (b.kit ?? null) : TESTING_SANCTUARY_KIT;
   }
 
   get drawnPoint() {
@@ -392,6 +411,8 @@ export class TestingDirector {
       this.broken = false;
       this.hp = 0;
       this.posture = 0;
+      const p = this.game?.player?.position;
+      if (p) this.position.set(p.x * 0.5, 0, Math.max(4, Math.min(18, p.z)));
       if (hud?.bossOn) hud.hideBossBar?.();
       return;
     }
@@ -412,8 +433,63 @@ export class TestingDirector {
     }
   }
 
+  getOrCreateSandbox() {
+    if (!this.sandbox && this.game) {
+      this.sandbox = new SandboxSession(this.game);
+      this.sandbox.ensureMounted();
+    }
+    return this.sandbox;
+  }
+
+  getOrCreateCreator() {
+    if (!this.creator && this.game) {
+      this.creator = new WorldCreatorSession(this.game);
+    }
+    return this.creator;
+  }
+
+  interactPrompt(pos) {
+    const npcP = this.npcs?.interactPrompt?.(pos);
+    if (npcP) return npcP;
+    const stand = OPEN_ARMOR_STANDS.find((s) => s.testing);
+    if (stand && pos && Math.hypot(pos.x - stand.x, pos.z - stand.z) <= 4.4) {
+      return '[@interact] Inspect Armor Stand · Outfits & Weapons';
+    }
+    const extraIts = this.creator?.active ? this.creator.interactables : this.sandbox?.interactables;
+    if (extraIts?.length && pos) {
+      for (const it of extraIts) {
+        if (Math.hypot(pos.x - it.x, pos.z - it.z) <= (it.radius ?? 3.6)) {
+          return `[@interact] ${it.label ?? it.title ?? 'Inspect Sandbox Object'}`;
+        }
+      }
+    }
+    return null;
+  }
+
+  triggerNpcInteract(pos, game = this.game) {
+    const hit = this.npcs?.nearest?.(pos);
+    if (hit) return game?.hud?.npcDialogUi?.open?.(hit.def) ?? true;
+    const stand = OPEN_ARMOR_STANDS.find((s) => s.testing);
+    if (stand && pos && Math.hypot(pos.x - stand.x, pos.z - stand.z) <= 4.4) {
+      return game?.hud?.armorStandUi?.open?.() ?? true;
+    }
+    const extraIts = this.creator?.active ? this.creator.interactables : this.sandbox?.interactables;
+    if (extraIts?.length && pos) {
+      for (const it of extraIts) {
+        if (Math.hypot(pos.x - it.x, pos.z - it.z) <= (it.radius ?? 3.6)) {
+          game?.hud?.banner?.(it.title ?? it.label ?? 'SANDBOX INTERACTION', it.body ?? it.lore ?? 'Verified interactive fixture.', 2.6);
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   update(dt) {
     if (!(dt > 0) || !Number.isFinite(dt)) return;
+    this.npcs?.update?.(dt, this.game?.player?.position ?? null);
+    this.sandbox?.update?.(dt);
+    this.creator?.update?.(dt);
     // Delayed auto-respawn queue for rapid practice
     for (let i = this._pendingRespawn.length - 1; i >= 0; i--) {
       this._pendingRespawn[i].t -= dt;
@@ -495,5 +571,8 @@ export class TestingDirector {
 
   dispose() {
     this.clearAll();
+    this.npcs?.dispose?.();
+    this.sandbox?.dispose?.();
+    this.creator?.dispose?.();
   }
 }

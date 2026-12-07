@@ -45,6 +45,9 @@ export class Atmosphere {
     this._gutZ = 0;
     this.leafAcc = 0;
     this.ashAcc = 0;
+    this.phase = 1;
+    this._squall = 0;
+    this._cinderAcc = 0;
     this.t = 0;
     // the living world's wind at the bonfire and at the focus this frame (world/life/wind.js; zero and
     // unused while its piece is off: every emitter then drifts exactly as before)
@@ -181,6 +184,14 @@ export class Atmosphere {
       }
     }
 
+    const ph = Math.max(1, this.game.boss?.phase ?? this.game.dragon?.phase ?? 1);
+    if (ph > this.phase) {
+      this.phase = ph;
+      this._squall = 1.6;
+      this.game.world?.gust?.(0, 0, 1.3 * ph, 22);
+    } else if (this._squall > 0) {
+      this._squall = Math.max(0, this._squall - dt);
+    }
     if (this.ambience) {
       this.ambience.update(dt, this.game);
       return;
@@ -188,6 +199,20 @@ export class Atmosphere {
     if (this.ash) {
       this._ashFall(dt, fxA, fxB, wind ? wF : null);
       return;
+    }
+    if (this.phase >= 2) {
+      const f = this.game.U.uFocus.value, ck = this.forest.cinderLook;
+      const vyR = ck?.vy ?? [0.55, 1.35];
+      this._cinderAcc += dt * (4 * (this.phase - 1) + 14 * this._squall);
+      while (this._cinderAcc >= 1) {
+        this._cinderAcc -= 1;
+        fxA.spawn({
+          x: f.x + (Math.random() - 0.5) * 42, y: 0.4 + Math.random() * 2.8, z: f.z + (Math.random() - 0.5) * 32 - 3,
+          vx: (wind ? wF.x * 0.45 : 0.4) + (Math.random() - 0.5) * 0.5, vy: vyR[0] + Math.random() * (vyR[1] - vyR[0]), vz: (wind ? wF.z * 0.45 : 0) + (Math.random() - 0.5) * 0.4,
+          life: 2.2 + Math.random() * 2.0, size: ck?.size ?? 0.11, sizeEnd: (ck?.size ?? 0.11) * 0.36, glyph: ck?.glyph ?? ".'*",
+          color: ck?.color ?? [2.2, 0.55, 0.1], colorEnd: ck?.colorEnd ?? [0.45, 0.05, 0.01], alpha: 0.9, alphaEnd: 0, drag: 0.35, flicker: 0.55,
+        });
+      }
     }
 
     // (the living world, world/life/life.js: a layer that draws one of these itself takes it over)
@@ -260,7 +285,7 @@ export class Atmosphere {
         alpha: 0.85, alphaEnd: 0, spin: (Math.random() - 0.5) * 3, drag: 0.15,
       });
     }
-    this.leafAcc += dt * 1.6;
+    this.leafAcc += dt * 1.6 * (1 + 0.85 * (this.phase - 1) + 1.8 * this._squall);
     while (this.leafAcc >= 1) {
       this.leafAcc -= 1;
       const x = focus.x + (Math.random() - 0.5) * 40, z = focus.z + (Math.random() - 0.5) * 30 - 4;
@@ -271,6 +296,12 @@ export class Atmosphere {
         color: [1.6, 0.5, 0.1], colorEnd: [0.4, 0.06, 0.01], alpha: 1, alphaEnd: 0, drag: 0.3, flicker: 0.5,
       });
     }
+  }
+
+  reset() {
+    this.phase = 1;
+    this._squall = 0;
+    this._cinderAcc = 0;
   }
 
   setBonfireLit(lit) {

@@ -6,10 +6,10 @@ import * as THREE from 'three';
 // (LMB/RMB drag), zoom (mouse wheel / pinch), and pan (middle drag / Shift+drag).
 
 const DEG = Math.PI / 180;
-const DEFAULTS = Object.freeze({ yaw: 26, pitch: 10, dist: 5.85, panX: -0.1, panY: 0.94, spin: false });
+const DEFAULTS = Object.freeze({ yaw: 24, pitch: 10, dist: 4.75, panX: -0.08, panY: 0.96, spin: false });
 const PITCH_MIN = -18;
 const PITCH_MAX = 52;
-const DIST_MIN = 1.35;
+const DIST_MIN = 1.05;
 const DIST_MAX = 5.4;
 const PAN_X_MAX = 0.75;
 const PAN_Y_MIN = 0.25;
@@ -42,14 +42,16 @@ export class ArmoryPreview {
     this._restoreBoss = null;
     this._drag = null;
     this._pointers = new Map();
+    this._attachedEls = new WeakSet();
     this._pinchDist = 0;
   }
 
   /** Bind orbit, zoom, and pan pointer handlers to the transparent Armory 3D viewport element. */
   attach(stageEl) {
-    if (!stageEl || this.stageEl === stageEl) return;
+    if (!stageEl) return;
     this.stageEl = stageEl;
-    if (typeof stageEl.addEventListener !== 'function') return;
+    if (this._attachedEls.has(stageEl) || typeof stageEl.addEventListener !== 'function') return;
+    this._attachedEls.add(stageEl);
 
     stageEl.addEventListener('contextmenu', (e) => {
       e.preventDefault();
@@ -125,8 +127,9 @@ export class ArmoryPreview {
   }
 
   /** Activate or exit the isolated 3D preview mode cleanly. */
-  setActive(on) {
+  setActive(on, stageEl = null) {
     const next = !!on;
+    if (stageEl) this.attach(stageEl);
     if (next === this.active) return this.active;
     const g = this.game;
     this.active = next;

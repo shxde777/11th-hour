@@ -1162,12 +1162,13 @@ export const SFX = {
     },
   },
 
-  /** opts.name: attack name — fire attacks get an inhale, everything else a low growl. */
+  /** opts.name: attack name — fire attacks (opts.fire: a mouth-fire move, TUNING.inhale) get an inhale, everything else a low growl. */
   windup: {
     prio: 3, rev: 0.2, gap: 0.3, falloff: 0.7,
     play(v, t, o) {
-      if (RX_FIRE.test(String(o.name || ''))) {
-        const D = 0.95;
+      if (o.fire || RX_FIRE.test(String(o.name || ''))) {
+        // (a mouth-fire move's inhale fills its windup: dragon:windup { fire, dur }, TUNING.inhale)
+        const D = o.fire && Number.isFinite(o.dur) && o.dur > 0 ? Math.min(1.3, Math.max(0.45, o.dur)) : 0.95;
         const bp = swish(v, t, 'pink', 'bandpass', 250, 1.1, [[0, 0], [D * 0.85, 0.38], [D, 0]]);
         env(bp.frequency, t, [[0, 250], [D, 1200]]);
         // throat gurgle
@@ -1343,7 +1344,41 @@ export const SFX = {
     },
   },
 
-  // ===== Xin Yi, the One Who Woke (ADR-156): quiet synth, dry; noise offsets from the cut's own
+  /**
+   * A fire phoenix's cry (ADR-phoenix): a raptor's scream, kee-eeer, as it rears (combat:tell with
+   * phoenix: true) and a shorter, higher shriek as it dives (combat:flash; `dive`). A saw and a square a
+   * little apart through a formant band that climbs then falls, roughened by a fast tremolo, over a
+   * breathy hiss. Jitter from the cut layer's stream (crnd), never Math.random.
+   */
+  screech: {
+    prio: 4, rev: 0.22, gap: 0.12, falloff: 0.6, gain: 0.34,
+    play(v, t, o) {
+      const dive = !!o.dive, D = dive ? 0.34 : 0.62, f0 = (dive ? 2500 : 1900) * (0.94 + 0.12 * crnd());
+      const g = v.gain(0);
+      env(g.gain, t, [[0, 0], [0.025, 0.55], [D * 0.35, 0.42], [D * 0.8, 0.22], [D, 0]]);
+      const bp = v.filter('bandpass', f0, 3.2);
+      env(bp.frequency, t, [[0, f0 * 0.85], [D * 0.18, f0 * 1.18], [D, f0 * 0.62]]);
+      for (const [type, k] of [['sawtooth', 1], ['square', 1.012]]) {
+        const s = v.osc(type, f0 * 0.5 * k, t, t + D + 0.05);
+        env(s.frequency, t, [[0, f0 * 0.42 * k], [D * 0.18, f0 * 0.56 * k], [D * 0.6, f0 * 0.5 * k], [D, f0 * 0.34 * k]]);
+        s.connect(bp);
+      }
+      // the rasp: a fast tremolo on the cry
+      const am = v.gain(1);
+      const lfo = v.osc('sine', dive ? 95 : 72, t, t + D + 0.05);
+      const depth = v.gain(0.45);
+      lfo.connect(depth).connect(am.gain);
+      bp.connect(am).connect(g).connect(v.out);
+      // its breath
+      const n = v.noise('white', t, t + D + 0.05, 1, crnd());
+      const hp = v.filter('bandpass', f0 * 1.7, 1.6);
+      const ng = v.gain(0);
+      env(ng.gain, t, [[0, 0], [0.03, 0.14], [D, 0]]);
+      n.connect(hp).connect(ng).connect(g);
+    },
+  },
+
+  // ===== Xin Yi, the Keeper of the Page (ADR-156): quiet synth, dry; noise offsets from the cut's own
   // stream (crnd), never Math.random (the seeded sims must not feel them) =====
   /** A gun shot: a dry tick over a low thump (`heavy`: deeper and a little louder). */
   ironShot: {
@@ -1776,7 +1811,7 @@ export const SFX = {
       thump(v, t, 70, 45, 0.06, 0.18, 0.1);
     },
   },
-  /** Azure Draw held (o.dur s): a low hum and the air drawn inward, rising as it lives. */
+  /** The Draw held (o.dur s): a low hum and the air drawn inward, rising as it lives. */
   wjDraw: {
     prio: 4, rev: 0.3, gap: 0.2, falloff: 0.6,
     play(v, t, o) {
@@ -1802,7 +1837,7 @@ export const SFX = {
       burst(v, t + 0.12, 'white', 'bandpass', 1400, 0.7, 0.12, 0.12, 0.002);
     },
   },
-  /** Crimson Cast's burst (o.dur its power ~1 - 2): a hard dry crack and a low boom. */
+  /** The Cast's burst (o.dur its power ~1 - 2): a hard dry crack and a low boom. */
   wjCast: {
     prio: 6, rev: 0.35, gap: 0.1, falloff: 0.55,
     play(v, t, o) {
@@ -1842,7 +1877,7 @@ export const SFX = {
       thump(v, t, 130, 55, 0.2, 0.55, 0.3);
     },
   },
-  /** The Violet Null fired (o.dur s): a tearing roar of air, a rumble under it; no fire in it. */
+  /** The Null fired (o.dur s): a tearing roar of air, a rumble under it; no fire in it. */
   wjNullBeam: {
     prio: 6, rev: 0.45, gap: 0.4, falloff: 0.35,
     play(v, t, o) {
@@ -2381,6 +2416,37 @@ export const SFX = {
       c.connect(bp).connect(g).connect(v.out);
     },
   },
+  /** A gun FORMING on him (o.dur s, ADR-saint-forms-v2): a rising servo whirr under a fizz of data, the plates
+   *  ticking into place. */
+  fsForm: {
+    prio: 5, rev: 0.2, gap: 0.25, falloff: 0.55,
+    play(v, t, o) {
+      const D = clamp(num(o.dur, 0.6), 0.25, 1.5);
+      const s = v.osc('sawtooth', 180, t, t + D);
+      glide(s.frequency, t, 180, 520, D);
+      const lp = v.filter('lowpass', 1400, 3);
+      const g = v.gain(0);
+      env(g.gain, t, [[0, 0], [0.06, 0.035], [D * 0.85, 0.05], [D, 0]]);
+      s.connect(lp).connect(g).connect(v.out);
+      const c = v.noise('white', t, t + D);
+      const bp = v.filter('bandpass', 5200, 2);
+      const g2 = v.gain(0);
+      spikes(g2.gain, t, D, Math.round(22 * D), 0.05, 0.002, 0.01, 0.7);
+      c.connect(bp).connect(g2).connect(v.out);
+      for (let i = 1; i <= 3; i++) thump(v, t + D * (0.35 + 0.18 * i), 260 + 60 * i, 140, 0.03, 0.12, 0.05);
+    },
+  },
+  /** The gun LOCKS (ADR-saint-forms-v2): a heavy two-stage clamp, steel on steel, a short ring after. */
+  fsClamp: {
+    prio: 6, rev: 0.22, gap: 0.15, falloff: 0.5,
+    play(v, t) {
+      thump(v, t, 140, 60, 0.08, 0.5, 0.12);
+      burst(v, t, 'white', 'highpass', 2400, 0.7, 0.05, 0.35, 0.002);
+      thump(v, t + 0.07, 95, 45, 0.1, 0.6, 0.16);
+      burst(v, t + 0.07, 'white', 'bandpass', 3800, 1.2, 0.06, 0.3, 0.002);
+      ping(v, t + 0.08, 'triangle', 1180, 0.05, 0.22);
+    },
+  },
   /** A servo step (from phase 3): a short whirr and a muffled metal set-down. */
   fsServo: {
     prio: 2, rev: 0.12, gap: 0.2, falloff: 0.8,
@@ -2442,6 +2508,41 @@ export const SFX = {
       spikes(g.gain, t, 0.26, 9, 0.1 * k, 0.002, 0.012, 0.6);
       c.connect(bp).connect(g).connect(v.out);
       swish(v, t, 'pink', 'bandpass', 900, 0.9, [[0, 0], [0.02, 0.12 * k], [0.25, 0]]);
+    },
+  },
+  /** (P3) Brass cathedral / temple bell toll: deep strike harmonic + inharmonic shimmer decay. */
+  cathedralBell: {
+    prio: 5, rev: 0.68, gap: 0.35, falloff: 0.45,
+    play(v, t, o) {
+      const k = clamp(num(o.power, 1), 0.4, 1.5);
+      const f0 = 146.83 * rnd(0.985, 1.015);
+      thump(v, t, 180, 72, 0.08, 0.38 * k, 0.14);
+      burst(v, t, 'white', 'bandpass', 2800, 3.2, 0.24 * k, 0.03, 0.001);
+      for (const [r, a, d] of [[0.5, 0.14, 2.4], [1.0, 0.22, 2.8], [1.2, 0.12, 2.1], [1.5, 0.09, 1.7], [2.42, 0.06, 1.2]]) {
+        ping(v, t + 0.004, 'sine', f0 * r, a * k, d);
+      }
+    },
+  },
+  /** (P3) Thrown stone boulder rush through the air before crash landing. */
+  stoneThrow: {
+    prio: 4, rev: 0.22, gap: 0.15, falloff: 0.65,
+    play(v, t, o) {
+      const k = clamp(num(o.power, 1), 0.4, 1.6);
+      swish(v, t, 'brown', 'bandpass', 320, 1.1, [[0, 0], [0.08, 0.26 * k], [0.42, 0]]);
+      thump(v, t, 120, 52, 0.14, 0.42 * k, 0.22);
+    },
+  },
+  /** (P3) Wood / timber tree catching fire: dry bark snap + resin flame crackle. */
+  treeCatch: {
+    prio: 4, rev: 0.26, gap: 0.18, falloff: 0.7,
+    play(v, t, o) {
+      const k = clamp(num(o.power, 1), 0.4, 1.6);
+      const n = v.noise('pink', t, t + 0.55);
+      const bp = v.filter('bandpass', 1800, 1.4);
+      const cg = v.gain(0);
+      spikes(cg.gain, t, 0.52, 11, 0.28 * k, 0.003, 0.015, 0.65);
+      n.connect(bp).connect(cg).connect(v.out);
+      swish(v, t + 0.04, 'pink', 'bandpass', 640, 0.85, [[0, 0], [0.1, 0.22 * k], [0.48, 0]]);
     },
   },
 };

@@ -44,6 +44,7 @@ export class NameTags {
     this.layer = el('div', 'ab-tags ab-play', null, parent);
     this.player = new Tag(this.layer, 'ab-tag', String(game.player?.name || 'wanderer'));
     this.dragon = new Tag(this.layer, 'ab-tag foe', bossNames(game.dragon?.name).short, true);
+    this.npcTags = Array.from({ length: 5 }, () => new Tag(this.layer, 'ab-tag npc', '', true));
     this.reticle = new Tag(this.layer, 'ab-tag ab-reticle', '◇');
     this.v = new THREE.Vector3();
     this.pv = new THREE.Vector3();
@@ -141,6 +142,40 @@ export class NameTags {
 
     if (visible && awake && lockOk) this._place(this.dragon, this.lock.x, this.lock.y + (isTest ? 0.95 : 2), this.lock.z);
     else this.dragon.show(false);
+
+    // Story NPC Sanctuary floating name tags inside Testing Grounds & Combined Open World The Last Refuge
+    const npcList = visible && (g.level?.id === 'testing' || g.level?.isOpenWorld) && d?.npcs?.active !== false && Array.isArray(d?.npcs?.npcs) ? d.npcs.npcs : [];
+    for (let i = 0; i < this.npcTags.length; i++) {
+      const tag = this.npcTags[i];
+      const entry = npcList[i];
+      if (!entry?.def) {
+        tag.show(false);
+        continue;
+      }
+      const dist = p?.position ? Math.hypot(p.position.x - entry.def.pos.x, p.position.z - entry.def.pos.z) : 99;
+      if (dist > 38) {
+        tag.show(false);
+        continue;
+      }
+      const shortName = String(entry.def.name || '').replace(/^THE /, '');
+      if (tag.label.textContent !== shortName) tag.label.textContent = shortName;
+      const near = dist <= 5.5;
+      if (tag.sub) {
+        if (near) {
+          const hint = '[E] SPEAK';
+          if (tag.sub.textContent !== hint) tag.sub.textContent = hint;
+        }
+        tag.sub.classList.toggle('on', near);
+      }
+      const v = this.v;
+      if (typeof entry.rig?.head?.getWorldPosition === 'function') {
+        entry.rig.head.getWorldPosition(v);
+        v.y += 0.65;
+      } else {
+        v.set(entry.def.pos.x, 2.35, entry.def.pos.z);
+      }
+      this._place(tag, v.x, v.y, v.z);
+    }
 
     const targetable = typeof d?.isTargetable === 'function' ? !!d.isTargetable() : awake;
     const locked = !!p?.lockOn;

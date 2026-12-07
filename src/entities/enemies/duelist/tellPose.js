@@ -98,7 +98,7 @@ export function motionize(MOVES, keep = ['two', 'larm', 'lext', 'llead', 'lsw'])
     if (def.counter) continue; // (a counter out of his guard comes at once: no held windup)
     for (const raw of def.beats ?? []) {
       for (const b of Array.isArray(raw.pick) ? raw.pick : [raw]) {
-        if (!Array.isArray(b.keys) || b.feint || b.cast || b.release || b.bolt || b.pull || b.grip) continue;
+        if (!Array.isArray(b.keys) || b.feint || b.cast || b.release || b.bolt || b.pull || b.grip || b.noTellPose) continue;
         if (b.keys.some(([, k]) => Math.abs(k.pitch ?? 0) > 1 || Math.abs(k.roll ?? 0) > 1)) continue;
         const kind = b.zone?.kind === 'line' ? 'thrust' : 'cut';
         if (!familyOf(b.tell, kind)) continue;

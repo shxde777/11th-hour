@@ -47,7 +47,7 @@ export class DragonTufts {
         uFogColor: U.uFogColor, uFogNear: U.uFogNear, uFogFar: U.uFogFar, uFocus: U.uFocus,
         uCamPos: U.uCamPos, uPLPos: U.uPLPos, uPLCol: U.uPLCol, uPLRad: U.uPLRad,
         uShadowMap: U.uShadowMap, uShadowMatrix: U.uShadowMatrix, uShadowTexel: U.uShadowTexel,
-        uGlyphAtlas: U.uGlyphAtlas, uScorch: U.uScorch, uScorchBounds: U.uScorchBounds,
+        uGlyphAtlas: U.uGlyphAtlas, uScorch: U.uScorch, uScorchBounds: U.uScorchBounds, uGlass: U.uGlass, uGlassWall: U.uGlassWall, uGlassTint: U.uGlassTint,
         uCamRight: U.uCamRight, uBladeUp: U.uBladeUp,
         uMeadow: gu.uMeadow ?? { value: null },
         uMeadowExt: gu.uMeadowExt ?? { value: 150 },
@@ -77,10 +77,12 @@ export class DragonTufts {
         ${TRAIL_BEND_GLSL}
         ${dgTuftGlsl(opt, cut)}
         float meadowAt(vec2 xz) {
-          if (uMeadowOn < 0.5) return 1.0;
-          vec2 uv = xz / uMeadowExt + 0.5;
-          if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 0.0;
-          return textureLod(uMeadow, uv, 0.0).r;
+          float res = 1.0;
+          if (uMeadowOn >= 0.5) {
+            vec2 uv = xz / uMeadowExt + 0.5;
+            res = (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) ? 0.0 : textureLod(uMeadow, uv, 0.0).r;
+          }
+          return res;
         }
         varying vec2 vUv;      // x across the fan's three cells, y up its rows
         varying vec4 vT;       // n (rows), hash, the meadow's density, the clump

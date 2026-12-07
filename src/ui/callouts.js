@@ -30,6 +30,8 @@ const KINDS = {
   // no deflect, every parry is a parry; the css class keeps its old name)
   chain: { text: 'PARRY', life: 1.15, rise: 34, pop: 1.5, cls: 'deflect' },
   exec: { text: 'EXECUTION', life: 1.4, rise: 30, pop: 1.6, cls: 'deflect' },
+  legCut: { text: 'LEG CUT · +GUARD', life: 1.45, rise: 30, pop: 1.55, cls: 'deflect' },
+  swap: { text: 'SWAP STRIKE · +GUARD', life: 1.25, rise: 30, pop: 1.5, cls: 'deflect' },
   // the execution of a boss with several bars (dragon.lives: the Starless Lord): it ends a form
   deathblow: { text: 'DEATHBLOW', life: 1.5, rise: 30, pop: 1.7, cls: 'deflect', streak: true },
   ret: { text: 'RETURN', life: 1.0, rise: 34, pop: 1.5, cls: 'return' },
@@ -48,10 +50,12 @@ const KINDS = {
   counterLast: { text: 'THREE FLASHES', life: 1.7, rise: 34, pop: 2.1, cls: 'deflect', streak: true },
   // the counter (player:flareCounter, ADR-118): a blue flare blow parried, and the hero's own answer landed
   flareCounter: { text: 'COUNTER', life: 1.3, rise: 30, pop: 1.8, cls: 'deflect', streak: true },
-  // the duel's moments (player:lock, player:mikiri, dragon:deflected)
+  // the duel's moments (player:lock, player:mikiri, player:jumpKick, dragon:deflected)
   lock: { text: 'BLADE LOCK', life: 1.1, rise: 20, pop: 1.5, cls: 'deflect' },
   lockWon: { text: 'BREAKTHROUGH', life: 1.3, rise: 30, pop: 1.6, cls: 'deflect' },
   mikiri: { text: 'MIKIRI', life: 1.3, rise: 30, pop: 1.7, cls: 'deflect', streak: true },
+  jumpKick: { text: 'HEAD KICK', life: 1.25, rise: 30, pop: 1.65, cls: 'deflect', streak: true },
+  sweepCounter: { text: 'SWEEP KICK', life: 1.35, rise: 32, pop: 1.85, cls: 'deflect', streak: true },
   fullDeflect: { text: 'PERFECT PARRY', life: 1.5, rise: 32, pop: 1.7, cls: 'deflect', streak: true },
   heal: { text: '+0', life: 0.95, rise: 24, pop: 1.25, cls: 'heal' },
   exp: { text: '+0 EXP', life: 1.25, rise: 30, pop: 1.32, cls: 'exp' },
@@ -117,19 +121,25 @@ export class Callouts {
     this.critMult = 0;
     game.events?.on?.('combat:deflectChain', (d) => this.chain(d?.count));
     game.events?.on?.('player:plungeHit', (d) => {
-      if (d?.execution) this.call(game.dragon?.lives ? 'deathblow' : 'exec');
+      if (!d?.execution) return;
+      if (d.choice === 'legs') this.call('legCut');
+      else this.call(game.dragon?.lives ? 'deathblow' : 'exec');
     });
     game.events?.on?.('dragon:guard', (d) => this.call(d?.caught ? 'caught' : d?.deflect ? 'deflected' : 'guard'));
     game.events?.on?.('combat:clash', (d) => {
       if (!d?.counter) this.call('trade');
     });
     game.events?.on?.('player:counter', (d) => this.call(d?.links > 1 && d.link >= d.links ? 'counterLast' : d?.link === 2 ? 'counter2' : 'counter'));
+    game.events?.on?.('player:subweapon', (d) => {
+      if (d?.phase === 'strike') this.call('swap');
+    });
     game.events?.on?.('player:flareCounter', () => this.call('flareCounter'));
     game.events?.on?.('player:lock', (d) => {
       if (d?.phase === 'start') this.call('lock');
       else if (d?.phase === 'won') this.call('lockWon');
     });
     game.events?.on?.('player:mikiri', () => this.call('mikiri'));
+    game.events?.on?.('player:jumpKick', (d) => this.call(d?.sweep ? 'sweepCounter' : 'jumpKick'));
     // every blow of a long string parried (the full deflect's reward): "PERFECT PARRY ×N"
     game.events?.on?.('dragon:deflected', (d) => {
       this.call('fullDeflect');

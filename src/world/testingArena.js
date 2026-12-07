@@ -12,6 +12,7 @@ import {
   buildBonfire, buildStump, buildRubble, geosHeight,
 } from './forest.js';
 import { buildTestingWaterfall } from './testingWaterfall.js';
+import { buildArmorStandPavilion } from './openWorldStructures.js';
 
 /**
  * Isolated Testing Grounds arena (`?level=testing`).
@@ -80,6 +81,21 @@ export function createTestingArena(U, colliders) {
     slabs.push({ x, z, r: 0.9, outline: slab.outline });
   }
 
+  // Carved sanctuary stone pads & grass-cleared aprons under all 5 Story NPCs
+  const npcPads = [
+    { x: -6.8, z: 15.8, yaw: 0.52, r: 2.55 },
+    { x: -7.8, z: 8.8, yaw: 0.95, r: 2.35 },
+    { x: 6.8, z: 15.8, yaw: -0.52, r: 2.45 },
+    { x: 7.8, z: 8.8, yaw: -0.95, r: 2.35 },
+    { x: 0.0, z: 5.2, yaw: 0.0, r: 2.4 },
+  ];
+  for (const np of npcPads) {
+    const pad = buildFlagstone(rng, np.x, np.z, 2.55, 2.25, np.yaw);
+    slabGeos.push(pad.geo);
+    slabs.push({ x: np.x, z: np.z, r: 1.45, outline: pad.outline });
+    bare.push({ x: np.x, z: np.z, r: np.r });
+  }
+
   // Four carved ember beacons framing the sparring ring
   for (const b of TESTING_ARENA.beacons) {
     const { stone, cap } = buildBeaconStone(rng, b.x, b.z);
@@ -143,6 +159,9 @@ export function createTestingArena(U, colliders) {
 
   // North Cliff Waterfall & Moonlit Reflective Pond (exclusive to Testing Grounds)
   const waterfall = buildTestingWaterfall(rng, U, colliders, { stoneGeos, slabGeos, bare });
+
+  // Gothic Armory Pavilion (`OPEN_ARMOR_STANDS[1]`: -11.5, 19.5) for live costume & blade inspection
+  buildArmorStandPavilion(rng, -11.5, 19.5, 0.56, { stoneGeos, woodGeos: stoneGeos, glowGeos: propGeos, slabGeos, bare, colliders });
 
   // Target center pad hint (subtle square marker stones at origin)
   const centerPad = prep(slabGeometry([[-0.9, -0.9], [0.9, -0.9], [0.9, 0.9], [-0.9, 0.9]], { top: 0.025, inset: 0.05, drop: 0.02 }));

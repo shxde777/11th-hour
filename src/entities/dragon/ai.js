@@ -4,9 +4,12 @@ import { ATTACKS, MELEE, PHASE2_ROAR, PHASE3_ROAR, roarFx, roarPose, perPhase } 
 import { FIRE_ATTACKS } from './tuningFire.js';
 import { BULLET_ATTACKS } from './tuningBullets.js';
 import { TERRAIN_ATTACKS } from './tuningTerrain.js';
-import { resetPose } from './rig/anim.js';
+import { HAZARDS } from './tuningHazards.js';
+import { resetPose, slamOn, movesOn, NECK_PLUNGE, CARRY_MOVES, FLIGHT_MOVES } from './rig/anim.js';
 import { POSTURE, TELL, TELL_STYLE } from '../../combat/rules.js';
 import { clamp, damp, angleDiff, lerp, smoothstep } from '../../core/math.js';
+import { BLUE_TIMING, blueTiming, blueGlow } from './tuningMotion.js';
+import { airOn } from '../../combat/air.js';
 
 // Boss brain: owns the action runner (attacks + scripted sequences, tell beats) and the combat
 // decision loop. Acts only while game.state === 'boss' and the AI is enabled; otherwise idles /
@@ -197,8 +200,10 @@ export const SEQ = {
   /** Ordinary short stagger (Lab button, charging head-first into a stone). */
   stagger: {
     name: 'stagger',
-    phases: () => [['stagger', TUNING.stagger.time]],
+    // (a charge crashed into a tree, a boulder or a log reels longer: terrainHazards.js sets d._staggerT, read once)
+    phases: (d) => [['stagger', d?._staggerT > 0 ? d._staggerT : TUNING.stagger.time]],
     start(d) {
+      d._staggerT = 0;
       d.state = 'staggered';
       d.throat = 0;
       d.emit('dragon:stagger');
@@ -384,6 +389,27 @@ export const SEQ = {
       pose.eyes = 0.65;
       pose.lookDown = 1.2;
       pose.tailLift = 0;
+      // (?wyrmSlam=a, ADR-wyrm-neck: thrown down out of a spin or a fall, the neck rolled on itself up to
+      // ~4,000-6,000 deg/s; held to ~340 deg/s, NECK_PLUNGE: the death's ~100 deg/s read "too slow")
+      if (slamOn()) {
+        pose.neckRollMax = NECK_PLUNGE.roll;
+        pose.neckRollBleed = NECK_PLUNGE.bleed;
+        // (and the head on a spring, not the lerp: round 2 "not better", then "neck stiff / too slow" (the owner,
+        // 2026-12-04): the lerp eased the head into the crash and every thrash, never past its mark)
+        pose.headSpring = NECK_PLUNGE.spring;
+        // (round 3, "it looks like the dragon's head is tracking the player ... make it not look like it's
+        // tracking": the look target was the hero's chest every frame, ai.js _tick, so the head found him as it
+        // went down. It looks where it is thrown: along the body at the ground, the thrash's side, and back to the
+        // hero only as it rises)
+        const ahead = (x) => d.rootPt(pose.look, x, 0, NECK_PLUNGE.lookAhead);
+        if (a.phase === 'thrash') {
+          const w = a.heavy ? 1 - a.k * 0.85 : 1 - a.k * 0.5;
+          ahead(Math.sin(a.t * 14.5) * a.side * 1.35 * w * 2);
+        } else if (a.phase === 'rise') {
+          ahead(0);
+          pose.look.lerp(d.sense.chest, smoothstep(0.3, 1, a.k));
+        } else ahead(a.phase === 'slam' ? 0.25 * a.side : 0);
+      }
       if (a.phase === 'fall') {
         // knocked out of the air: the wings flail lopsided, the nose pitches down, the legs reach
         const u = a.k;
@@ -776,6 +802,17 @@ export class Brain {
     return hit;
   }
 
+  /**
+   * A falling piece of the world asks at its flash (world/destructibles.js, `landsIn` s before it lands):
+   * would it land within HAZARDS.sep of a cued blow of the wyrm's needing the other answer? Then it lands
+   * uncued and harmless (true). Only with the terrain's hazards on (terrainHazards.js; off: as before).
+   */
+  worldClash(landsIn, tell) {
+    if (!this.d.terrainHaz?.active || !Number.isFinite(landsIn)) return false;
+    const now = this.d.game?.time ?? 0;
+    return !!this._clash(now + landsIn, answerOf(tell), HAZARDS.sep, null);
+  }
+
   /** Upcoming impacts of `name` in the ledger are dropped (its move ended without them). */
   _forget(name) {
     const now = this.d.game?.time ?? 0;
@@ -820,6 +857,10 @@ export class Brain {
     if (this.action) this.stopAction(true);
     const d = this.d;
     const list = def.phases(d);
+    // (a mouth-fire move's windup is never shorter than the inhale's floor, in any phase)
+    if (TUNING.attacks[def.name]?.mouthFire && list[0]?.[0] === 'windup' && Number.isFinite(list[0][1])) {
+      list[0] = ['windup', Math.max(list[0][1], TUNING.inhale.minWindup)];
+    }
     const a = {
       def, name: def.name, list, i: 0, t: 0, T: 0, k: 0, hitDone: false, prev: null,
       phase: list[0][0], dur: Math.max(0.01, list[0][1]), beats: NO_BEATS, cur: null, finish: false,
@@ -830,7 +871,11 @@ export class Brain {
     a.beats = def.beats?.(d, a) ?? NO_BEATS;
     def.enter?.(d, a, a.phase);
     if (this.action !== a) return a;
-    if (ATTACK_NAMES.has(def.name)) d.emit('dragon:windup', { name: def.name });
+    if (ATTACK_NAMES.has(def.name)) {
+      // (a mouth-fire move: fire, and how long its windup runs, so the inhale's sound fills it)
+      const fire = !!TUNING.attacks[def.name]?.mouthFire && list[0][0] === 'windup';
+      d.emit('dragon:windup', { name: def.name, fire, dur: fire ? list[0][1] : 0 });
+    }
     this._beats(a);
     return a;
   }
@@ -940,6 +985,9 @@ export class Brain {
 
   _tick(dt) {
     const a = this.action, d = this.d;
+    // (ADR-wyrm-neck: the chest carries the neck only in a move whose blows come from the head)
+    if (a && ATTACK_NAMES.has(a.name) && !CARRY_MOVES.has(a.name)) d.pose.carry = 0;
+    if (a && movesOn() && FLIGHT_MOVES.has(a.name)) d.pose.neckRollMax = Infinity; // (?wyrmNeckMoves=a: not in the flights)
     if (this._hold(a, dt)) {
       // FAIRNESS: the blow about to be cued waits (its windup held) for a blast / bullet that asks
       // for a different answer: the pose keeps updating (and tracking), the action's clock does not
@@ -966,9 +1014,11 @@ export class Brain {
       if (this.action !== a) return;
     }
     a.k = clamp(a.t / a.dur, 0, 1);
+    if (this._airWatch(a)) return;
     this._beats(a);
     this._warnZone(a, dt);
     this._charge(a, dt);
+    this._blueGlow(a, dt);
     a.def.update?.(d, a, dt);
   }
 
@@ -996,6 +1046,53 @@ export class Brain {
   }
 
   /**
+   * THE AIR WATCH (ADR-301, `?air=a`; TUNING.pressure.airWatch): a melee string's hit in its windup, before
+   * its glint, with the hero led out of what that kind of hit has ever reached: it is not thrown. The string
+   * ends there (stopAction(true): its announced cues leave the ledger, no link) and the wyrm chases a hero
+   * running away (its next pick in `chase` s) or takes a move's breather; once a hit was thrown, at least the
+   * string's time left (x `keep`, at most `keepMax` s) goes by before its next pick. True if it stopped.
+   */
+  _airWatch(a) {
+    const W = PR.airWatch;
+    if (!W || !airOn() || !this.aiEnabled || !MELEE.has(a.name) || !a.phase.startsWith('windup')) return false;
+    // (a string: the hit whose windup this is; a single blow, the bite or the swipe: its one beat)
+    const h = a.def.string ? a.list[a.i]?.[2] : null;
+    if (a.def.string && !h) return false;
+    let b = null;
+    if (h) {
+      for (const x of a.beats) if (x.hit === h.idx) b = x;
+    } else b = a.beats[0] ?? null;
+    if (!b || b.flashed) return false;
+    const idx = h ? h.idx : 0, kind = h ? h.spec.kind : W.single?.[a.name];
+    if (!kind) return false;
+    const imp = b.at + b.impactIn;
+    // (a glint is always a blow: never once its cue is due; the first hit: the pick has just read him)
+    if (a.T >= imp - TUNING.flashLead - 1e-6 || (idx === 0 && a.T < b.at + (W.after ?? 0.1))) return false;
+    const d = this.d, s = d.sense, k = clamp(imp - a.T, 0, W.lead ?? 0.5);
+    const dx = s.pos.x + s.vel.x * k - d.position.x, dz = s.pos.z + s.vel.z * k - d.position.z;
+    const dist = Math.hypot(dx, dz);
+    if (!(dist > (W.reach?.[kind] ?? W.fallback ?? 12) + (W.margin ?? 0.6))) return false;
+    const away = (s.vel.x * dx + s.vel.z * dz) / (dist || 1);
+    const running = away > (W.away ?? 1.5) || d.game?.player?.state === 'roll';
+    // (once a hit of the string was thrown, the time the string would still have taken, at most `keepMax` s,
+    // goes to closing in, not to another move: no busier fight; a string dropped before its first glint keeps
+    // nothing)
+    let left = 0;
+    for (let i = a.i; i < a.list.length; i++) left += a.list[i][1];
+    left -= a.t;
+    const thrown = a.beats.some((x) => x.flashed);
+    const keep = thrown ? clamp(left * (W.keep ?? 1), 0, W.keepMax ?? 1.2) : 0;
+    this.stats.airStops = (this.stats.airStops ?? 0) + 1;
+    this.queued = null;
+    this.chain = 0;
+    this.stopAction(true);
+    const g = perPhase(TUNING.idleGap, d.phase);
+    this.idleTimer = Math.max(running ? W.chase ?? 0.1 : rand(g[0], g[1]), keep);
+    this.strafeSide = Math.random() < 0.5 ? -1 : 1;
+    return true;
+  }
+
+  /**
    * Tell beats: at each hit's windup start announce it (combat:tell) and arm `a.cur` (fresh hit
    * lock + sweep history for that hit); flashLead s before its impact fire the timing flash.
    */
@@ -1018,6 +1115,17 @@ export class Brain {
         d.flashTell(a, b);
       }
     }
+  }
+
+  /** A blue blow GATHERS light into its striking part through its windup (?blueTiming=a, tuningMotion.js
+   *  BLUE_TIMING.glow): from its tell to its flash, brightest at the flash (the moment to press). */
+  _blueGlow(a, dt) {
+    const b = a.cur;
+    if (!b || b.tell !== TELL.BLUE || b.flashed || blueTiming() !== 'a' || !blueGlow()) return;
+    const d = this.d, lead = TUNING.flashLead;
+    const k = smoothstep(0, 1, clamp((a.T - b.at) / Math.max(0.05, b.impactIn - lead), 0, 1));
+    const p = d.partPos(b.part, a, b, d._part);
+    if (p && Number.isFinite(p.x + p.y + p.z)) d.fx.tells?.gather?.(p.x, p.y, p.z, 0.25 + 0.75 * k, dt, BLUE_TIMING.glow, 1.8); // (seen from the windup's start: a quarter lit)
   }
 
   /** A black blow CHARGES (ADR-118): darkness is drawn into the striking part through its windup,
@@ -1053,6 +1161,14 @@ export class Brain {
   postRig(dt) {
     const a = this.action;
     if (a?.def.hit) a.def.hit(this.d, a, dt);
+    // the inhale (TUNING.inhale): every mouth-fire move's windup draws fire into the jaws
+    const b = this.action;
+    if (b && b.phase === 'windup' && TUNING.attacks[b.name]?.mouthFire) {
+      const d = this.d, pt = d.rig?.pt, I = TUNING.inhale;
+      const k = Number.isFinite(b.k) ? clamp(b.k, 0, 1) : 0;
+      if (pt) d.fx?.inhaleTell?.(dt, pt.mouth, pt.headFwd, k);
+      d.throat = Math.max(d.throat ?? 0, I.throat[0] + (I.throat[1] - I.throat[0]) * k);
+    }
   }
 
   /** A posture break / ordinary stagger may start now (not mid-air, not during scripted beats). */

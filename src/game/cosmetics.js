@@ -2,12 +2,16 @@ import { SLOTS, SWORD_PARAM, getItem } from '../entities/player/gear/index.js';
 import { DEFAULT_LOOK, HERO_LOOKS } from '../entities/player/gear/looks.js';
 import { MAGE_LOOKS } from '../entities/player/gear/mage.js';
 import { ELDEN_LOOKS, ELDEN_ITEMS } from '../entities/player/gear/eldenSets.js';
+import { LEGENDARY_LOOKS, LEGENDARY_ITEMS } from '../entities/player/gear/legendarySets.js';
+import { GRAND_LOOKS, GRAND_ITEMS } from '../entities/player/gear/grandLooks.js';
+import { GRAND_WEAPON_ITEMS } from '../entities/player/gear/grandWeapons.js';
 import { REF11_LOOKS } from '../entities/player/gear/ref11.js';
 import { getWeaponSpec } from '../entities/player/gear/arsenal.js';
 import { ARMOR_METALS, METAL_IDS, DEFAULT_METAL } from '../entities/player/gear/metals.js';
 import { ACTIVE_TECHNIQUES, ACTIVE_TECHNIQUE_IDS, DEFAULT_TECHNIQUE, PASSIVE_TECHNIQUES, getTechnique } from './techniques.js';
+import { DEFAULT_SUB_WEAPON, SUB_WEAPONS, SUB_WEAPON_IDS, getSubWeapon } from './subWeapons.js';
 
-const ALL_LOOKS = Object.freeze({ ...HERO_LOOKS, ...MAGE_LOOKS, ...ELDEN_LOOKS, ...REF11_LOOKS });
+const ALL_LOOKS = Object.freeze({ ...HERO_LOOKS, ...MAGE_LOOKS, ...ELDEN_LOOKS, ...LEGENDARY_LOOKS, ...GRAND_LOOKS, ...REF11_LOOKS });
 const ALL_LOOK_IDS = Object.freeze(Object.keys(ALL_LOOKS));
 
 // Progression-gated cosmetics & technique loadout (Armory). Evaluates unlocks dynamically from
@@ -51,27 +55,39 @@ const SWORD_NAMES = Object.freeze({
   redsaber: 'Blade of Red Light',
   moonblade: 'Sleeping Blade',
   seal: 'Golden Order Seal',
+  voidgs: 'Abyssal Flame Greatsword',
+  scythe: 'Ethereal Reaper Scythe',
+  glaive: 'Emerald Moon Glaive',
+  axe: 'Emerald Runecrest Double Axe',
+  trident: 'Cosmic Hourglass Staff',
+  bow: 'Celestial Winged Bow',
+  ...Object.fromEntries(GRAND_WEAPON_ITEMS.map((w) => [w.id.replace('grand.', '').toLowerCase(), w.name])),
 });
 
 const SWORD_BY_ITEM = Object.freeze(Object.fromEntries(Object.entries(SWORD_PARAM).map(([k, v]) => [v, k])));
 const NULLABLE_SLOTS = new Set(['head', 'shoulders', 'waist', 'back']);
 const NONE_LABELS = Object.freeze({ head: 'Bare Head', shoulders: 'Unarmored', waist: 'None', back: 'None' });
-const SET_LABELS = Object.freeze({ shroud: 'Shroud', wanderer: 'Wanderer', base: 'Undersuit', moon: 'Moonlit', swallow: 'Swallow', warden: 'Warden', ref11: 'Costume 11', mage: 'Arcanist', elden: 'Elden', arsenal: 'Arsenal' });
+const SET_LABELS = Object.freeze({ shroud: 'Shroud', wanderer: 'Wanderer', base: 'Undersuit', moon: 'Moonlit', swallow: 'Swallow', warden: 'Warden', ref11: 'Costume 11', mage: 'Arcanist', elden: 'Elden', arsenal: 'Arsenal', monarch: 'Monarch', lionKnight: 'Lion Knight', samurai: 'Samurai', ronin: 'Ronin', crimsonAssassin: 'Assassin', ranger: 'Ranger', beastcrest: 'Beastcrest', grand: 'Grand Collection' });
 
 const eldenFor = (s) => ELDEN_ITEMS.filter((i) => i.slot === s).map((i) => i.id);
+const legendaryFor = (s) => LEGENDARY_ITEMS.filter((i) => i.slot === s).map((i) => i.id);
+const grandFor = (s) => GRAND_ITEMS.filter((i) => i.slot === s).map((i) => i.id);
 const SLOT_IDS = Object.freeze({
-  head: Object.freeze(['shroud.hood', null, 'moon.crown', 'moon.crownShaded', 'swallow.tail', 'swallow.tailShaded', 'warden.band', 'warden.bandShaded', 'ref11.hood', 'mage.hat', 'mage.hatShaded', ...eldenFor('head')]),
-  shoulders: Object.freeze([null, 'wanderer.pauldron', 'warden.pauldron', 'mage.pauldrons', ...eldenFor('shoulders')]),
-  chest: Object.freeze(['shroud.tunic', 'wanderer.coat', 'base.chest', 'moon.robe', 'swallow.jacket', 'warden.cuirass', 'ref11.tunic', 'mage.robe', ...eldenFor('chest')]),
-  arms: Object.freeze(['shroud.arms', 'wanderer.arms', 'base.arms', 'moon.sleeves', 'swallow.arms', 'warden.arms', 'ref11.arms', 'mage.arms', ...eldenFor('arms')]),
-  waist: Object.freeze(['wanderer.skirt', null, 'moon.skirt', 'swallow.tails', 'warden.skirt', 'ref11.skirt', 'mage.skirt', ...eldenFor('waist')]),
-  legs: Object.freeze(['wanderer.legs', 'base.legs', 'warden.legs', 'ref11.legs', 'mage.boots', ...eldenFor('legs')]),
-  back: Object.freeze(['shroud.cloak', 'wanderer.cape', null, 'swallow.scarf', 'warden.mantle', 'ref11.cloak', 'mage.cape', ...eldenFor('back')]),
+  head: Object.freeze(['shroud.hood', null, 'moon.crown', 'moon.crownShaded', 'swallow.tail', 'swallow.tailShaded', 'warden.band', 'warden.bandShaded', 'ref11.hood', 'mage.hat', 'mage.hatShaded', ...eldenFor('head'), ...legendaryFor('head'), ...grandFor('head')]),
+  shoulders: Object.freeze([null, 'wanderer.pauldron', 'warden.pauldron', 'mage.pauldrons', ...eldenFor('shoulders'), ...legendaryFor('shoulders'), ...grandFor('shoulders')]),
+  chest: Object.freeze(['shroud.tunic', 'wanderer.coat', 'base.chest', 'moon.robe', 'swallow.jacket', 'warden.cuirass', 'ref11.tunic', 'mage.robe', ...eldenFor('chest'), ...legendaryFor('chest'), ...grandFor('chest')]),
+  arms: Object.freeze(['shroud.arms', 'wanderer.arms', 'base.arms', 'moon.sleeves', 'swallow.arms', 'warden.arms', 'ref11.arms', 'mage.arms', ...eldenFor('arms'), ...legendaryFor('arms'), ...grandFor('arms')]),
+  waist: Object.freeze(['wanderer.skirt', null, 'moon.skirt', 'swallow.tails', 'warden.skirt', 'ref11.skirt', 'mage.skirt', ...eldenFor('waist'), ...legendaryFor('waist'), ...grandFor('waist')]),
+  legs: Object.freeze(['wanderer.legs', 'base.legs', 'warden.legs', 'ref11.legs', 'mage.boots', ...eldenFor('legs'), ...legendaryFor('legs'), ...grandFor('legs')]),
+  back: Object.freeze(['shroud.cloak', 'wanderer.cape', null, 'swallow.scarf', 'warden.mantle', 'ref11.cloak', 'mage.cape', ...eldenFor('back'), ...legendaryFor('back'), ...grandFor('back')]),
   weapon: Object.freeze([
     'wanderer.sword', 'moon.sheet', 'moon.ribbon', 'moon.crescent',
     'arsenal.swordDagger', 'arsenal.twinDaggers', 'arsenal.poisonSword', 'arsenal.bloodSucker',
     'arsenal.greatsword', 'arsenal.spear', 'arsenal.katana', 'arsenal.wand', 'arsenal.staff',
     'arsenal.ashJian', 'arsenal.bloodSaber', 'arsenal.moonKatana', 'arsenal.sacredSeal',
+    'arsenal.purpleGreatsword', 'arsenal.reaperScythe', 'arsenal.crescentGlaive',
+    'arsenal.emeraldAxe', 'arsenal.cosmicStaff', 'arsenal.celestialBow',
+    ...GRAND_WEAPON_ITEMS.map((w) => w.id),
   ]),
 });
 
@@ -99,6 +115,13 @@ const OUTFIT_RULES = Object.freeze({
   wolf: { hint: '', check: () => true },
   confessor: { hint: '', check: () => true },
   crucible: { hint: '', check: () => true },
+  monarch: { hint: '', check: () => true },
+  'lion-knight': { hint: '', check: () => true },
+  samurai: { hint: '', check: () => true },
+  ronin: { hint: '', check: () => true },
+  'crimson-assassin': { hint: '', check: () => true },
+  ranger: { hint: '', check: () => true },
+  beastcrest: { hint: '', check: () => true },
   ref11: { hint: 'Clear The Last Foundry or any 3 worlds', check: (r) => clearedCount(r) >= 3 || clears(r, 'foundry') },
 });
 
@@ -120,6 +143,12 @@ const SWORD_RULES = Object.freeze({
   redsaber: { hint: '', check: () => true },
   moonblade: { hint: '', check: () => true },
   seal: { hint: '', check: () => true },
+  voidgs: { hint: '', check: () => true },
+  scythe: { hint: '', check: () => true },
+  glaive: { hint: '', check: () => true },
+  axe: { hint: '', check: () => true },
+  trident: { hint: '', check: () => true },
+  bow: { hint: '', check: () => true },
 });
 
 const FREE_RULE = Object.freeze({ hint: '', check: () => true });
@@ -160,7 +189,7 @@ function parseUrlOverrides(search) {
   try {
     q = new URLSearchParams(search ?? '');
   } catch {
-    return { urlLook: null, urlSword: null, urlMetal: null, urlTechnique: undefined };
+    return { urlLook: null, urlSword: null, urlMetal: null, urlTechnique: undefined, urlSubWeapon: undefined };
   }
   const rawLook = (q.get('heroLook') ?? q.get('herolook') ?? '').trim().toLowerCase();
   const rawSword = (q.get('sword') ?? '').trim().toLowerCase();
@@ -168,11 +197,15 @@ function parseUrlOverrides(search) {
   const rawTech = (q.get('technique') ?? '').trim();
   const matchedTech = ACTIVE_TECHNIQUE_IDS.find((id) => id.toLowerCase() === rawTech.toLowerCase()) ?? null;
   const urlTechnique = rawTech.toLowerCase() === 'none' ? null : matchedTech ?? undefined;
+  const rawSub = (q.get('sub') ?? q.get('subweapon') ?? '').trim();
+  const matchedSub = SUB_WEAPON_IDS.find((id) => id.toLowerCase() === rawSub.toLowerCase()) ?? null;
+  const urlSubWeapon = rawSub.toLowerCase() === 'none' ? null : matchedSub ?? undefined;
   return {
     urlLook: Object.hasOwn(ALL_LOOKS, rawLook) ? rawLook : null,
     urlSword: Object.hasOwn(SWORD_PARAM, rawSword) ? rawSword : null,
     urlMetal: Object.hasOwn(ARMOR_METALS, rawMetal) ? rawMetal : null,
     urlTechnique,
+    urlSubWeapon,
   };
 }
 
@@ -186,7 +219,7 @@ function sanitizeSlots(raw) {
 }
 
 function loadSaved(storage) {
-  const fallback = { look: DEFAULT_LOOK, sword: DEFAULT_SWORD, metal: DEFAULT_METAL, slots: {}, technique: undefined };
+  const fallback = { look: DEFAULT_LOOK, sword: DEFAULT_SWORD, metal: DEFAULT_METAL, slots: {}, technique: undefined, subWeapon: undefined };
   try {
     const raw = storage?.getItem?.(COSMETICS_KEY);
     if (!raw) return fallback;
@@ -201,13 +234,18 @@ function loadSaved(storage) {
       if (parsed.technique === null) technique = null;
       else if (typeof parsed.technique === 'string' && ACTIVE_TECHNIQUE_IDS.includes(parsed.technique)) technique = parsed.technique;
     }
-    return { look, sword, metal, slots, technique };
+    let subWeapon = undefined;
+    if (Object.hasOwn(parsed, 'subWeapon')) {
+      if (parsed.subWeapon === null) subWeapon = null;
+      else if (typeof parsed.subWeapon === 'string' && SUB_WEAPON_IDS.includes(parsed.subWeapon)) subWeapon = parsed.subWeapon;
+    }
+    return { look, sword, metal, slots, technique, subWeapon };
   } catch {
     return fallback;
   }
 }
 
-/** Manages unlocked outfits, modular gear slots, blades, armor metals, and active martial techniques. */
+/** Manages unlocked outfits, modular gear slots, blades, armor metals, active techniques & sub-weapons. */
 export class Cosmetics {
   constructor(storage = globalThis.localStorage ?? null, records = null, search = globalThis.location?.search ?? '', opts = {}) {
     this.storage = storage;
@@ -220,11 +258,13 @@ export class Cosmetics {
     this.metal = saved.metal;
     this.slots = saved.slots;
     this.technique = saved.technique === undefined ? (this.free ? DEFAULT_TECHNIQUE : null) : saved.technique;
-    const { urlLook, urlSword, urlMetal, urlTechnique } = parseUrlOverrides(search);
+    this.subWeapon = saved.subWeapon === undefined ? (this.free ? DEFAULT_SUB_WEAPON : null) : saved.subWeapon;
+    const { urlLook, urlSword, urlMetal, urlTechnique, urlSubWeapon } = parseUrlOverrides(search);
     this.urlLook = urlLook;
     this.urlSword = urlSword;
     this.urlMetal = urlMetal;
     this.urlTechnique = urlTechnique;
+    this.urlSubWeapon = urlSubWeapon;
   }
 
   /** Re-read saved cosmetics after a save import or reset. */
@@ -235,6 +275,7 @@ export class Cosmetics {
     this.metal = saved.metal;
     this.slots = saved.slots;
     this.technique = saved.technique === undefined ? (this.free ? DEFAULT_TECHNIQUE : null) : saved.technique;
+    this.subWeapon = saved.subWeapon === undefined ? (this.free ? DEFAULT_SUB_WEAPON : null) : saved.subWeapon;
   }
 
   isLookUnlocked(id) {
@@ -270,6 +311,22 @@ export class Cosmetics {
     if (this.technique && this.isTechniqueUnlocked(this.technique)) return this.technique;
     if (this.free) return null;
     for (const id of ACTIVE_TECHNIQUE_IDS) if (this.isTechniqueUnlocked(id)) return id;
+    return null;
+  }
+
+  isSubWeaponUnlocked(id) {
+    if (id === null) return true;
+    const s = getSubWeapon(id);
+    if (!s) return false;
+    if (this.free) return true;
+    return !!this.unlocks?.has?.(id) || clears(this.records, s.levelId);
+  }
+
+  activeSubWeapon() {
+    if (this.urlSubWeapon !== undefined) return this.urlSubWeapon;
+    if (this.subWeapon && this.isSubWeaponUnlocked(this.subWeapon)) return this.subWeapon;
+    if (this.free) return null;
+    for (const id of SUB_WEAPON_IDS) if (this.isSubWeaponUnlocked(id)) return id;
     return null;
   }
 
@@ -361,16 +418,27 @@ export class Cosmetics {
     return true;
   }
 
+  selectSubWeapon(id) {
+    const val = id === undefined || id === 'none' ? null : id;
+    if (!this.isSubWeaponUnlocked(val)) return false;
+    this.subWeapon = val;
+    this.urlSubWeapon = undefined;
+    this._save();
+    return true;
+  }
+
   reset() {
     this.look = DEFAULT_LOOK;
     this.sword = DEFAULT_SWORD;
     this.metal = DEFAULT_METAL;
     this.slots = {};
     this.technique = this.free ? DEFAULT_TECHNIQUE : null;
+    this.subWeapon = this.free ? DEFAULT_SUB_WEAPON : null;
     this.urlLook = null;
     this.urlSword = null;
     this.urlMetal = null;
     this.urlTechnique = undefined;
+    this.urlSubWeapon = undefined;
     this._save();
   }
 
@@ -473,6 +541,28 @@ export class Cosmetics {
     ];
   }
 
+  subWeapons() {
+    const active = this.activeSubWeapon();
+    return [
+      ...SUB_WEAPONS.map((w) => ({
+        ...w,
+        unlocked: this.isSubWeaponUnlocked(w.id),
+        active: active === w.id,
+      })),
+      {
+        id: null,
+        name: 'No Sub-Weapon',
+        sigil: '·',
+        uses: 0,
+        guardRestore: 0,
+        hint: '',
+        line: 'Unequip boss sub-weapon swap strikes.',
+        unlocked: true,
+        active: active === null,
+      },
+    ];
+  }
+
   snapshot() {
     const loadout = this.activeLoadout();
     const slots = {};
@@ -482,12 +572,14 @@ export class Cosmetics {
       sword: this.activeSword(),
       metal: this.activeMetal(),
       technique: this.activeTechnique(),
+      subWeapon: this.activeSubWeapon(),
       loadout,
       tabs: CRAFT_TABS,
       outfits: this.outfits(),
       swords: this.swords(),
       metals: this.metals(),
       techniques: this.techniques(),
+      subWeapons: this.subWeapons(),
       slots,
     };
   }
@@ -496,7 +588,7 @@ export class Cosmetics {
     try {
       this.storage?.setItem?.(
         COSMETICS_KEY,
-        JSON.stringify({ look: this.look, sword: this.sword, metal: this.metal, slots: this.slots, technique: this.technique }),
+        JSON.stringify({ look: this.look, sword: this.sword, metal: this.metal, slots: this.slots, technique: this.technique, subWeapon: this.subWeapon }),
       );
     } catch {
       // blocked or full storage: kept in memory for this session

@@ -183,10 +183,19 @@ function surfaceFeatures(o, cell) {
     defines.HERO_AS = HERO_ART.step.toFixed(4);
     uniforms.uArtFill = { value: new THREE.Color(...(h.fill ?? [0.1, 0.1, 0.11])) };
     uniforms.uArtSpec = { value: new THREE.Vector2(h.spec ?? 0, h.specPow ?? 20) };
+    // polished chrome (0 off: every material but the False Saint's frame; ADR-320): [k, brightness, tilt, width]
+    uniforms.uArtChrome = { value: new THREE.Vector4(0, 1, 0.3, 0.1) };
+    // the chrome's mirror bands [count, hardness, tint share, -] and its tint (0 / unused off the False Saint)
+    uniforms.uArtChromeB = { value: new THREE.Vector4(0, 0.25, 0, 0) };
+    uniforms.uArtChromeTint = { value: new THREE.Color(0.93, 0.97, 1.05) };
     uniforms.uArtRim = { value: h.rim ?? 1 };
     uniforms.uArtGlowK = { value: h.glow ?? 0 };
     uniforms.uArtSub = { value: h.sub ?? 0 }; // shade of a fold field's shadow side (model.js foldLines)
-    uniforms.uArtOwn = { value: 0 }; // 1: this material keeps its own fill under the bosses' print; 0.5: the print without its pale hem
+    // cloth shaded as a surface (`shade` [flat, key, ridge], default [0, 1, 0]: as before): x flat light added to
+    // uArtHeroLight.x (the cloth's plane shows on every side, not only where the key light falls), y the key light's
+    // share, z a fold field's lit side lifted by this much (a broad highlight on the ridge, away from its line)
+    uniforms.uArtShade = { value: new THREE.Vector3(...(h.shade ?? [0, 1, 0])) };
+    uniforms.uArtOwn = { value: 0 }; // 1: this material keeps its own fill under the bosses' print (uBossPrint: no shared tone, no pale hem, no falloff); 0.5: the print without its pale hem (Halcyon's ?halRef cape, ADR-289)
     uniforms.uArtPart = { value: part * 2 };
     // cloth folds: [bands per metre across aGUV x (rad), depth 0..1, wander down aGUV y]
     if (h.folds != null) {
@@ -281,30 +290,43 @@ function pickShared(U, names) {
 const SHARED = [
   'uTime', 'uMoonDir', 'uMoonColor', 'uAmbient', 'uFogColor', 'uFogNear', 'uFogFar', 'uFocus',
   'uCamPos', 'uPLPos', 'uPLCol', 'uPLRad', 'uShadowMap', 'uShadowMatrix', 'uShadowTexel',
-  'uGlyphAtlas', 'uScorch', 'uScorchBounds',
+  'uGlyphAtlas', 'uScorch', 'uScorchBounds', 'uGlass', 'uGlassWall', 'uGlassTint',
+  'uClipPlane', 'uWaterLevel', 'uHeightFog', 'uHeightFogColor',
 ];
 // shared by surface-glyph materials only (declared in their own shader, not COMMON_GLSL)
 const SURFACE_SHARED = ['uArtSolid', 'uArtHeroEdge', 'uArtHeroKey'];
 // ... and by the hero's ink-line art source only (`heroArt`)
-const HERO_ART_SHARED = ['uCamRight', 'uCamUp', 'uArtHeroLight', 'uArtHeroRim', 'uArtHeroCel', 'uHeroSolid', 'uBossPrint', 'uBossHero', 'uArmoryStudio'];
+const HERO_ART_SHARED = ['uCamRight', 'uCamUp', 'uArtHeroLight', 'uArtHeroRim', 'uArtHeroCel', 'uHeroSolid', 'uBossPrint', 'uBossHero', 'uArmoryStudio', 'uSurfaceHero', 'uCinemaHero', 'uHeroEnchant'];
 
 /**
  * Geometry attributes required: position, normal, aCol (vec3 albedo, linear), aFlag (float),
  * aSway (float, 0 = rigid), aAO (float 0..1).
  * fadeNearPlayer: canopy/foreground occluders dither away around the player on screen.
  */
-export function createAsciiObjectMaterial(U, { fadeNearPlayer = false, side = THREE.FrontSide, rigid = false } = {}) {
+export function createAsciiObjectMaterial(U, { fadeNearPlayer = false, side = THREE.FrontSide, rigid = false, push = false, fadeBoss = false, clipPlane = false } = {}) {
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       ...pickShared(U, SHARED),
       uPlayerScreen: U.uPlayerScreen,
       uResolution: U.uResolution,
       uFadeOn: { value: fadeNearPlayer ? 1 : 0 },
+      // (fadeBoss: the fade round the boss too; push: the bend's reach = pusher r x .x + .y m, full at .z m up, .w m)
+      uFadeBoss: { value: fadeBoss ? 1 : 0 },
+      uBossScreen: U.uBossScreen ?? { value: new THREE.Vector4(0.5, 0.5, 1e9, 0) },
+      uPushers: U.uPushers ?? { value: [] },
+      uPushK: { value: new THREE.Vector4(1.4, 0.55, 3.0, 0.85) },
+      // (push: the air of a boss's blow running through it, AIR_WAVE_LEN vec4s on the shared uniforms, made here on
+      // demand: sheathed/fan.js writes them; all zero: nothing moves)
+      uAirWave: push ? (U.uAirWave ?? (U.uAirWave = { value: Array.from({ length: AIR_WAVE_LEN }, () => new THREE.Vector4(0, 0, 0, 0)) })) : { value: [] },
       uBoneTex: U.uBoneTex ?? { value: null }, // rigid batches' bone matrices (RIGID_VERT_GLSL)
       // the living world's wind (WIND_GLSL; an older uniforms object without it: the wind is off)
       uWind: U.uWind ?? { value: new THREE.Vector4(0, 0, 0, 0) },
       uWindFronts: U.uWindFronts ?? { value: Array.from({ length: WIND_FRONTS_LEN }, () => new THREE.Vector4()) },
+      uGust: U.uGust ?? { value: new THREE.Vector4(0, 0, 0, 1) },
+      uCinemaPhysics: U.uCinemaPhysics ?? { value: 0 },
     },
+    // (push: what sways bends away from the bodies' pushers, the dense bamboo a body walks through; ADR-316)
+    defines: { ...(fadeNearPlayer ? { FADE_NEAR_PLAYER: 1 } : {}), ...(push ? { OBJ_PUSH: 1 } : {}), ...(clipPlane ? { USE_CLIP_PLANE: 1 } : {}) },
     vertexShader: /* glsl */ `
       ${COMMON_GLSL}
       ${RIGID_VERT_GLSL}
@@ -313,6 +335,13 @@ export function createAsciiObjectMaterial(U, { fadeNearPlayer = false, side = TH
       attribute float aFlag;
       attribute float aSway;
       attribute float aAO;
+      uniform float uCinemaPhysics;
+      #ifdef OBJ_PUSH
+      uniform vec4 uPushers[MAX_PUSH];
+      uniform vec4 uPushK;
+      uniform vec4 uGust;
+      uniform vec4 uAirWave[${AIR_WAVE_LEN}];
+      #endif
       varying vec3 vW;
       varying vec3 vN;
       varying vec3 vCol;
@@ -322,24 +351,83 @@ export function createAsciiObjectMaterial(U, { fadeNearPlayer = false, side = TH
         mat4 mm = rigidMatrix();
         vec4 wp = mm * vec4(position, 1.0);
         float s = aSway;
-        if (!windOn()) {
-          // (the living world's wind off: exactly the old sway)
-          wp.x += (sin(uTime * 0.9 + wp.z * 0.15 + wp.x * 0.05) * 0.6 + sin(uTime * 2.1 + wp.x * 0.4) * 0.25) * 0.14 * s;
-          wp.z += cos(uTime * 0.7 + wp.x * 0.13) * 0.08 * s;
-        } else if (s > 0.0) {
-          // the shared wind: lean and rock along it by its strength here; a front passing this point
-          // bends the bough further and stirs it crosswise (the upwind side of a canopy goes first)
-          vec4 Tr = uWindFronts[WIND_SLOTS * 2 + 3]; // lean, rock, front, stir
-          vec2 wd = windDirAt(wp.xz);
-          float spN = uWind.z / (uWind.z + 2.5);
-          vec2 fd;
-          float edge;
-          float fk = windFronts(wp.xz, fd, edge);
-          float rock = sin(uTime * 0.9 + wp.z * 0.15 + wp.x * 0.05) * 0.6 + sin(uTime * 2.1 + wp.x * 0.4) * 0.25;
-          float stir = sin(uTime * 3.4 + wp.y * 1.7 + wp.x * 0.9) + 0.5 * sin(uTime * 5.3 + wp.z * 1.3);
-          vec2 d = wd * (spN * (Tr.x + Tr.y * rock)) + fd * (fk * Tr.z) + vec2(-fd.y, fd.x) * (stir * fk * Tr.w);
-          wp.xz += d * s;
+        if (s > 0.001) {
+          if (!windOn()) {
+            // (the living world's wind off: exactly the old sway)
+            wp.x += (sin(uTime * 0.9 + wp.z * 0.15 + wp.x * 0.05) * 0.6 + sin(uTime * 2.1 + wp.x * 0.4) * 0.25) * 0.14 * s;
+            wp.z += cos(uTime * 0.7 + wp.x * 0.13) * 0.08 * s;
+          } else {
+            // the shared wind: lean and rock along it by its strength here; a front passing this point
+            // bends the bough further and stirs it crosswise (the upwind side of a canopy goes first)
+            vec4 Tr = uWindFronts[WIND_SLOTS * 2 + 3]; // lean, rock, front, stir
+            vec2 wd = windDirAt(wp.xz);
+            float spN = uWind.z / (uWind.z + 2.5);
+            vec2 fd;
+            float edge;
+            float fk = windFronts(wp.xz, fd, edge);
+            float rock = sin(uTime * 0.9 + wp.z * 0.15 + wp.x * 0.05) * 0.6 + sin(uTime * 2.1 + wp.x * 0.4) * 0.25;
+            float stir = sin(uTime * 3.4 + wp.y * 1.7 + wp.x * 0.9) + 0.5 * sin(uTime * 5.3 + wp.z * 1.3);
+            vec2 d = wd * (spN * (Tr.x + Tr.y * rock)) + fd * (fk * Tr.z) + vec2(-fd.y, fd.x) * (stir * fk * Tr.w);
+            if (uCinemaPhysics > 0.5 && aFlag < 0.75) {
+              float fine = sin(uTime * 3.1 + wp.y * 1.15 + wp.x * 0.65) + 0.45 * cos(uTime * 4.7 - wp.z * 0.85);
+              d += wd * (fine * 0.11 * (0.45 + fk));
+              wp.y -= 0.12 * dot(d, d) * s;
+            }
+            wp.xz += d * s;
+          }
         }
+        #ifdef OBJ_PUSH
+        // a body in it (the hero, slot 0; the boss, slots 1 - 2): what sways bends away from it, more the
+        // higher up it is, and springs back as the body moves on (grass.js does the same for the grass)
+        if (aSway > 0.0) {
+          float up = clamp(wp.y / uPushK.z, 0.0, 1.0);
+          float pushSoft = uCinemaPhysics > 0.5 ? smoothstep(0.18, 0.42, aSway) : 1.0;
+          float maxPy = uCinemaPhysics > 0.5 ? 1.85 : 1.5;
+          for (int i = 0; i < 3; i++) {
+            vec4 P = uPushers[i];
+            if (P.w <= 0.0 || P.y > maxPy) continue;
+            vec2 pd = wp.xz - P.xz;
+            float pl = length(pd), reach = P.w * uPushK.x + uPushK.y;
+            if (pl < reach) {
+              float k = 1.0 - pl / reach;
+              k = k * k * (3.0 - 2.0 * k);
+              wp.xz += pd / max(pl, 1e-3) * (k * uPushK.w * up * pushSoft);
+              wp.y -= k * 0.1 * up * pushSoft;
+            }
+          }
+          if (uCinemaPhysics > 0.5 && uGust.z > 0.01) {
+            vec2 gd = wp.xz - uGust.xy;
+            float gdist = length(gd);
+            if (gdist < uGust.w) {
+              float gk = (1.0 - gdist / uGust.w) * uGust.z;
+              float gwave = 0.55 + 0.45 * sin(gdist * 0.9 - uTime * 11.0);
+              wp.xz += (gd / max(gdist, 1e-3)) * (gk * gwave * 0.72 * up * aSway);
+            }
+          }
+          // the air of a blow running through (sheathed/fan.js): bent along its way as its front passes, more
+          // the higher up: nothing at or ahead of the front, a rise over the first 0.3 m behind it, a slower
+          // return after
+          for (int i = 0; i < ${AIR_WAVES}; i++) {
+            vec4 A = uAirWave[i * 2], B = uAirWave[i * 2 + 1];
+            if (B.w <= 0.0) continue;
+            vec2 rel = wp.xz - A.xy, dir;
+            float s;
+            if (dot(A.zw, A.zw) < 0.25) {
+              s = length(rel);
+              dir = rel / max(s, 1e-3);
+            } else {
+              s = dot(rel, A.zw);
+              float across = abs(rel.x * A.w - rel.y * A.z);
+              if (s < -0.5 || across > B.y + B.z * max(s, 0.0) + 0.8) continue;
+              dir = A.zw;
+            }
+            float x = B.x - s; // (m behind the front: 0 at it, < 0 ahead of it)
+            float r = clamp(x / 0.3, 0.0, 1.0), q = max(x - 0.3, 0.0);
+            float k = r * r * (3.0 - 2.0 * r) * exp(-q * q * 0.22);
+            wp.xz += dir * (k * B.w * up);
+          }
+        }
+        #endif
         vW = wp.xyz;
         vN = normalize(mat3(mm) * normal);
         vCol = aCol;
@@ -353,12 +441,18 @@ export function createAsciiObjectMaterial(U, { fadeNearPlayer = false, side = TH
       uniform vec4 uPlayerScreen;
       uniform vec2 uResolution;
       uniform float uFadeOn;
+      uniform float uFadeBoss;
+      uniform vec4 uBossScreen;
       varying vec3 vW;
       varying vec3 vN;
       varying vec3 vCol;
       varying float vFlag;
       varying float vAO;
       void main() {
+#ifdef USE_CLIP_PLANE
+        if (dot(vec4(vW, 1.0), uClipPlane) < 0.0) discard;
+#endif
+#ifdef FADE_NEAR_PLAYER
         if (uFadeOn > 0.5) {
           vec2 sp = gl_FragCoord.xy / uResolution;
           vec2 d = (sp - uPlayerScreen.xy) * vec2(uResolution.x / uResolution.y, 1.0);
@@ -367,7 +461,14 @@ export function createAsciiObjectMaterial(U, { fadeNearPlayer = false, side = TH
             float t = smoothstep(0.17, 0.07, length(d));
             if (bayer4(gl_FragCoord.xy * 0.5) < t * 0.92) discard;
           }
+          // (fadeBoss: the same round the boss, his root lifted to his middle on the screen)
+          if (uFadeBoss > 0.5 && uBossScreen.w > 0.5 && viewDepth < uBossScreen.z - 1.5) {
+            vec2 db = (sp - uBossScreen.xy - vec2(0.0, 0.03)) * vec2(uResolution.x / uResolution.y, 1.0);
+            float tb = smoothstep(0.17, 0.07, length(db));
+            if (bayer4(gl_FragCoord.xy * 0.5) < tb * 0.92) discard;
+          }
         }
+#endif
         vec3 n = normalize(gl_FrontFacing ? vN : -vN);
         float sh = shadowAt(vW + n * 0.18);
         vec3 L = lightAt(vW, n, 0.3, sh);
@@ -475,6 +576,8 @@ export function createSurfaceGlyphMaterial(U, o = {}) {
           }
         : {}),
       ...(o.heroArt != null ? pickShared(U, HERO_ART_SHARED) : {}),
+      // (the cloak's air, one for the rig: anim.js sets it; zero = still)
+      ...(o.heroArt != null ? { uHeroCloth: (U.uHeroCloth ??= { value: new THREE.Vector4(0, 0, 0, 0) }) } : {}),
       ...feat.uniforms,
       uAsciiSet: { value: asciiSet },
       uBase: { value: new THREE.Color(...(o.base ?? [0.016, 0.014, 0.016])) },
@@ -519,13 +622,43 @@ export function createSurfaceGlyphMaterial(U, o = {}) {
 #ifdef SG_HERO_ART
       attribute float aPart;
       varying float vPart;
+      // the cloak's air (gear/sheet.js cloth, anim.js _capeBend): aCloth = (m down the cloth from the shoulders, m
+      // across the whole cloak, on 0/1, how far round the cloak this piece's frame is turned from its middle (rad));
+      // uHeroCloth = (time s, billow m, folds m, 0). A vertex with aCloth.z 0 (all but the cloak) is untouched.
+      attribute vec4 aCloth;
+      uniform vec4 uHeroCloth;
+      float clothD(float dd, float u, float ph) {
+        float t = uHeroCloth.x;
+        ph = 0.7;
+        // held at the shoulders, freer toward the hem
+        float w = smoothstep(0.02, 0.2, dd) * (0.5 + 0.5 * clamp(dd / 0.9, 0.0, 1.0));
+        // a gust: three slow swells that never line up, reaching the lower cloth later and each side at its own time
+        float a = t - dd * 1.1 + u * 0.9;
+        float air = 0.5 + 0.5 * (0.5 * sin(a * 0.83 + ph) + 0.3 * sin(a * 1.37 + ph * 1.7 + 1.3) + 0.2 * sin(a * 2.11 + ph * 2.3 + 0.4));
+        float swell = uHeroCloth.y * air * (0.8 + 0.2 * sin(u * 4.0 + ph));
+        // broad folds across it that wander and come and go as the air runs down
+        float folds = uHeroCloth.z * sin(u * 15.0 + 1.6 * sin(t * 0.45 + ph) + dd * 2.5) * (0.55 + 0.45 * sin(t * 1.1 - dd * 3.5 + ph));
+        return w * (swell + folds);
+      }
 #endif
       void main() {
         // the mesh's own matrix, or its bone's when it is drawn as part of a rigid batch
         mat4 mm = rigidMatrix();
-        vec4 wp = mm * vec4(position, 1.0);
+        vec3 pos = position, nrm = normal;
+#ifdef SG_HERO_ART
+        if (aCloth.z > 0.0 && (uHeroCloth.y > 0.0 || uHeroCloth.z > 0.0)) {
+          // out from his back, one way for the whole cloak (each piece's frame is turned aCloth.w from the middle's), so
+          // the sheets' overlaps hold; the normal tipped by the slope of the billow
+          float d0 = clothD(aCloth.x, aCloth.y, 0.0), e = 0.02;
+          float dV = (clothD(aCloth.x + e, aCloth.y, 0.0) - d0) / e, dU = (clothD(aCloth.x, aCloth.y + e, 0.0) - d0) / e;
+          pos += vec3(sin(aCloth.w), 0.0, cos(aCloth.w)) * d0 * aCloth.z;
+          float sn = nrm.z < 0.0 ? -1.0 : 1.0;
+          nrm = normalize(nrm + sn * aCloth.z * vec3(-dU, dV, 0.0));
+        }
+#endif
+        vec4 wp = mm * vec4(pos, 1.0);
         vW = wp.xyz;
-        vN = normalize(mat3(mm) * normal);
+        vN = normalize(mat3(mm) * nrm);
         vG = aGUV;
 #ifdef SG_AXIS
         vNO = normal; // object space: glowAxis / inkAxis stay glued to the part
@@ -593,19 +726,27 @@ export function createSurfaceGlyphMaterial(U, o = {}) {
 #ifdef SG_HERO_ART
       uniform vec3 uArtFill;
       uniform vec2 uArtSpec;
+      uniform vec4 uArtChrome;
+      uniform vec4 uArtChromeB;
+      uniform vec3 uArtChromeTint;
       uniform float uArtRim;
       uniform float uArtGlowK;
       uniform float uArtSub;
+      uniform vec3 uArtShade;
       uniform float uArtOwn;
       uniform float uArtPart;
       uniform vec4 uBossPrint;
       uniform vec4 uBossHero;
       uniform vec3 uCamRight;
       uniform vec3 uCamUp;
+      uniform float uCinemaMat;
       uniform vec4 uArtHeroLight;
       uniform vec3 uArtHeroRim;
       uniform vec3 uArtHeroCel;
       uniform float uHeroSolid;
+      uniform float uSurfaceHero;
+      uniform float uCinemaHero;
+      uniform vec4 uHeroEnchant;
       uniform float uArmoryStudio;
       varying float vPart;
 #endif
@@ -683,6 +824,7 @@ export function createSurfaceGlyphMaterial(U, o = {}) {
       uniform float uWEnvSat;
       uniform vec3 uCamRight;
       uniform vec3 uCamUp;
+      uniform float uCinemaMat;
       uniform vec4 uWVein;
       uniform vec4 uWCrack;
       uniform float uWVary;
@@ -876,7 +1018,9 @@ export function createSurfaceGlyphMaterial(U, o = {}) {
       void asciiMain() {
         vec2 wc = floor(vG / vec2(0.3, 0.3));
         float h = hash12(wc + uSeed);
+#ifdef SG_DISSOLVE
         if (uDissolve > 0.0 && h < uDissolve) discard;
+#endif
         vec3 n = normalize(gl_FrontFacing ? vN : -vN);
         float sh = shadowAt(vW + n * 0.1);
         vec3 L = lightAt(vW, n, 0.25, sh);
@@ -899,17 +1043,22 @@ export function createSurfaceGlyphMaterial(U, o = {}) {
       }
 
       void main() {
+#ifdef USE_CLIP_PLANE
+        if (dot(vec4(vW, 1.0), uClipPlane) < 0.0) discard;
+#endif
         if (uAsciiSet >= 0.0) { asciiMain(); return; }
         vec2 g = vG / uCell;
         g.x += step(1.0, mod(floor(g.y), 2.0)) * uRowShift;
         vec2 cell = floor(g);
         vec2 f = fract(g);
         float h = hash12(cell + uSeed);
-#ifdef SG_WYRM
+#ifdef SG_DISSOLVE
+  #ifdef SG_WYRM
         // the wyrm lets go a whole letter cell of the art grid at a time, once its letter has fallen
         if (uDissolve > 0.0 && uDissolve >= letGoAt(floor((gl_FragCoord.xy - uWyrmGrid.zw) / uWyrmGrid.xy)) + LG_WINDOW) discard;
-#else
+  #else
         if (uDissolve > 0.0 && h < uDissolve) discard;
+  #endif
 #endif
 #ifdef SG_WYRM
         if (uArtSolid * step(0.46, uFlag) * step(uFlag, 0.55) > 0.5) { wyrmMain(); return; } // wyrm art source
@@ -1012,7 +1161,8 @@ export function createSurfaceGlyphMaterial(U, o = {}) {
             vec3 fGrey = (vec3(tl * 0.65) + hueB * (tl * 0.4375)) * 1.8;
             vec3 fOwn = (vec3(tl * 0.425) + hueB * (tl * 1.6575)) * 1.5;
             artFill = mix(fGrey, fOwn, uBossPrint.y);
-            // (a boss whose kit keeps his own cloth fill, uBossHero.y (kit.printOwn): dark fills kept as the hero's print)
+            // (a boss whose kit keeps his own cloth fill, uBossHero.y (kit.printOwn, 0 for every boss but
+            // Xin Yi's reference look, ADR-298): his dark fills as the hero's own print uses them, not lifted)
             artFill = mix(artFill, uArtFill, uBossHero.y);
             // the hem: every part but the trousers, the hair, the plate and the crest (5, 11, 12, 15)
             // (uArtOwn 0.5: the print without the hem, Halcyon's cape under ?halRef: crimson to its edge)
@@ -1026,7 +1176,7 @@ export function createSurfaceGlyphMaterial(U, o = {}) {
           }
         }
 #endif
-        vec3 fillC = artFill * (uArtHeroLight.x + uArtHeroLight.y * kn + L * uArtHeroLight.z);
+        vec3 fillC = artFill * (uArtHeroLight.x + uArtShade.x + uArtHeroLight.y * uArtShade.y * kn + L * uArtHeroLight.z);
 #ifndef SG_HERO_SELF
         // shaded like the hero (ADR-220, uBossHero.x; a boss's cloth / hair / plate only): his own colours
         // and brightness where the key light (upper left) catches him and on his shoulders, falling off
@@ -1053,6 +1203,8 @@ export function createSurfaceGlyphMaterial(U, o = {}) {
         // drawn folds (model.js foldLines): the valley side of a fold field's ink line falls in shadow;
         // a plain sub-piece (aPart exactly 1) is left alone
         fillC *= 1.0 - uArtSub * smoothstep(0.5, 0.8, vPart) * step(vPart, 0.95);
+        // ... and its lit side a broad ridge (uArtShade.z; 0 for every material that does not ask)
+        fillC *= 1.0 + uArtShade.z * (1.0 - smoothstep(0.08, 0.42, vPart));
         // glints from a light well off the view axis (upper left), only where the surface curves
         // (normal change per metre: domes, rims, cylinders): the reference's streaks of white on
         // the armour, never a whole flat plate lit up
@@ -1060,31 +1212,181 @@ export function createSurfaceGlyphMaterial(U, o = {}) {
         float curv = length(fwidth(vN)) / max(length(fwidth(vW)), 1e-5);
         fillC += vec3(pow(max(dot(n, normalize(gd + V)), 0.0), uArtSpec.y) * uArtSpec.x * uArtHeroLight.w * smoothstep(2.0, 7.0, curv));
         fillC += uArtHeroRim * (pow(1.0 - facing, 2.0) * smoothstep(0.05, 0.75, dot(n, -uCamRight)) * uArtRim);
+        // polished chrome (uArtChrome.x, 0 on every material but the False Saint's frame: ADR-320): a
+        // studio reflection read off the view-space normal (a matcap), so it reads the same from every
+        // side and at the high game camera: across every limb and plate a narrow near-white streak on
+        // the key light's side, a wide dark filled reflection band on the slope away from it, cool silver
+        // where it faces the camera, the tops (shoulders, the helmet's crown) catching the sky and a
+        // bright grazing edge.
+        // A flat facet takes one value (the plates read as a mosaic of bright and dark metal). The
+        // values are art-source brightness for the letter pass (pipeline.js: v = 1 - exp(-(luma - 0.06)
+        // x 3)): the dark band ~0.06 prints sparse dim letters, the silver ~0.24 the middle of the ramp,
+        // the streak ~1.2 the densest. Grey with a cool cast only: no hue of a tell. y: its brightness,
+        // z: the bands' tilt (with the screen's up), w: the streak's half-width.
+        if (uArtChrome.x > 0.0) {
+          float cxv = dot(n, uCamRight), cyv = dot(n, uCamUp);
+          float e = cxv + uArtChrome.z * cyv;
+          float hw = uArtChrome.w;
+          float bandDark = 1.0 - smoothstep(0.0, 0.08, abs(e - 0.32) - (0.1 + hw));
+          float hiKey = 1.0 - smoothstep(0.0, 0.06, abs(e + 0.48) - hw);
+          float hiTop = smoothstep(0.5, 0.78, cyv);
+          float edgeC = smoothstep(0.78, 0.97, abs(e)) * (1.0 - bandDark);
+          float b = 0.24;
+          b = mix(b, 0.055, bandDark);
+          b = max(b, mix(b, 1.2, hiKey));
+          b = max(b, mix(b, 0.75, hiTop));
+          b = max(b, mix(b, 0.45, edgeC));
+          // the mirror (uArtChromeB.x > 0: ?fsMetal=b or c): the reflection as hard alternating bands, black to
+          // near-white with almost no grey between (x bands across the matcap, y how hard), over the streak
+          if (uArtChromeB.x > 0.0) {
+            float wv = sin((e + 0.35 * cyv) * 3.14159 * uArtChromeB.x + 0.6);
+            float m = smoothstep(-uArtChromeB.y, uArtChromeB.y, wv);
+            b = max(mix(0.045, 1.05, m), mix(0.0, 1.3, hiKey));
+            b = max(b, mix(b, 0.9, hiTop));
+          }
+          vec3 chromeC = mix(vec3(0.93, 0.97, 1.05), uArtChromeTint, uArtChromeB.z) * b * uArtChrome.y;
+          // (a share of the scene's light, so the furnace warms it as it warms the cloth)
+          chromeC *= 0.85 + 0.25 * min(L, 1.0);
+          fillC = mix(fillC, chromeC, uArtChrome.x);
+        }
         fillC = fillC * uTint + inkC * uInkGlow * uArtGlowK;
 #ifdef SG_HERO_SELF
         if (uArmoryStudio > 0.5) {
-          // Armory studio 3-point rig: deep shadow pockets, rich saturated fabrics & alloys, and crisp metallic specular highlights
+          // Armory studio 3-point rig: rich Phase-3 material micro-detail (chainmail, brushed plate, velvet weave, blade runes)
           vec3 stKey = normalize(V * 0.72 - uCamRight * 0.52 + uCamUp * 0.44);
           vec3 stFill = normalize(V * 0.28 + uCamRight * 0.78 - uCamUp * 0.22);
-          float stDiff = pow(smoothstep(-0.02, 0.92, dot(n, stKey)), 1.35);
-          float stBounce = max(dot(n, stFill), 0.0) * 0.1;
-          // Preserve & gently deepen color purity on dyed cloth and metals while keeping shadowed face dark
+          float stDiff = pow(smoothstep(-0.02, 0.92, dot(n, stKey)), 1.32);
+          float stBounce = max(dot(n, stFill), 0.0) * 0.12;
           float lum0 = max(max(artFill.r, artFill.g), max(artFill.b, 0.002));
           vec3 hue = pow(max(artFill / lum0, vec3(0.005)), vec3(1.12));
           float shadowMask = smoothstep(0.01, 0.032, lum0);
-          float lifted = mix(0.18, 0.84, pow(clamp(lum0 / 0.65, 0.0, 1.0), 0.7)) * shadowMask;
+          float lifted = mix(0.18, 0.86, pow(clamp(lum0 / 0.65, 0.0, 1.0), 0.7)) * shadowMask;
           vec3 baseCol = hue * lifted;
           float foldShade = 1.0 - 0.55 * smoothstep(0.45, 0.85, vPart) * step(vPart, 0.95);
           float isBlade = step(33.5, uArtPart);
           baseCol = mix(baseCol, max(baseCol * 1.35, vec3(0.36, 0.56, 0.85)), isBlade * 0.6);
-          // Tight metallic specular gleam on armor/trim/blade; cloth keeps rich deep color
           float spPow = clamp(uArtSpec.y * 1.15, 16.0, 42.0);
-          float spMask = clamp(uArtSpec.x * 2.5, 0.0, 1.2);
-          float spAmt = pow(max(dot(n, normalize(stKey + V)), 0.0), spPow) * (spMask + isBlade * 0.75);
-          float stRim = pow(1.0 - facing, 2.8) * (0.2 + uArtRim * 0.36) * shadowMask;
-          vec3 spCol = mix(vec3(1.0, 0.96, 0.88), max(hue, vec3(0.25)), 0.25);
-          vec3 rimCol = mix(vec3(0.58, 0.7, 0.92), baseCol * 1.2 + 0.1, 0.52);
-          fillC = (baseCol * foldShade * (0.02 + stDiff * 0.96 + stBounce) + spCol * spAmt + rimCol * stRim) * uTint + inkC * (0.24 * isBlade + uInkGlow * uArtGlowK * 1.1);
+          float spMask = clamp(uArtSpec.x * 2.5, 0.0, 1.25);
+          float spAmt = pow(max(dot(n, normalize(stKey + V)), 0.0), spPow) * (spMask + isBlade * 0.78);
+          float stRim = pow(1.0 - facing, 2.6) * (0.24 + uArtRim * 0.40) * shadowMask;
+          vec3 spCol = mix(vec3(1.0, 0.96, 0.88), max(hue, vec3(0.25)), 0.24);
+          vec3 rimCol = mix(vec3(0.58, 0.72, 0.96), baseCol * 1.25 + 0.1, 0.50);
+          float pidA = floor(uArtPart * 0.5 + 0.25);
+          bool isChainA = abs(pidA - 3.0) < 0.5;
+          bool isClothA = abs(pidA - 4.0) < 0.5 || (pidA > 5.5 && pidA < 9.5);
+          bool isArmorA = pidA > 11.5 && pidA < 16.5;
+          bool isTrimA = abs(pidA - 14.0) < 0.5 || abs(pidA - 16.0) < 0.5;
+          bool isGemA = abs(pidA - 18.0) < 0.5;
+          vec3 armGlow = vec3(0.0);
+          if (isChainA) {
+            float rA = abs(sin((vW.x + vW.y * 0.9) * 95.0) * cos((vW.z - vW.y * 0.9) * 95.0));
+            float ringM = smoothstep(0.28, 0.72, rA);
+            baseCol = mix(baseCol * 0.74, max(baseCol * 1.48, vec3(0.26, 0.28, 0.34)), ringM);
+            spAmt += pow(max(dot(n, normalize(stKey + V)), 0.0), 26.0) * (0.35 + 0.65 * ringM);
+          } else if (isArmorA) {
+            float brush = sin(vW.y * 68.0 + dot(vW.xz, vec2(14.0))) * 0.08;
+            baseCol *= (1.0 + brush);
+            spAmt = pow(max(dot(n, normalize(stKey + V)), 0.0), spPow * 1.25) * (spMask * 1.32)
+                  + pow(max(dot(n, normalize(stFill + V)), 0.0), 14.0) * 0.18;
+            stRim *= (isTrimA ? 1.55 : 1.32);
+            if (isTrimA) {
+              float fil = smoothstep(0.62, 0.94, sin(vW.y * 42.0 + vW.x * 26.0) * 0.5 + 0.5);
+              armGlow += inkC * (0.14 * fil);
+            }
+          } else if (isClothA) {
+            float weave = sin(vG.x * 78.0 + vG.y * 24.0) * 0.055;
+            baseCol *= (1.0 + weave);
+            foldShade = pow(foldShade, 1.24);
+            spAmt *= 0.24;
+            stRim = pow(1.0 - facing, 1.8) * 0.24 + stRim * 0.68;
+            if (abs(pidA - 7.0) < 0.5 || abs(pidA - 8.0) < 0.5) {
+              float emb = smoothstep(0.70, 0.96, sin(vW.y * 48.0) * cos(vW.x * 48.0));
+              armGlow += inkC * (0.15 * emb);
+            }
+          }
+          if ((isBlade > 0.5 || isGemA) && uHeroEnchant.w > 0.01) {
+            float rWave = sin(vW.y * 16.0 - uTime * 3.8) * 0.5 + 0.5;
+            float rGlyph = smoothstep(0.56, 0.92, sin(vW.y * 52.0 - uTime * 2.2) * cos(vW.z * 52.0 + vG.x * 8.0));
+            armGlow += uHeroEnchant.rgb * ((0.35 * rWave + 0.85 * rGlyph) * uHeroEnchant.w * (isGemA ? 0.55 : 0.72));
+          }
+          fillC = (baseCol * foldShade * (0.04 + stDiff * 0.96 + stBounce) + spCol * spAmt + rimCol * stRim) * uTint + inkC * (0.24 * isBlade + uInkGlow * uArtGlowK * 1.1) + armGlow;
+        } else if (uSurfaceHero > 0.01) {
+          // Phase 1A surface-first hero shading: sculptural 3D key/bounce light + world fire/moonlight
+          vec3 stKey = normalize(V * 0.65 - uCamRight * 0.55 + uCamUp * 0.52);
+          vec3 stFill = normalize(V * 0.25 + uCamRight * 0.75 - uCamUp * 0.25);
+          float stDiff = pow(smoothstep(-0.08, 0.92, dot(n, stKey)), 1.2);
+          float stBounce = max(dot(n, stFill), 0.0) * 0.18;
+          float lum0 = max(max(artFill.r, artFill.g), max(artFill.b, 0.002));
+          vec3 hue = pow(max(artFill / lum0, vec3(0.01)), vec3(1.06));
+          float shadowMask = smoothstep(0.008, 0.03, lum0);
+          float lifted = mix(0.22, 0.86, pow(clamp(lum0 / 0.62, 0.0, 1.0), 0.68)) * shadowMask;
+          vec3 baseCol = hue * lifted;
+          float foldShade = 1.0 - 0.52 * smoothstep(0.45, 0.85, vPart) * step(vPart, 0.95);
+          float isBlade = step(33.5, uArtPart);
+          baseCol = mix(baseCol, max(baseCol * 1.25, vec3(0.32, 0.52, 0.80)), isBlade * 0.55);
+          float spPow = clamp(uArtSpec.y * 1.1, 14.0, 38.0);
+          float spMask = clamp(uArtSpec.x * 2.2, 0.0, 1.05);
+          float spAmt = pow(max(dot(n, normalize(stKey + V)), 0.0), spPow) * (spMask + isBlade * 0.65);
+          float stRim = pow(1.0 - facing, 2.6) * (0.22 + uArtRim * 0.34) * shadowMask;
+          vec3 spCol = mix(vec3(0.95, 0.96, 1.0), max(hue, vec3(0.25)), 0.28);
+          vec3 rimCol = mix(vec3(0.56, 0.68, 0.88), baseCol * 1.15 + 0.08, 0.5);
+          vec3 worldL = max(L * 0.42 + vec3(0.58), vec3(0.45));
+          vec3 surfCol = (baseCol * foldShade * (0.14 + stDiff * 0.82 + stBounce) * worldL + spCol * spAmt + rimCol * stRim) * uTint + inkC * (0.18 * isBlade + uInkGlow * uArtGlowK * 0.95);
+          if (uCinemaHero > 0.01) {
+            float pid3 = floor(uArtPart * 0.5 + 0.25);
+            bool isChain = abs(pid3 - 3.0) < 0.5;
+            bool isCloth = abs(pid3 - 4.0) < 0.5 || (pid3 > 5.5 && pid3 < 9.5);
+            bool isArmor = pid3 > 11.5 && pid3 < 16.5;
+            bool isTrim = abs(pid3 - 14.0) < 0.5 || abs(pid3 - 16.0) < 0.5;
+            bool isGem = abs(pid3 - 18.0) < 0.5;
+            float distFade = 1.0 - smoothstep(12.0, 26.0, length(uCamPos - vW));
+            vec3 p3Base = baseCol;
+            float p3Spec = spAmt;
+            float p3Rim = stRim;
+            float p3Fold = foldShade;
+            vec3 p3Glow = vec3(0.0);
+            if (isChain) {
+              // Interlocked chainmail rings: diagonal diamond mail pattern with metallic sparkle
+              float rA = abs(sin((vW.x + vW.y * 0.9) * 95.0) * cos((vW.z - vW.y * 0.9) * 95.0));
+              float ringM = smoothstep(0.28, 0.72, rA);
+              p3Base = mix(p3Base * 0.72, max(p3Base * 1.48, vec3(0.26, 0.28, 0.34)), ringM * distFade);
+              p3Spec += pow(max(dot(n, normalize(stKey + V)), 0.0), 26.0) * (0.35 + 0.65 * ringM);
+            } else if (isArmor) {
+              // Dual-lobe anisotropic metal + brushed grain + trim filigree glow
+              float brush = sin(vW.y * 68.0 + dot(vW.xz, vec2(14.0))) * 0.07 * distFade;
+              p3Base *= (1.0 + brush);
+              p3Spec = pow(max(dot(n, normalize(stKey + V)), 0.0), spPow * 1.25) * (spMask * 1.32)
+                     + pow(max(dot(n, normalize(stFill + V)), 0.0), 14.0) * 0.16;
+              p3Rim *= (isTrim ? 1.55 : 1.32);
+              if (isTrim) {
+                float fil = smoothstep(0.62, 0.94, sin(vW.y * 42.0 + vW.x * 26.0) * 0.5 + 0.5);
+                p3Glow += inkC * (0.12 * fil * distFade);
+              }
+            } else if (isCloth) {
+              // Sculpted silk/velvet fold contrast + woven embroidery border accents
+              float velRim = pow(1.0 - facing, 1.8) * 0.24;
+              float weave = sin(vG.x * 78.0 + vG.y * 24.0) * 0.045 * distFade;
+              p3Base *= (1.0 + weave);
+              p3Fold = pow(foldShade, 1.22);
+              p3Spec *= 0.22;
+              p3Rim = velRim + stRim * 0.65;
+              if (abs(pid3 - 7.0) < 0.5 || abs(pid3 - 8.0) < 0.5) {
+                float emb = smoothstep(0.70, 0.96, sin(vW.y * 48.0) * cos(vW.x * 48.0));
+                p3Glow += inkC * (0.14 * emb * distFade);
+              }
+            }
+            if ((isBlade > 0.5 || isGem) && uHeroEnchant.w > 0.01) {
+              // Animated etched rune wave surging up enchanted steel & crystal gems
+              float rWave = sin(vW.y * 16.0 - uTime * 3.8) * 0.5 + 0.5;
+              float rGlyph = smoothstep(0.58, 0.92, sin(vW.y * 52.0 - uTime * 2.2) * cos(vW.z * 52.0 + vG.x * 8.0));
+              float rAmt = (0.35 * rWave + 0.85 * rGlyph) * uHeroEnchant.w;
+              p3Glow += uHeroEnchant.rgb * (rAmt * (isGem ? 0.55 : 0.72));
+            }
+            vec3 p3Col = (p3Base * p3Fold * (0.14 + stDiff * 0.84 + stBounce) * worldL + spCol * p3Spec + rimCol * p3Rim) * uTint
+                       + inkC * (0.18 * isBlade + uInkGlow * uArtGlowK * 0.95) + p3Glow;
+            surfCol = mix(surfCol, p3Col, clamp(uCinemaHero, 0.0, 1.0));
+          }
+          fillC = mix(fillC, surfCol, clamp(uSurfaceHero, 0.0, 1.0));
         }
 #endif
         col = mix(col, fillC, heroArt);
@@ -1149,6 +1451,10 @@ export function createSurfaceGlyphMaterial(U, o = {}) {
     side: o.side ?? THREE.FrontSide,
     blending: THREE.NoBlending,
   });
+  // Only compile dissolve discard when this material can dissolve (default true so player/boss/wyrm
+  // keep full dissolve; non-dissolving creatures like FoxSpirit pass dissolve: false for Early-Z/HSR)
+  if (o.dissolve !== false) feat.defines.SG_DISSOLVE = '';
+  if (o.clipPlane) feat.defines.USE_CLIP_PLANE = 1;
   if (Object.keys(feat.defines).length) mat.defines = feat.defines;
   // Rigid batching (rigidBatch.js): the vertex shader takes each vertex's matrix from the bone
   // texture when the geometry carries aRigid ≥ 1; a geometry without the attribute reads 0 = its own
@@ -1157,7 +1463,10 @@ export function createSurfaceGlyphMaterial(U, o = {}) {
   mat.defaultAttributeValues = { ...mat.defaultAttributeValues, aRigid: [0] };
   mat.index0AttributeName = 'position'; // an attribute without an array never sits on location 0
   // a hero geometry without the aPart attribute reads sub-id 0
-  if (o.heroArt != null) mat.defaultAttributeValues.aPart = [0];
+  if (o.heroArt != null) {
+    mat.defaultAttributeValues.aPart = [0];
+    mat.defaultAttributeValues.aCloth = [0, 0, 0, 0];
+  }
   return mat;
 }
 
@@ -1192,12 +1501,14 @@ const CARVED_LEVELS = 6;
  * column of letters and not across two. Shared by every prop material; the set that sets the wave
  * points its values at the pipeline's own vectors (pipeline.artCell, asciiMat uPropAnchor).
  */
-export const SCRIPT_GRID = Object.freeze({ cell: { value: new THREE.Vector2(5, 8) }, anchor: { value: new THREE.Vector2(0, 0) } });
+// `hue`: the wave's colour (the set writes its ink's, world/scriptInk.js; the green it shipped with until then).
+export const SCRIPT_GRID = Object.freeze({ cell: { value: new THREE.Vector2(5, 8) }, anchor: { value: new THREE.Vector2(0, 0) }, hue: { value: new THREE.Vector3(0.1, 1.0, 0.36) } });
 /** GLSL (after COMMON_GLSL): the strength at a world point, and one column's wave at a cell. */
 const SCRIPT_GLSL = /* glsl */ `
 uniform vec4 uScript;
 uniform vec4 uScriptF;
-const vec3 SCRIPT_GREEN = vec3(0.1, 1.0, 0.36);
+uniform vec3 uScriptHue;
+#define SCRIPT_GREEN uScriptHue
 float scriptK(vec3 wp) {
   float k = uScript.x;
   if (uScript.w > 0.0 && uScriptF.y > 0.0) {
@@ -1236,6 +1547,7 @@ function scriptUniforms(U) {
     uScriptF: U.uScriptF ?? { value: new THREE.Vector4(2, 0, 0, 0) },
     uScriptCell: SCRIPT_GRID.cell,
     uScriptAnchor: SCRIPT_GRID.anchor,
+    uScriptHue: SCRIPT_GRID.hue,
   };
 }
 
@@ -1283,6 +1595,7 @@ export function createPropArtMaterial(U, o = {}) {
       ...scriptUniforms(U),
       ...(DP ? dragonPropUniforms(DP) : {}),
     },
+    defines: { ...(o.fadeNearPlayer ? { FADE_NEAR_PLAYER: 1 } : {}), ...(o.clipPlane ? { USE_CLIP_PLANE: 1 } : {}) },
     vertexShader: /* glsl */ `
       ${RIGID_VERT_GLSL}${hang ? HANG_VERT_GLSL : ''}
       ${SCRIPT_VERT}
@@ -1315,6 +1628,7 @@ export function createPropArtMaterial(U, o = {}) {
       uniform vec2 uResolution;
       uniform vec3 uCamRight;
       uniform vec3 uCamUp;
+      uniform float uCinemaMat;
       uniform float uFadeOn;
       uniform float uGain;
       uniform float uKey;
@@ -1325,6 +1639,10 @@ export function createPropArtMaterial(U, o = {}) {
       varying float vAO;
       varying float vEdge;
       void main() {
+#ifdef USE_CLIP_PLANE
+        if (dot(vec4(vW, 1.0), uClipPlane) < 0.0) discard;
+#endif
+#ifdef FADE_NEAR_PLAYER
         if (uFadeOn > 0.5) {
           vec2 sp = gl_FragCoord.xy / uResolution;
           vec2 d = (sp - uPlayerScreen.xy) * vec2(uResolution.x / uResolution.y, 1.0);
@@ -1334,6 +1652,7 @@ export function createPropArtMaterial(U, o = {}) {
             if (bayer4(gl_FragCoord.xy * 0.5) < t * 0.92) discard;
           }
         }
+#endif
         vec3 n = normalize(gl_FrontFacing ? vN : -vN);
         float sh = shadowAt(vW + n * 0.12);
         vec3 L = lightAt(vW, n, 0.2, sh);
@@ -1422,6 +1741,7 @@ function dragonPropFrag() {
       uniform float uDpKey;
       uniform vec3 uCamRight;
       uniform vec3 uCamUp;
+      uniform float uCinemaMat;
       varying vec3 vW;
       varying vec3 vN;
       varying vec3 vCol;
@@ -1430,6 +1750,10 @@ function dragonPropFrag() {
       varying vec3 vO;
       varying mat3 vR;
       void main() {
+#ifdef USE_CLIP_PLANE
+        if (dot(vec4(vW, 1.0), uClipPlane) < 0.0) discard;
+#endif
+#ifdef FADE_NEAR_PLAYER
         if (uFadeOn > 0.5) {
           vec2 sp = gl_FragCoord.xy / uResolution;
           vec2 d = (sp - uPlayerScreen.xy) * vec2(uResolution.x / uResolution.y, 1.0);
@@ -1439,6 +1763,7 @@ function dragonPropFrag() {
             if (bayer4(gl_FragCoord.xy * 0.5) < t * 0.92) discard;
           }
         }
+#endif
         vec3 n = normalize(gl_FrontFacing ? vN : -vN);
         // the relief, in the piece's own space (it rides with a carried or falling piece)
         vec3 no = normalize(transpose(vR) * n);
@@ -1462,7 +1787,7 @@ function dragonPropFrag() {
         t *= 1.0 - dpContact(vW.xz) * low;
         float rip = dpRipple(vW.xz, hash13(floor(vO * 7.0)));
         t = clamp(t + rip * 0.35, 0.0, 1.0);
-        vec3 L = ambientAt(N) + uMoonColor * (max(uMoonDir.y, 0.0) * 0.85 * sh) + PL; // (a cloud dims the tone only, as on the ground)
+        vec3 L = ambientAt(N) + uMoonColor * (max(uMoonDir.y, 0.0) * 0.85 * sh) + glassAt(vW, N) + PL; // (a cloud dims the tone only, as on the ground; glassAt: a set's windows in the sun)
         vec3 col = vCol * uGain * (0.2 + 1.5 * t + rip * 0.8) * L * uDpInk;
         // dragon fire scorches low stones; embers glow on them
         vec2 sc = scorchAt(vW.xz);
@@ -1480,6 +1805,8 @@ function dragonPropFrag() {
           col += SCRIPT_GREEN * k * (0.012 * w.x + 0.03 * w.y);
           t = clamp(t + k * (0.5 * w.x + 0.5 * w.y), 0.0, 1.0);
         }
+        float wetRock = uWaterLevel > -100.0 ? (1.0 - smoothstep(uWaterLevel - 0.12, uWaterLevel + 0.42, vW.y)) : 0.0;
+        col *= 1.0 - wetRock * 0.45;
         col = applyFog(col, vW);
         gl_FragColor = vec4(col, dpEncode(t));
       }
@@ -1510,6 +1837,7 @@ export function createDragonObjectMaterial(U, o = {}) {
     uDpTreeInk: { value: new THREE.Vector4(t.inkLeaf, t.ao, t.shade, t.key) },
     uCamRight: U.uCamRight ?? { value: new THREE.Vector3(1, 0, 0) },
     uCamUp: U.uCamUp ?? { value: new THREE.Vector3(0, 1, 0) },
+    uCinemaMat: U.uCinemaMat ?? { value: 0 },
   });
   mat.defines = { ...(mat.defines ?? {}), DP_T: T ? 1 : 0, DP_P: P ? 1 : 0 };
   mat.fragmentShader = /* glsl */ `
@@ -1522,6 +1850,8 @@ export function createDragonObjectMaterial(U, o = {}) {
       uniform vec4 uPlayerScreen;
       uniform vec2 uResolution;
       uniform float uFadeOn;
+      uniform float uFadeBoss;
+      uniform vec4 uBossScreen;
       uniform vec4 uDpRelief;
       uniform vec4 uDpCrack;
       uniform vec4 uDpLaw;
@@ -1533,6 +1863,7 @@ export function createDragonObjectMaterial(U, o = {}) {
       uniform float uDpKey;
       uniform vec3 uCamRight;
       uniform vec3 uCamUp;
+      uniform float uCinemaMat;
       varying vec3 vW;
       varying vec3 vN;
       varying vec3 vCol;
@@ -1541,6 +1872,10 @@ export function createDragonObjectMaterial(U, o = {}) {
       varying vec3 vO;
       varying mat3 vR;
       void main() {
+#ifdef USE_CLIP_PLANE
+        if (dot(vec4(vW, 1.0), uClipPlane) < 0.0) discard;
+#endif
+#ifdef FADE_NEAR_PLAYER
         if (uFadeOn > 0.5) {
           vec2 sp = gl_FragCoord.xy / uResolution;
           vec2 d = (sp - uPlayerScreen.xy) * vec2(uResolution.x / uResolution.y, 1.0);
@@ -1549,7 +1884,14 @@ export function createDragonObjectMaterial(U, o = {}) {
             float t = smoothstep(0.17, 0.07, length(d));
             if (bayer4(gl_FragCoord.xy * 0.5) < t * 0.92) discard;
           }
+          // (fadeBoss: the same round the boss, his root lifted to his middle on the screen)
+          if (uFadeBoss > 0.5 && uBossScreen.w > 0.5 && viewDepth < uBossScreen.z - 1.5) {
+            vec2 db = (sp - uBossScreen.xy - vec2(0.0, 0.03)) * vec2(uResolution.x / uResolution.y, 1.0);
+            float tb = smoothstep(0.17, 0.07, length(db));
+            if (bayer4(gl_FragCoord.xy * 0.5) < tb * 0.92) discard;
+          }
         }
+#endif
         vec3 n = normalize(gl_FrontFacing ? vN : -vN);
         bool leaf = abs(vFlag - ${FLAG.LEAF.toFixed(2)}) < 0.02;
         bool bark = vFlag > 0.9;
@@ -1598,10 +1940,25 @@ export function createDragonObjectMaterial(U, o = {}) {
         t *= 1.0 - dpContact(vW.xz) * low;
         float rip = dpRipple(vW.xz, hash13(floor(vO * 7.0)));
         t = clamp(t + rip * 0.35, 0.0, 1.0);
-        vec3 L = ambientAt(N) + uMoonColor * (max(uMoonDir.y, 0.0) * 0.85 * sh) + PL; // (a cloud dims the tone only, as on the ground)
+        vec3 L = ambientAt(N) + uMoonColor * (max(uMoonDir.y, 0.0) * 0.85 * sh) + glassAt(vW, N) + PL; // (a cloud dims the tone only, as on the ground; glassAt: a set's windows in the sun)
         vec3 col = vCol * (0.2 + 1.5 * t + rip * 0.8) * L * ink;
+        float outA = leaf ? dpEncodeLeaf(t) : dpEncode(t);
+        if (uCinemaMat > 0.5) {
+          if (bark) {
+            float rootDark = smoothstep(0.0, 0.95, vO.y);
+            float tBark = clamp(t * mix(0.58, 1.12, rootDark) - deep * 0.32, 0.0, 1.0);
+            col = vCol * (0.20 + 1.65 * tBark + rip * 0.6) * L * 0.72;
+            outA = 0.83 + tBark * 0.11;
+          } else if (leaf) {
+            float tLeaf = clamp((t - 0.18) * 1.45 - deep * 0.55, 0.0, 1.0);
+            col = vCol * (0.08 + 1.75 * tLeaf + rip * 0.7) * L * 0.78;
+            outA = dpEncodeLeaf(tLeaf);
+          } else {
+            col = vCol * (0.25 + 1.42 * t + rip * 0.7) * L * max(ink, 0.9);
+          }
+        }
         col = applyFog(col, vW);
-        gl_FragColor = vec4(col, leaf ? dpEncodeLeaf(t) : dpEncode(t));
+        gl_FragColor = vec4(col, outA);
       }
     `;
   mat.userData.dragonPrint = { trees: T ? (o.trees ?? dpTreesLook()) : '0', props: P ? (o.props ?? dpPropsLook()) : '0' };
@@ -1625,6 +1982,9 @@ function hangUniforms(U, h) {
 /** Kick slots in uHangKick (world/hang.js writes them) x 2 vec4 each: (x, z, t0, amp rad), (reach m, decay 1/s, rate rad/s, speed m/s). */
 export const HANG_KICKS = 2;
 export const HANG_KICK_LEN = HANG_KICKS * 2;
+/** The air waves of a boss's blows through the dense grove (`push` materials; sheathed/fan.js): 2 vec4 each. */
+export const AIR_WAVES = 4;
+export const AIR_WAVE_LEN = AIR_WAVES * 2;
 
 /**
  * What hangs answers the wind (prop art with `hang`; world/hang.js): `aHang` x = m below the line the
@@ -1782,7 +2142,7 @@ export function createCarvedGlyphMaterial(U, o = {}) {
       ...scriptUniforms(U),
       ...(dpLook ? dpFloorUniforms(dpLook, o.dp, pitch) : {}),
     },
-    defines: { DP_FLOOR: dpLook },
+    defines: { DP_FLOOR: dpLook, ...(dpLook ? { DP_FLOOR_BAKE: 0 } : {}), ...(o.fadeNearPlayer ? { FADE_NEAR_PLAYER: 1 } : {}), ...(o.clipPlane ? { USE_CLIP_PLANE: 1 } : {}) },
     vertexShader: /* glsl */ `
       ${SCRIPT_VERT}
       attribute vec3 aCol;
@@ -1864,6 +2224,10 @@ export function createCarvedGlyphMaterial(U, o = {}) {
       float pick4(vec4 g, float k) { return k < 0.5 ? g.x : k < 1.5 ? g.y : k < 2.5 ? g.z : g.w; }
 
       void main() {
+#ifdef USE_CLIP_PLANE
+        if (dot(vec4(vW, 1.0), uClipPlane) < 0.0) discard;
+#endif
+#ifdef FADE_NEAR_PLAYER
         if (uFadeOn > 0.5) {
           vec2 sp = gl_FragCoord.xy / uResolution;
           vec2 d = (sp - uPlayerScreen.xy) * vec2(uResolution.x / uResolution.y, 1.0);
@@ -1873,6 +2237,7 @@ export function createCarvedGlyphMaterial(U, o = {}) {
             if (bayer4(gl_FragCoord.xy * 0.5) < t * 0.92) discard;
           }
         }
+#endif
         vec3 n = normalize(gl_FrontFacing ? vN : -vN);
 #if DP_FLOOR > 0
         ${DP_FLOOR_MAIN}
@@ -1966,6 +2331,8 @@ export function createCarvedGlyphMaterial(U, o = {}) {
         float low = 1.0 - smoothstep(0.3, 1.4, vW.y);
         col *= 1.0 - sc.x * 0.55 * low;
         col += vec3(1.0, 0.28, 0.04) * sc.y * sc.y * low * (0.08 + 0.5 * m);
+        float wetS = uWaterLevel > -100.0 ? (1.0 - smoothstep(uWaterLevel - 0.12, uWaterLevel + 0.35, vW.y)) : 0.0;
+        col *= 1.0 - wetS * 0.42;
         if (sk > 0.0) col = mix(col, SCRIPT_GREEN * luma(col) * 1.4, min(sk, 1.0) * 0.6);
         col = applyFog(col, vW);
         gl_FragColor = vec4(col, 0.0);

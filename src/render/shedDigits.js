@@ -43,6 +43,9 @@ export class ShedDigits {
     this.iPos = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3).setUsage(THREE.DynamicDrawUsage);
     this.iData = new THREE.InstancedBufferAttribute(new Float32Array(max * 2), 2).setUsage(THREE.DynamicDrawUsage);
     this.iColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    this._rPos = { start: 0, count: 0 };
+    this._rData = { start: 0, count: 0 };
+    this._rColor = { start: 0, count: 0 };
     geo.setAttribute('iPos', this.iPos);
     geo.setAttribute('iData', this.iData);
     geo.setAttribute('iColor', this.iColor);
@@ -120,16 +123,57 @@ export class ShedDigits {
     this.mesh = new THREE.Mesh(geo, this.material);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = -5; // over the fire's letters, under the sparks
+    // keep visible until rendered once so WebGL2 compiles the program on frame 1 (ADR-317)
+    this._drawn = false;
+    this.mesh.onAfterRender = () => {
+      this._drawn = true;
+      delete this.mesh.onAfterRender;
+    };
     P?.registerParticles?.(this);
 
-    // a landed cut on a boss in the dragon look knocks its letters loose
+function defaultBossShed(boss) {
+  const id = String(boss?.bossId ?? boss?.name ?? '').toLowerCase();
+  if (id.includes('starless') || id.includes('nihil')) {
+    return { ink: [0.32, 0.34, 0.44], rim: [0.76, 0.72, 0.96], ember: [0.96, 0.32, 0.24], embers: 0.28, rims: 0.32 };
+  }
+  if (id.includes('disciple') || id.includes('ash')) {
+    return { ink: [0.46, 0.42, 0.38], rim: [0.88, 0.80, 0.68], ember: [1.35, 0.52, 0.16], embers: 0.32, rims: 0.24 };
+  }
+  if (id.includes('fox') || id.includes('wen')) {
+    return { ink: [0.54, 0.26, 0.18], rim: [1.05, 0.58, 0.28], ember: [1.45, 0.82, 0.22], embers: 0.35, rims: 0.26 };
+  }
+  if (id.includes('sheath') || id.includes('lu')) {
+    return { ink: [0.30, 0.38, 0.52], rim: [0.72, 0.84, 0.98], ember: [0.85, 0.92, 1.15], embers: 0.18, rims: 0.34 };
+  }
+  if (id.includes('woken') || id.includes('xin')) {
+    return { ink: [0.22, 0.30, 0.24], rim: [0.48, 0.95, 0.62], ember: [0.24, 1.35, 0.52], embers: 0.34, rims: 0.30 };
+  }
+  if (id.includes('halcyon')) {
+    return { ink: [0.28, 0.38, 0.62], rim: [0.86, 0.32, 0.34], ember: [1.45, 0.28, 0.24], embers: 0.30, rims: 0.28 };
+  }
+  if (id.includes('untouched') || id.includes('bai')) {
+    return { ink: [0.36, 0.42, 0.54], rim: [0.68, 0.82, 1.05], ember: [0.42, 0.92, 1.45], embers: 0.30, rims: 0.30 };
+  }
+  if (id.includes('ascendant') || id.includes('tian')) {
+    return { ink: [0.58, 0.44, 0.20], rim: [1.12, 0.88, 0.36], ember: [1.55, 1.12, 0.32], embers: 0.36, rims: 0.26 };
+  }
+  if (id.includes('saint') || id.includes('anselm')) {
+    return { ink: [0.44, 0.46, 0.50], rim: [0.96, 0.72, 0.34], ember: [1.45, 0.66, 0.18], embers: 0.30, rims: 0.28 };
+  }
+  return { ink: [0.36, 0.40, 0.48], rim: [0.78, 0.82, 0.92], ember: [1.25, 0.55, 0.22], embers: 0.25, rims: 0.24 };
+}
+
+    // a landed cut on a boss knocks its own letters loose along the blade's sweep (P4)
     game.events?.on?.('player:hitDragon', (d) => {
-      const look = this.game.dragon?.shed, p = d?.point;
+      const look = this.game.dragon?.shed ?? (this.game.dragon ? defaultBossShed(this.game.dragon) : null), p = d?.point;
       if (!look || !p || d.guarded || !Number.isFinite(p.x + p.y + p.z)) return;
-      // they fly off the body where the eye can follow them: toward the side the blow came from
-      // and toward the camera (a letter that flies into the body is lost among its letters)
+      // they fly off the body where the eye can follow them: toward the blade's sweep, striker & camera
       const h = this.game.player?.position, c = this.game.camera?.position;
       let dx = 0, dz = 0;
+      if (d?.dir && Number.isFinite(d.dir.x + d.dir.z)) {
+        dx += d.dir.x * 1.15;
+        dz += d.dir.z * 1.15;
+      }
       if (h) {
         const l = Math.hypot(h.x - p.x, h.z - p.z) || 1;
         dx += (h.x - p.x) / l;
@@ -146,7 +190,41 @@ export class ShedDigits {
         dz /= l;
       } else dx = dz = 0;
       const light = d.kind === 'flurry' && !d.heavy;
-      this.burst(p.x, p.y, p.z, dx, dz, light ? 4 : d.heavy || d.crit ? 20 : 12, look);
+      const splitCut = d.heavy || d.crit || d.weight === 'slam' || d.weight === 'cleave' || d.weight === 'execute';
+      if (splitCut && !light) {
+        // Split-letter cut (P4): shear digits symmetrically across both flanks of the cut plane
+        const px = -dz, pz = dx;
+        this.burst(p.x + px * 0.16, p.y + 0.08, p.z + pz * 0.16, px * 0.72 + dx * 0.68, pz * 0.72 + dz * 0.68, 11, look);
+        this.burst(p.x - px * 0.16, p.y - 0.04, p.z - pz * 0.16, -px * 0.72 + dx * 0.68, -pz * 0.72 + dz * 0.68, 11, look);
+      } else {
+        this.burst(p.x, p.y, p.z, dx, dz, light ? 4 : d.heavy || d.crit ? 20 : 12, look);
+      }
+    });
+
+    // executions / phase-breaking deathblows split letters outward from the wound (P4)
+    game.events?.on?.('dragon:plunged', (d) => {
+      if (!d?.execution && !d?.deathblow) return;
+      const dr = this.game.dragon;
+      if (!dr || dr.isTesting) return;
+      const pos = dr.position ?? this.game.player?.position;
+      if (!pos || !Number.isFinite(pos.x + pos.z)) return;
+      const look = dr.shed ?? defaultBossShed(dr);
+      const yaw = this.game.player?.yaw ?? 0;
+      const dx = Math.sin(yaw), dz = Math.cos(yaw), px = -dz, pz = dx;
+      this.burst(pos.x + px * 0.2, (pos.y ?? 0) + 1.2, pos.z + pz * 0.2, dx * 0.7 + px * 0.7, dz * 0.7 + pz * 0.7, 12, look);
+      this.burst(pos.x - px * 0.2, (pos.y ?? 0) + 1.2, pos.z - pz * 0.2, dx * 0.7 - px * 0.7, dz * 0.7 - pz * 0.7, 12, look);
+    });
+
+    // killing cut splits a spray of the defeated boss's own digits outward along the final blow (P4)
+    game.events?.on?.('dragon:death', () => {
+      const dr = this.game.dragon;
+      if (!dr || dr.isTesting) return;
+      const pos = dr.position ?? this.game.player?.position;
+      if (!pos || !Number.isFinite(pos.x + pos.z)) return;
+      const look = dr.shed ?? defaultBossShed(dr);
+      const yaw = this.game.player?.yaw ?? 0;
+      const dx = Math.sin(yaw), dz = Math.cos(yaw);
+      this.burst(pos.x, (pos.y ?? 0) + 1.35, pos.z, dx, dz, 32, look);
     });
   }
 
@@ -204,6 +282,18 @@ export class ShedDigits {
   clear() {
     this.count = 0;
     this.geometry.instanceCount = 0;
+    if (this._drawn) this.mesh.visible = false;
+  }
+
+  _uploadRange(attr, range, count) {
+    range.start = 0;
+    range.count = count * attr.itemSize;
+    const R = attr.updateRanges;
+    if (R.length !== 1 || R[0] !== range) {
+      R.length = 0;
+      R.push(range);
+    }
+    attr.needsUpdate = true;
   }
 
   update(dt) {
@@ -234,6 +324,10 @@ export class ShedDigits {
       w++;
     }
     this.count = w;
+    this.geometry.instanceCount = w;
+    this.mesh.visible = w > 0 || !this._drawn;
+    if (w === 0) return;
+
     const P = this.iPos.array, D = this.iData.array, C = this.iColor.array;
     for (let i = 0; i < w; i++) {
       const k = i * FIELDS;
@@ -246,7 +340,8 @@ export class ShedDigits {
       C[i * 4] = d[k + 9] * lit; C[i * 4 + 1] = d[k + 10] * lit; C[i * 4 + 2] = d[k + 11] * lit;
       C[i * 4 + 3] = left < 0.4 ? left / 0.4 : 1; // the last 0.4 s it fades
     }
-    this.geometry.instanceCount = w;
-    this.iPos.needsUpdate = this.iData.needsUpdate = this.iColor.needsUpdate = true;
+    this._uploadRange(this.iPos, this._rPos, w);
+    this._uploadRange(this.iData, this._rData, w);
+    this._uploadRange(this.iColor, this._rColor, w);
   }
 }

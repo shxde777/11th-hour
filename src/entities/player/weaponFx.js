@@ -1,6 +1,8 @@
 import { clamp, lerp } from '../../core/math.js';
 import { mageSynergy } from './gear/mage.js';
-import { triggerWeaponAbility, updateWeaponAbilities, clearWeaponAbilities, spawnSwingStyleFx } from './weaponAbilities.js';
+import {
+  ELDER_SPELLS, ELDER_SPELL_IDS, resolveWeaponMoveset, castElderSpell, triggerWeaponAbility, updateWeaponAbilities, clearWeaponAbilities, spawnSwingStyleFx, spawnNovaBurst,
+} from './weaponAbilities.js';
 
 // Combat effects, status engines, and pooled ASCII spell projectiles driven by the equipped
 // weapon and Mage gear synergy. Uses private PRNG streams and pre-allocated pools so combat stays
@@ -66,9 +68,27 @@ export class PlayerWeaponEffects {
       glyphs: '*+~·',
       color: [0.65, 1.45, 3.0],
       colorEnd: [0.35, 0.18, 1.4],
+      gravity: 0,
+      homing: 0,
+      explodeColor: null,
+      spawnZone: null,
     }));
+    this.activeSpell = 'auto';
     this._stats = { ...DEFAULT_STATS };
     this.syncRig();
+  }
+
+  /** Set or cycle the memorized Elden Ring spell for Wands, Staves & Sacred Seals (`auto` = native combo). */
+  setActiveSpell(spellId = 'auto') {
+    const id = ELDER_SPELL_IDS.includes(spellId) ? spellId : 'auto';
+    this.activeSpell = id;
+    return this.activeSpell;
+  }
+
+  cycleSpell(step = 1) {
+    const idx = ELDER_SPELL_IDS.indexOf(this.activeSpell);
+    const next = ELDER_SPELL_IDS[((idx < 0 ? 0 : idx) + step + ELDER_SPELL_IDS.length) % ELDER_SPELL_IDS.length];
+    return this.setActiveSpell(next);
   }
 
   /** Recompute weapon + Mage armor synergy stats cleanly whenever rig/loadout rebuilds. */
@@ -103,6 +123,7 @@ export class PlayerWeaponEffects {
     s.trailColor = w?.trailColor ?? null;
     s.palette = w?.palette ?? null;
     s.summary = w?.summary ?? '';
+    this._moveset = resolveWeaponMoveset(s);
     if (this.p?.fx) {
       const tp = w?.trailPal ?? w?.palette?.trailPal ?? null;
       if (tp && Array.isArray(tp.core)) {
@@ -194,11 +215,21 @@ export class PlayerWeaponEffects {
     }
   }
 
-  /** Launch deterministic ASCII magic bolts/orbs & signature per-weapon swing FX on swing start. */
+  /** Launch deterministic ASCII magic bolts/orbs, Elden Ring spells & signature per-weapon swing FX on swing start. */
   onSwingStarted(def, charge = 0, atk = null) {
     const C = this._stats.caster;
     if (!def) return;
     spawnSwingStyleFx(this, this._stats.style, def);
+
+    const isCaster = !!(C || this._stats.category === 'mage' || this._stats.category === 'faith');
+    const overrideSpell = isCaster && this.activeSpell && this.activeSpell !== 'auto' ? this.activeSpell : null;
+    const defSpell = def.spell && ELDER_SPELLS[def.spell] && def.spell !== 'auto' ? def.spell : null;
+    const pickedSpell = overrideSpell ?? defSpell;
+    if (pickedSpell && castElderSpell(this, pickedSpell, charge, atk)) {
+      if (def.special === 'gravityPulse') triggerWeaponAbility(this, def, charge, atk);
+      return;
+    }
+
     if (!C) {
       triggerWeaponAbility(this, def, charge, atk);
       return;
@@ -221,10 +252,10 @@ export class PlayerWeaponEffects {
     }
 
     if (def.kind === 'cleave' || def.kind === 'slam' || def.heavy) {
-      const isCleave = def.kind === 'cleave';
+      const isCleave = def.kind === 'cleave' || def.damageMax != null;
       const baseDmg = isCleave && Array.isArray(C.cleaveDmg) ? lerp(C.cleaveDmg[0], C.cleaveDmg[1], clamp(charge, 0, 1)) : C.heavyDmg;
-      const count = C.kind === 'staff' ? (isCleave ? 3 : 2) : (def.combo >= 4 || def.special === 'salvo' || def.special === 'heavyCast' ? 3 : 1);
-      const spread = count === 1 ? 0 : count === 2 ? 0.18 : count === 3 ? 0.34 : 0.62;
+      const count = C.kind === 'staff' ? (isCleave ? 3 : 2) : C.kind === 'bow' ? (isCleave ? 5 : 3) : (def.combo >= 4 || def.special === 'salvo' || def.special === 'heavyCast' ? 3 : 1);
+      const spread = count === 1 ? 0 : count === 2 ? 0.18 : count === 3 ? 0.34 : 0.48;
       for (let i = 0; i < count; i++) {
         const ang = count === 1 ? yaw : yaw + lerp(-spread, spread, i / (count - 1));
         this._spawnBolt({
@@ -238,13 +269,14 @@ export class PlayerWeaponEffects {
           piercing: C.piercing || isCleave,
           spiritBonus: C.spiritBonus,
           combo: def.combo ?? 1,
-          size: C.kind === 'staff' ? 0.42 : 0.32,
+          size: C.kind === 'staff' ? 0.42 : C.kind === 'bow' ? 0.34 : 0.32,
           glyphs: C.glyphs,
           color: C.color,
           colorEnd: C.colorEnd,
         });
       }
       g.lights?.add?.({ x: sx, y: sy, z: sz, color: [C.color[0] * 0.45, C.color[1] * 0.45, C.color[2] * 0.45], intensity: 2.2, radius: 5.5, life: 0.25, fade: 0.18 });
+      p.combatVfx?.onSpellCast?.(def.special ?? C.kind ?? 'bolt', sx, sy, sz, sx, 0.08, sz, C.color, null);
     } else {
       const combo = Math.round(Number(def.combo) || 1);
       const count = def.special === 'glintTwin' || combo === 3 ? 2 : 1;
@@ -303,7 +335,7 @@ export class PlayerWeaponEffects {
     slot.active = true;
     slot.x = o.x; slot.y = o.y; slot.z = o.z;
     slot.vx = (dx / len) * o.speed;
-    slot.vy = (dy / len) * o.speed;
+    slot.vy = (dy / len) * o.speed + fin(o.vyAdd, 0);
     slot.vz = (dz / len) * o.speed;
     slot.life = 0;
     slot.maxLife = o.life;
@@ -323,6 +355,10 @@ export class PlayerWeaponEffects {
     slot.colorEnd = o.colorEnd;
     slot.lifesteal = fin(o.lifesteal, 0);
     slot.kind = o.kind ?? 'spell';
+    slot.gravity = fin(o.gravity, 0);
+    slot.homing = fin(o.homing, 0);
+    slot.explodeColor = o.explodeColor ?? null;
+    slot.spawnZone = o.spawnZone ?? null;
   }
 
   _updatePoison(dt) {
@@ -404,30 +440,67 @@ export class PlayerWeaponEffects {
         pr.active = false;
         continue;
       }
+      if (pr.gravity > 0) pr.vy -= pr.gravity * dt;
+      if (pr.homing > 0 && Array.isArray(spheres) && spheres.length) {
+        const tgt = this._nearestAimPoint(spheres, pr.x, pr.z);
+        if (tgt) {
+          const curSpd = Math.hypot(pr.vx, pr.vy, pr.vz) || 1;
+          const tdx = tgt.x - pr.x, tdy = tgt.y - pr.y, tdz = tgt.z - pr.z;
+          const tdl = Math.hypot(tdx, tdy, tdz) || 1;
+          const steer = clamp(pr.homing * dt, 0, 1);
+          pr.vx = lerp(pr.vx, (tdx / tdl) * curSpd, steer);
+          pr.vy = lerp(pr.vy, (tdy / tdl) * curSpd, steer);
+          pr.vz = lerp(pr.vz, (tdz / tdl) * curSpd, steer);
+        }
+      }
       pr.x += pr.vx * dt;
       pr.y += pr.vy * dt;
       pr.z += pr.vz * dt;
+      this.p?.combatVfx?.onProjectileTick?.(pr, dt);
+      if (pr.gravity > 0 && pr.y <= 0.14) {
+        pr.y = 0.14;
+        if (pr.explodeColor) spawnNovaBurst(this, pr.x, pr.y + 0.15, pr.z, pr.explodeColor, 2.2 + pr.splash * 0.65, pr.glyphs);
+        this.p?.combatVfx?.onImpactBlast?.(pr.x, pr.y, pr.z, 2.1 + (pr.splash ?? 0.6), pr.explodeColor ?? pr.color, pr.spawnZone ?? pr.kind ?? 'spell');
+        if (pr.spawnZone) {
+          this._abilityZones = this._abilityZones ?? [];
+          this._abilityZones.push({
+            kind: pr.spawnZone, x: pr.x, y: 0.25, z: pr.z,
+            radius: 2.3, life: 3.0, tickRate: 0.48, acc: 0.36,
+            damage: Math.max(8, Math.round(pr.damage * 0.28)),
+            color: pr.color, colorEnd: pr.colorEnd, glyphs: pr.glyphs,
+          });
+        }
+        pr.active = false;
+        continue;
+      }
       pr.fxT -= dt;
       if (add && pr.fxT <= 0) {
-        pr.fxT = 0.025;
-        const gi = Math.floor(rnd() * pr.glyphs.length);
-        add.spawn({
-          x: pr.x + R(-0.08, 0.08),
-          y: pr.y + R(-0.08, 0.08),
-          z: pr.z + R(-0.08, 0.08),
-          vx: -pr.vx * 0.06 + R(-0.4, 0.4),
-          vy: R(-0.2, 0.4),
-          vz: -pr.vz * 0.06 + R(-0.4, 0.4),
-          life: R(0.14, 0.24),
-          size: pr.size * R(0.75, 1.15),
-          sizeEnd: 0.05,
-          glyph: pr.glyphs[gi],
-          color: pr.color,
-          colorEnd: pr.colorEnd,
-          alpha: 0.95,
-          alphaEnd: 0,
-          flicker: 0.45,
-        });
+        const dense = pr.heavy || pr.explodeColor;
+        pr.fxT = dense ? 0.014 : 0.025;
+        const burst = dense ? 3 : 1;
+        for (let b = 0; b < burst; b++) {
+          const gi = Math.floor(rnd() * pr.glyphs.length);
+          const jx = b === 0 ? 0 : R(-0.18, 0.18);
+          const jy = b === 0 ? 0 : R(-0.18, 0.18);
+          const jz = b === 0 ? 0 : R(-0.18, 0.18);
+          add.spawn({
+            x: pr.x + jx,
+            y: pr.y + jy,
+            z: pr.z + jz,
+            vx: -pr.vx * 0.06 + R(-0.55, 0.55),
+            vy: R(-0.25, 0.55),
+            vz: -pr.vz * 0.06 + R(-0.55, 0.55),
+            life: R(0.16, 0.28),
+            size: pr.size * (b === 0 ? R(0.95, 1.35) : R(0.65, 1.05)),
+            sizeEnd: 0.06,
+            glyph: pr.glyphs[gi],
+            color: pr.color,
+            colorEnd: pr.colorEnd,
+            alpha: 0.98,
+            alphaEnd: 0,
+            flicker: 0.45,
+          });
+        }
       }
 
       if (!Array.isArray(spheres) || !spheres.length) continue;
@@ -479,6 +552,19 @@ export class PlayerWeaponEffects {
           p._guardGain?.(pr.heavy ? 8 : 4);
           p.tech?.gain?.(pr.spiritBonus);
           this.onHit(dealt, this._hitPt, this._hitDir, pr.heavy, null, dr);
+        }
+        if (pr.explodeColor) {
+          spawnNovaBurst(this, pr.x, pr.y, pr.z, pr.explodeColor, 2.1 + pr.splash * 0.65, pr.glyphs);
+        }
+        this.p?.combatVfx?.onImpactBlast?.(pr.x, pr.y, pr.z, 1.8 + (pr.splash ?? 0.6) * 0.85, pr.explodeColor ?? pr.color, pr.spawnZone ?? pr.kind ?? 'spell');
+        if (pr.spawnZone) {
+          this._abilityZones = this._abilityZones ?? [];
+          this._abilityZones.push({
+            kind: pr.spawnZone, x: pr.x, y: Math.max(0.25, pr.y * 0.35), z: pr.z,
+            radius: 2.4, life: 3.2, tickRate: 0.48, acc: 0.36,
+            damage: Math.max(8, Math.round(pr.damage * 0.28)),
+            color: pr.color, colorEnd: pr.colorEnd, glyphs: pr.glyphs,
+          });
         }
         if (add) {
           for (let k = 0; k < (pr.heavy ? 12 : 7); k++) {

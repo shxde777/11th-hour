@@ -37,6 +37,17 @@ export class CharacterPanel {
     this._buildSkillTree(this.rightCol);
 
     const foot = el('div', 'ab-char-foot', null, this.panel);
+    this.btnUpgradeWeapon = button(foot, 'ab-sbx-btn', () => {
+      const res = this.game?.progression?.upgradeWeapon?.();
+      if (res?.ok) {
+        this.game?.applyProgressionToPlayer?.();
+        this.game?.hud?.testingPanel?.refresh?.();
+      }
+      this.refresh();
+    });
+    this.btnUpgradeWeapon.textContent = 'FORGE WEAPON (+0)';
+    this.btnUpgradeWeapon.dataset.charAction = 'upgradeWeapon';
+
     this.btnRespec = button(foot, 'ab-sbx-btn', () => {
       this.game?.progression?.respec?.();
       this.game?.applyProgressionToPlayer?.();
@@ -163,9 +174,23 @@ export class CharacterPanel {
     };
     mk('LEVEL', `LV ${snap.level}`);
     mk('EXPERIENCE', `[${expBar}] ${snap.exp}/${snap.next} (${pct}%)`);
+    mk('ECHOES', `${snap.echoes ?? 0} ◈`, (snap.echoes ?? 0) > 0 ? 'hi' : '');
+    mk('WEAPON FORGE', `+${snap.weaponLevel ?? 0} (×${(D.weaponMult ?? 1).toFixed(2)})`);
     mk('STAT POINTS', String(snap.statPoints), snap.statPoints > 0 ? 'hi' : '');
     mk('SKILL POINTS', String(snap.skillPoints), snap.skillPoints > 0 ? 'hi' : '');
     mk('KILLS (MOB / BOSS)', `${snap.kills.mobs} / ${snap.kills.bosses}`);
+
+    if (this.btnUpgradeWeapon) {
+      const cost = snap.nextWeaponCost;
+      const wLv = snap.weaponLevel ?? 0;
+      if (cost == null) {
+        this.btnUpgradeWeapon.textContent = `WEAPON MAX (+${wLv})`;
+        this.btnUpgradeWeapon.disabled = true;
+      } else {
+        this.btnUpgradeWeapon.textContent = `FORGE WEAPON +${wLv + 1} (${cost} ◈)`;
+        this.btnUpgradeWeapon.disabled = (snap.echoes ?? 0) < cost;
+      }
+    }
 
     for (const [id, r] of Object.entries(this._attrEls)) {
       const v = snap.attrs[id] ?? r.def.base;
@@ -191,10 +216,12 @@ export class CharacterPanel {
       const p = this.game?.player;
       const wItem = p?.rig?.weaponItem;
       const wName = wItem ? String(wItem.name || '').replace(/\s*\([^)]*\)/g, '') : "Wanderer's Longsword";
+      const wLvTag = (snap.weaponLevel ?? 0) > 0 ? ` +${snap.weaponLevel}` : '';
       const maxHp = Math.round(p?.maxHp ?? (160 + D.maxHpBonus));
       const maxGd = Math.round(p?.maxGuard ?? (100 + D.maxGuardBonus));
+      const atkTotal = (D.meleeMult * (D.weaponMult ?? 1)).toFixed(2);
       this.combatStatsEl.textContent =
-        `${wName} · HP ${maxHp} · GD ${maxGd} · MELEE ×${D.meleeMult.toFixed(2)} · SPELL ×${D.spellMult.toFixed(2)} · FAITH ×${D.faithMult.toFixed(2)} · MOUNT ×${(D.mountMult ?? 1).toFixed(2)} · FLASKS ${5 + D.flaskBonus}`;
+        `${wName}${wLvTag} · HP ${maxHp} · GD ${maxGd} · ATK ×${atkTotal} (MELEE ×${D.meleeMult.toFixed(2)} · FORGE ×${(D.weaponMult ?? 1).toFixed(2)}) · SPELL ×${D.spellMult.toFixed(2)} · FAITH ×${D.faithMult.toFixed(2)} · MOUNT ×${(D.mountMult ?? 1).toFixed(2)} · FLASKS ${5 + D.flaskBonus}`;
     }
   }
 

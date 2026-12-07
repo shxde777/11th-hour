@@ -200,8 +200,8 @@ export class GamepadControls {
       if (dy) N.scroll(dy * 520 * Math.max(0, Math.min(0.1, Number.isFinite(realDt) ? realDt : 0)));
       return;
     }
-    const S = g.hud?.settingsUi;
-    if (S?.on) {
+    const S = g.hud?.settingsUi?.on ? g.hud.settingsUi : g.hud?.movesUi?.on ? g.hud.movesUi : null;
+    if (S) {
       inp.setPad('@pause', false);
       if (pressed(B.B) || pressed(B.START)) {
         S.close();
@@ -209,13 +209,13 @@ export class GamepadControls {
         return;
       }
       const list = S.navButtons ?? [];
-      this._useList('settings');
+      this._useList(S === g.hud?.movesUi ? 'moves' : 'settings');
       if (this.focus < 0 || this.focus >= list.length) this.focus = 0;
       const step = this._navStep(realDt, this.eff[B.UP] || ly < -0.5, this.eff[B.DOWN] || ly > 0.5);
       if (step && list.length) this.focus = (this.focus + step + list.length) % list.length;
       this._showFocus(list);
       const dx = pressed(B.LEFT) ? -1 : pressed(B.RIGHT) ? 1 : 0;
-      if (dx && list[this.focus] && S.stepValue?.(list[this.focus], dx)) {
+      if (dx && list[this.focus] && (S.stepValue?.(list[this.focus], dx) || S.stepButton?.(list[this.focus], dx))) {
         this._blockHeld();
         return;
       }
@@ -376,7 +376,7 @@ export class GamepadControls {
   _pauseButtons() {
     const list = this.game.hud?.pauseUi?.buttons ?? [];
     const touch = !!this.game.touch?.active;
-    return list.filter((b) => b && (touch || !b.classList?.contains('tp-only')));
+    return list.filter((b) => b && (touch || !b.classList?.contains('tp-only')) && !b.closest?.('.ab-pause-more:not(.on)'));
   }
 
   _stageButtons() {

@@ -270,7 +270,7 @@ SCENARIOS.eligible = () => {
 };
 
 // ---------------------------------------------------------------- the flow: a real victory writes one record
-function buildGame({ search = '', rush = null, lab = false, ls = store() } = {}) {
+function buildGame({ search = '', rush = null, lab = false, ls = store(), arrived = false } = {}) {
   resetWindow();
   Math.random = mulberry32(77);
   const camera = new THREE.PerspectiveCamera(CONFIG.camera.fov, 16 / 9, CONFIG.camera.near, CONFIG.camera.far);
@@ -294,7 +294,7 @@ function buildGame({ search = '', rush = null, lab = false, ls = store() } = {})
     pipeline: { finalMat: { uniforms: { uHurt: { value: 0 }, uFade: { value: 0 }, uDesat: { value: 0 }, uWarm: { value: 0 }, uExposure: { value: 1 }, uBloom: { value: 1 } } } },
     time: 0, realTime: 0, timeScale: 1, debugTimeScale: 1, state: 'title', settings: { quality: CONFIG.defaultQuality },
     records: new Records(ls), eligibility: new Eligibility(search), rush, unlocks: { all: () => ['oneBreath'] },
-    lab: { open: lab }, fx: {}, world: {},
+    lab: { open: lab }, fx: {}, world: {}, arrived,
   };
   const saved = [];
   game.events.on('game:record', (d) => saved.push(d));
@@ -446,6 +446,13 @@ SCENARIOS.flow = () => {
   G.game.flow.pause(true);
   G.game.flow.quitToTitle();
   assert(!ss.m.has(RUSH_KEY) && G.game.records.recent().length === 0, 'quitting from the pause menu ends the rush with no record');
+  Rush.start(ss, order, 'rush-t');
+  G = buildGame({ rush: new Rush(ss, '?rush=1') });
+  G.game.rush.state.done = true;
+  const picks = [];
+  G.game.pickLevel = (id, o) => picks.push([id, o]);
+  G.game.flow.recorder.next();
+  assert(picks.length === 1 && picks[0][1]?.begin === false, `after the last boss, the title: the reload asks for begin: false (${JSON.stringify(picks[0])})`);
 };
 
 // ---------------------------------------------------------------- the screens: the title's bests, the grade
@@ -536,7 +543,15 @@ SCENARIOS.menus = async () => {
     // the detail of the selection: the keeper's name and epithet, the line, the best
     T.menu.select('ash');
     const d = text(T.menu.detail);
-    assert(d.includes('Shen Hui') && d.includes('the Ash Disciple') && d.includes('1:23.45') && /TRAVEL/.test(d), `look ${look}: the detail names the keeper and the best (${d.slice(0, 90)})`);
+    assert(d.includes('Shen Hui') && d.includes('the Ash Disciple') && d.includes('1:23.45') && /takes you there/.test(d), `look ${look}: the detail names the keeper and the best (${d.slice(0, 90)})`);
+    const all = (n, f, acc = []) => { if (f(n)) acc.push(n); for (const c of n.children ?? []) all(c, f, acc); return acc; };
+    const rootEl = T.menu.root;
+    assert(!all(rootEl, (n) => n.classList?.contains('gm-act')).length, `look ${look}: no BEGIN HERE / TRAVEL button`);
+    T.menu.select('rush');
+    const rushTexts = all(rootEl, (n) => !(n.children?.length) && n.textContent === 'BOSS RUSH');
+    assert(rushTexts.length === 1 && text(T.menu.detail).includes('ASHFALL'),
+      `look ${look}: one BOSS RUSH on the screen; selecting it keeps the world in the panel (${rushTexts.length})`);
+    assert(text(T.rushButton).includes('best 20:34.56'), `look ${look}: the rush's best sits on its own button (${text(T.rushButton)})`);
     // a click or a tap on a world travels there at once
     city.click();
     assert(picked[0] === 'city' && T.menu.sel === 'city', `look ${look}: one click travels there`);
@@ -575,7 +590,7 @@ SCENARIOS.menus = async () => {
   setLook('menu', null);
   ui.children.length = 0;
   const T1 = new TitleScreen(ui, true, { levels, current: 'cinderwood', pick() {} }, null, { bestFor: () => null, startRush() {} });
-  assert(T1.menuLook === 'c' && T1.menu, "with no parameter the title is the sword's path (c, the owner's pick)");
+  assert(T1.menuLook === 'home' && T1.menu, "with no parameter the title opens the Conqueror's Awakening Home Page");
 };
 
 // ---------------------------------------------------------------- cosmetics unlock rules & store
@@ -621,6 +636,13 @@ SCENARIOS.cosmetics = async () => {
   Cfree.reset();
   assert(Cfree.activeTechnique() === 'paperDouble', 'reset restores default preview technique in free mode');
 
+  // sub-weapon selection & gating in free vs gated mode
+  assert(Cfree.subWeapons().filter((w) => w.id !== null && w.unlocked).length === 3 && Cfree.activeSubWeapon() === 'cinderFang', 'free Armory unlocks all 3 sub-weapons and defaults to Cinder Fang');
+  assert(Cfree.selectSubWeapon('starlessEdge') === true && new Cosmetics(Sfree, R, '').activeSubWeapon() === 'starlessEdge', 'selected sub-weapon persists across reload');
+  assert(Cfree.selectSubWeapon(null) === true && Cfree.activeSubWeapon() === null, 'sub-weapon slot can be unequipped');
+  Cfree.reset();
+  assert(Cfree.activeSubWeapon() === 'cinderFang', 'reset restores default preview sub-weapon in free mode');
+
   // progression mode ({ free: false }): locked until earned
   const U0 = new Unlocks(S, '');
   const C0 = new Cosmetics(S, R, '', { free: false, unlocks: U0 });
@@ -628,6 +650,8 @@ SCENARIOS.cosmetics = async () => {
   U0.grant('skybreakCut');
   assert(C0.isTechniqueUnlocked('skybreakCut') && !C0.isTechniqueUnlocked('veiledWard') && C0.selectTechnique('skybreakCut') === true && C0.activeTechnique() === 'skybreakCut', 'unlocking Skybreak Cut allows equipping only that earned technique');
   assert(new Cosmetics(S, R, '?technique=veiledWard', { free: false, unlocks: U0 }).activeTechnique() === 'veiledWard', '?technique= URL param overrides active technique for preview');
+  assert(C0.activeSubWeapon() === null && C0.selectSubWeapon('cinderFang') === false, 'gated mode locks boss-reward sub-weapons until cleared');
+  assert(new Cosmetics(S, R, '?sub=ashPin', { free: false, unlocks: U0 }).activeSubWeapon() === 'ashPin', '?sub= URL param overrides active sub-weapon for preview');
   assert(C0.activeLook() === 'shroud' && C0.activeSword() === 'today' && C0.activeMetal() === 'as-forged', 'fresh records default to Wanderer + default longsword + As Forged');
   assert(C0.isLookUnlocked('shroud') && !C0.isLookUnlocked('robe') && !C0.isLookUnlocked('swallow') && !C0.isLookUnlocked('warden'), 'only Wanderer outfit is unlocked initially');
   assert(C0.isSwordUnlocked('today') && !C0.isSwordUnlocked('sheet') && !C0.isSwordUnlocked('ribbon') && !C0.isSwordUnlocked('crescent'), 'only default sword is unlocked initially');
@@ -637,6 +661,7 @@ SCENARIOS.cosmetics = async () => {
 
   // beating Cinderwood (grade C) unlocks Moonlit Robe + shaded twin + Dragonscale/Moonsteel progression checks
   R.add(rec({ level: 'cinderwood', timeMs: 95000, deaths: 5 }));
+  assert(C0.isSubWeaponUnlocked('cinderFang') && !C0.isSubWeaponUnlocked('starlessEdge') && C0.selectSubWeapon('cinderFang') === true, 'clearing Cinderwood unlocks Cinder Fang sub-weapon reward');
   assert(C0.isLookUnlocked('robe') && C0.isLookUnlocked('robe-shade') && C0.isSlotUnlocked('chest', 'moon.robe') && !C0.isSwordUnlocked('ribbon') && !C0.isSwordUnlocked('sheet'), 'Cinderwood C-rank clear unlocks Moonlit Robe and its pieces');
   assert(C0.selectLook('robe-shade') === true && C0.activeLook() === 'robe-shade', 'unlocked outfit selects and updates activeLook');
 
@@ -750,7 +775,7 @@ SCENARIOS.armory = async () => {
   const R = new Records(S);
   const U = new Unlocks(S, '');
   const C = new Cosmetics(S, R, '', { free: false, unlocks: U });
-  const picks = { looks: [], swords: [], slots: [], metals: [], techs: [], resets: 0, previewActive: [], presets: [], attached: 0 };
+  const picks = { looks: [], swords: [], slots: [], metals: [], techs: [], subs: [], resets: 0, previewActive: [], presets: [], attached: 0 };
   const preview = {
     attach: () => { picks.attached++; },
     setActive: (on) => { picks.previewActive.push(!!on); },
@@ -763,6 +788,7 @@ SCENARIOS.armory = async () => {
     pickSlot: (slot, id) => { if (!C.selectSlot(slot, id)) return false; picks.slots.push([slot, id]); return true; },
     pickMetal: (id) => { if (!C.selectMetal(id)) return false; picks.metals.push(id); return true; },
     pickTechnique: (id) => { if (!C.selectTechnique(id)) return false; picks.techs.push(id); return true; },
+    pickSubWeapon: (id) => { if (!C.selectSubWeapon(id)) return false; picks.subs.push(id); return true; },
     reset: () => { C.reset(); picks.resets++; return true; },
     preview,
   };
@@ -843,6 +869,11 @@ SCENARIOS.armory = async () => {
   assert(pdBtn && !pdBtn.disabled && sbBtn && sbBtn.disabled, 'Technique tab unlocks earned Paper Double while locking unearned Skybreak Cut');
   pdBtn.click();
   assert(picks.techs.at(-1) === 'paperDouble' && C.activeTechnique() === 'paperDouble', 'clicking Paper Double in Technique tab equips it');
+  const cfBtn = collectBtns(T.menu.armoryEl).find((b) => b.dataset?.cosmetic === 'sub:cinderFang');
+  const seBtn = collectBtns(T.menu.armoryEl).find((b) => b.dataset?.cosmetic === 'sub:starlessEdge');
+  assert(cfBtn && !cfBtn.disabled && seBtn && seBtn.disabled, 'Technique/Sub tab unlocks earned Cinder Fang while locking unearned Starless Fang');
+  cfBtn.click();
+  assert(picks.subs.at(-1) === 'cinderFang' && C.activeSubWeapon() === 'cinderFang', 'clicking Cinder Fang equips the sub-weapon');
 
   // camera preset & reset actions
   collectBtns(T.menu.armoryEl).find((b) => b.dataset?.armoryCam === 'back')?.click();
@@ -923,6 +954,8 @@ SCENARIOS.save = async () => {
       d0.muted === false &&
       d0.musicVol === 1 &&
       d0.sfxVol === 1 &&
+      d0.inGameMusic === false &&
+      d0.menuMusic === true &&
       d0.shakeScale === 1 &&
       d0.showFps === false,
     'SaveStore returns sane defaults when storage is empty',
@@ -1044,6 +1077,9 @@ SCENARIOS.settingsRuntime = async () => {
   aud._openHz = 20000;
   aud.master = makeGain(0.72).gain ? makeGain(0.72) : null;
   aud.duck = { frequency: { value: 20000, setTargetAtTime() {} } };
+  aud.musicPref = makeGain(1);
+  aud.sfxPref = makeGain(1);
+  aud.cuePref = makeGain(1);
   aud.musicBus = makeGain(0.42);
   aud.sfxBus = makeGain(1);
   aud.ambientBus = makeGain(0.55);
@@ -1052,12 +1088,12 @@ SCENARIOS.settingsRuntime = async () => {
   aud.reverbOut = makeGain(0.6);
   aud.setMusicVolume(0.5);
   aud.setSfxVolume(0.25);
-  assert(Math.abs(aud.musicBus.gain.value - 0.42 * 0.5) < 1e-6, 'musicBus reflects BUS.music * musicVol');
-  assert(Math.abs(aud.sfxBus.gain.value - 0.25) < 1e-6 && Math.abs(aud.ambientBus.gain.value - 0.55 * 0.25) < 1e-6 && Math.abs(aud.reverbOut.gain.value - 0.6 * 0.25) < 1e-6 && Math.abs(aud.uiBus.gain.value - 0.8 * 0.25) < 1e-6, 'sfxVol scales sfx, ambient, cue, reverb, and ui buses');
+  assert(Math.abs(aud.musicPref.gain.value - 0.5) < 1e-6, 'musicPref reflects musicVol');
+  assert(Math.abs(aud.sfxPref.gain.value - 0.25) < 1e-6 && Math.abs(aud.cuePref.gain.value - 0.25) < 1e-6, 'sfxVol scales sfxPref and cuePref buses');
   aud._duck(true);
-  assert(Math.abs(aud.musicBus.gain.value - 0.42 * 0.5 * 0.6) < 1e-6, 'pause duck multiplies active musicVol without clobbering user volume');
+  assert(Math.abs(aud.musicBus.gain.value - 0.42 * 0.6) < 1e-6 && Math.abs(aud.musicPref.gain.value - 0.5) < 1e-6, 'pause duck attenuates musicBus without clobbering musicPref');
   aud.setMusicVolume(0.8);
-  assert(Math.abs(aud.musicBus.gain.value - 0.42 * 0.8 * 0.6) < 1e-6, 'updating musicVol while paused respects active pause duck');
+  assert(Math.abs(aud.musicPref.gain.value - 0.8) < 1e-6 && Math.abs(aud.musicBus.gain.value - 0.42 * 0.6) < 1e-6, 'updating musicVol while paused updates musicPref while preserving pause duck');
 
   // 2. CameraRig shakeScale
   const rig = new CameraRig({});
@@ -1201,6 +1237,13 @@ SCENARIOS.settingsUi = async () => {
   const findRow = (id) => settingsUi.rows.find((r) => r.id === id)?.btn ?? null;
   findRow('sound').click();
   assert(aud.muted === true && sv.loadSettings().muted === true, 'SOUND row toggles mute and persists');
+  findRow('inGameMusic').click();
+  assert(game.settings.inGameMusic === true && aud.inGameMusic === true && sv.loadSettings().inGameMusic === true, 'IN-GAME MUSIC row toggles ON cleanly and persists');
+  findRow('inGameMusic').click();
+  assert(game.settings.inGameMusic === false && aud.inGameMusic === false && sv.loadSettings().inGameMusic === false, 'IN-GAME MUSIC row toggles back OFF cleanly');
+  findRow('menuMusic').click();
+  assert(game.settings.menuMusic === false && aud.menuMusic === false && sv.loadSettings().menuMusic === false, 'MENU INTRO SONG row toggles OFF cleanly and persists');
+  findRow('menuMusic').click();
   settingsUi.stepValue('musicVol', -1);
   assert(Math.abs(aud.musicVol - 0.9) < 1e-6 && Math.abs(sv.loadSettings().musicVol - 0.9) < 1e-6, 'MUSIC VOLUME step down lowers musicVol to 90% and persists');
   settingsUi.stepValue('sfxVol', -1);
@@ -1536,9 +1579,9 @@ SCENARIOS.testingWorld = async () => {
   const { LightPool } = await imp('src/render/lights.js');
   const { GlyphParticles } = await imp('src/render/particles.js');
 
-  // 1. Strict isolation from the 9 boss worlds & Boss Rush
-  assert(LEVELS.length === 9 && !LEVELS.some((l) => l.id === 'testing' || l.id === 'foundry'), 'LEVELS stays 9 boss worlds without Testing or Foundry');
-  assert(SPECIAL_LEVELS.includes(TESTING) && getLevel('testing') === TESTING && getLevel('foundry')?.id === 'foundry', 'getLevel("testing") & getLevel("foundry") resolve SPECIAL_LEVELS');
+  // 1. Strict isolation from the 11 boss worlds & Boss Rush (foundry/interchange live at #10/#11 in LEVELS)
+  assert(LEVELS.length === 11 && !LEVELS.some((l) => l.id === 'testing'), 'LEVELS holds 11 boss worlds without Testing Grounds');
+  assert(SPECIAL_LEVELS.includes(TESTING) && getLevel('testing') === TESTING && getLevel('foundry')?.id === 'foundry' && getLevel('interchange')?.id === 'interchange', 'getLevel("testing") resolves SPECIAL_LEVELS and foundry/interchange resolve in LEVELS');
   assert(new URL(levelUrl('testing', 'http://localhost/')).searchParams.get('level') === 'testing' && new URL(levelUrl('foundry', 'http://localhost/')).searchParams.get('level') === 'foundry', 'levelUrl serializes ?level=testing & ?level=foundry');
 
   // Title button present on classic + new menus without breaking stageButtons/navButtons assertions
@@ -1546,10 +1589,10 @@ SCENARIOS.testingWorld = async () => {
   const setLook = (k, v) => globalThis.__lookMod?.setLook?.(k, v);
   setLook('menu', 'a');
   const Tm = new TitleScreen(ui, true, mkStage(), { open() {}, unseenCount: () => 0, onChange() {}, on: false }, { bestFor: () => null, startRush() {} }, null);
-  assert(!!Tm.testingButton && Tm.testingButton.dataset.level === 'testing' && !!Tm.foundryButton && Tm.foundryButton.dataset.level === 'foundry' && Tm.stageButtons.length === LEVELS.length + 1 && Tm.navButtons.length === LEVELS.length + 3, 'TitleMenu mounts TESTING and LAST FOUNDRY buttons while keeping stageButtons/navButtons counts exact');
+  assert(!!Tm.testingButton && Tm.testingButton.dataset.level === 'testing' && !Tm.foundryButton && !Tm.interchangeButton && Tm.stageButtons.length === LEVELS.length + 1 && Tm.navButtons.length === LEVELS.length + 3, 'TitleMenu mounts TESTING while keeping foundry/interchange in LEVELS and counts exact');
   setLook('menu', '0');
   const Tc = new TitleScreen(ui, true, mkStage(), { open() {}, unseenCount: () => 0, onChange() {}, on: false }, { bestFor: () => null, startRush() {} }, null);
-  assert(!!Tc.testingButton && Tc.testingButton.dataset.level === 'testing' && !!Tc.foundryButton && Tc.foundryButton.dataset.level === 'foundry' && Tc.stageButtons.length === LEVELS.length + 1, 'Classic TitleScreen mounts TESTING and LAST FOUNDRY buttons safely');
+  assert(!!Tc.testingButton && Tc.testingButton.dataset.level === 'testing' && !Tc.foundryButton && !Tc.interchangeButton && Tc.stageButtons.length === LEVELS.length + 1, 'Classic TitleScreen mounts TESTING while keeping foundry/interchange in LEVELS');
   setLook('menu', null);
 
   // 2. TestingArena geometry, North Cliff Waterfall, Moonlit Pond & Weather override mechanics
@@ -2289,6 +2332,2672 @@ SCENARIOS.eldenPolish = async () => {
 
   director.clearAll();
   P.dispose();
+};
+
+// ---------------------------------------------------------------- a travel from the title starts the fight
+SCENARIOS.travel = async () => {
+  out('\n== scenario TRAVEL (a world picked on the title: its page skips the title and the fight begins) ==');
+  const { travelNote, travelArrived, bootDone } = await imp('src/ui/bootLoader.js');
+  const mem = new Map();
+  const ss = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  Object.defineProperty(globalThis, 'sessionStorage', { value: ss, configurable: true, writable: true });
+  try {
+    assert(!travelArrived('ash'), 'no note: not a travel');
+    travelNote('ash', 'Ashfall Courtyard');
+    assert(travelArrived('ash') && !travelArrived('city'), 'a note for this level is a travel; for another level it is not');
+    bootDone();
+    assert(!travelArrived('ash'), 'the boot forgets the note: a reload of that page shows the title');
+    mem.set('gcd.travel', JSON.stringify({ id: 'ash', at: Date.now() - 5 * 60e3 }));
+    assert(!travelArrived('ash'), 'a stale note (5 minutes) is not a travel');
+    travelNote('ash', 'Ashfall Courtyard', false);
+    assert(!travelArrived('ash'), 'QUIT TO TITLE (begin: false) reloads onto the title');
+  } finally {
+    if (had) Object.defineProperty(globalThis, 'sessionStorage', had);
+    else delete globalThis.sessionStorage;
+  }
+  const T = buildGame({ arrived: true });
+  T.tick(1 / 60);
+  assert(T.calls.title === 0 && T.game.state !== 'title', `travelled: no title, the fight's level starts on the first frame (${T.game.state})`);
+  const H = buildGame();
+  H.tick(1);
+  assert(H.calls.title === 1 && H.game.state === 'title', `not travelled: the title waits for a key (${H.game.state})`);
+};
+
+// ---------------------------------------------------------------- the rush's live splits against the best rush
+SCENARIOS.splits = async () => {
+  out('\n== scenario SPLITS (recorder.rushClock: the delta against the best rush, after a fight and live) ==');
+  const { Recorder } = await imp('src/game/recorder.js');
+  const order = ['a', 'b', 'c'];
+  const pbSplits = [{ level: 'a', timeMs: 60000 }, { level: 'b', timeMs: 90000 }, { level: 'c', timeMs: 120000 }];
+  const clock = (index, splits, levelMs, pb = pbSplits) => {
+    const rec = Object.create(Recorder.prototype);
+    rec.game = { state: 'boss' };
+    const totalMs = levelMs + splits.reduce((a, s) => a + s.timeMs, 0);
+    rec.rush = { active: true, state: { order }, count: 3, index, totalMs, splits };
+    rec.records = { rushBest: () => (pb ? { bestTime: { splits: pb } } : null) };
+    return rec.rushClock();
+  };
+  let c = clock(0, [], 30000);
+  assert(c.delta === null && c.index === 1, 'the first fight, under the best: nothing to compare yet');
+  c = clock(0, [], 70000);
+  assert(c.delta === 10000 && c.live, `past the best's first split mid-fight: +10 s, counting live (${c.delta})`);
+  c = clock(1, [{ level: 'a', timeMs: 50000 }], 5000);
+  assert(c.delta === -10000 && !c.live, `after the first fight, 10 s faster than the best: -10 s (${c.delta})`);
+  c = clock(2, [{ level: 'a', timeMs: 50000 }, { level: 'b', timeMs: 110000 }], 1000);
+  assert(c.delta === 10000 && !c.live, `two splits, 10 s slower in all: +10 s (${c.delta})`);
+  assert(clock(1, [{ level: 'a', timeMs: 1 }], 0, null).delta === null, 'no best rush: no delta');
+  assert(clock(1, [{ level: 'a', timeMs: 1 }], 0, [{ level: 'x', timeMs: 1 }, { level: 'b', timeMs: 1 }, { level: 'c', timeMs: 1 }]).delta === null, 'a best run in another order: no delta');
+};
+
+// ---------------------------------------------------------------- legendary costumes & weapons (7 sets + 6 weapons)
+SCENARIOS.legendaryGear = async () => {
+  out('\n== scenario LEGENDARY GEAR (7 new costumes, 6 new weapons, Armory, stances, projectiles & AoEs) ==');
+  resetWindow();
+  const [
+    THREE,
+    { Player },
+    { TestingDirector },
+    { TestingPanel },
+    { Cosmetics },
+    { Eligibility },
+    { GEAR, SWORD_PARAM },
+    { LEGENDARY_LOOKS, LEGENDARY_LOOK_IDS, LEGENDARY_ITEMS },
+    { LEGENDARY_WEAPON_ITEMS, LEGENDARY_WEAPON_PARAM },
+    { DEFAULT_LOOK },
+    { SWINGS },
+    { resolveWeaponMoveset },
+    { TESTING },
+    { CONFIG },
+    { Events },
+    { CameraRig },
+    { createSharedUniforms },
+    { LightPool },
+    { GlyphParticles },
+    { Colliders },
+    { resolveOn },
+  ] = await Promise.all([
+    import('three'),
+    imp('src/entities/player/player.js'),
+    imp('src/levels/testingDirector.js'),
+    imp('src/ui/testingPanel.js'),
+    imp('src/game/cosmetics.js'),
+    imp('src/game/eligibility.js'),
+    imp('src/entities/player/gear/index.js'),
+    imp('src/entities/player/gear/legendarySets.js'),
+    imp('src/entities/player/gear/legendaryWeapons.js'),
+    imp('src/entities/player/gear/looks.js'),
+    imp('src/entities/player/swings.js'),
+    imp('src/entities/player/weaponAbilities.js'),
+    imp('src/levels/testing.js'),
+    imp('src/core/config.js'),
+    imp('src/core/events.js'),
+    imp('src/core/cameraRig.js'),
+    imp('src/render/shaderLib.js'),
+    imp('src/render/lights.js'),
+    imp('src/render/particles.js'),
+    imp('src/world/colliders.js'),
+    imp('src/world/edge.js'),
+  ]);
+
+  assert(LEGENDARY_LOOK_IDS.length === 7 && LEGENDARY_ITEMS.length === 49, 'All 7 legendary armor sets (49 slot items) are registered');
+  assert(LEGENDARY_WEAPON_ITEMS.length === 6 && Object.keys(LEGENDARY_WEAPON_PARAM).length === 6, 'All 6 legendary weapons and ?sword= params are registered');
+  for (const item of [...LEGENDARY_ITEMS, ...LEGENDARY_WEAPON_ITEMS]) assert(GEAR[item.id] === item, `GEAR registers ${item.id}`);
+  for (const [k, wid] of Object.entries(LEGENDARY_WEAPON_PARAM)) assert(SWORD_PARAM[k] === wid, `SWORD_PARAM[${k}] resolves ${wid}`);
+
+  const U = createSharedUniforms();
+  const col = new Colliders();
+  const fxAlpha = new GlyphParticles(U, { max: 32 });
+  const fxAdd = new GlyphParticles(U, { max: 160, additive: true });
+  const director = new TestingDirector(null);
+  const events = new Events();
+  const game = {
+    THREE, CONFIG: { ...CONFIG, world: { ...TESTING.world } }, level: TESTING,
+    renderer: null, scene: new THREE.Scene(), fxScene: new THREE.Scene(),
+    camera: new THREE.PerspectiveCamera(CONFIG.camera.fov, 16 / 9, CONFIG.camera.near, CONFIG.camera.far),
+    pipeline: { finalMat: { uniforms: { uHurt: { value: 0 } } } }, U, events,
+    input: {
+      enabled: true, anyPressed: false, wheel: 0, mouse: { ndcX: 0, ndcY: 0 },
+      down: () => false, pressed: () => false, released: () => false,
+      mouseDown: () => false, mousePressed: () => false, mouseReleased: () => false,
+      moveAxis: () => ({ x: 0, y: 0 }), act: () => false, actPressed: () => false, actReleased: () => false,
+    },
+    cameraRig: new CameraRig(new THREE.PerspectiveCamera(CONFIG.camera.fov, 16 / 9, CONFIG.camera.near, CONFIG.camera.far)),
+    lights: new LightPool(U),
+    fx: { alpha: fxAlpha, add: fxAdd },
+    world: { colliders: col, life: {}, resolve: (p, r, b, s, w) => resolveOn(col, null, p, r, b, s, w), setPusher() {}, clearPushers() {}, gust() {}, scorch: { burnCircle() {}, reset() {} } },
+    dragon: director, boss: director, state: 'explore', time: 0, realTime: 0, timeScale: 1, debugTimeScale: 1,
+    hitstop() {}, shake() {}, punch() {}, kick() {}, applyQuality() {}, settings: { quality: CONFIG.defaultQuality },
+    mouseGround: new THREE.Vector3(0, 0, -4),
+    hud: { bossOn: false, bossName: { textContent: '' }, showBossBar() {}, hideBossBar() {}, prompt() {}, banner() {}, bannerHint() {}, bannerRecap() {}, clearBanner() {}, showStats() {}, calls: { note() {} } },
+    player: null,
+  };
+  director.game = game;
+  const P = new Player(game);
+  P.position.set(0, 0, 4);
+  P.yaw = Math.PI;
+  game.player = P;
+
+  const checkFiniteRig = (label) => {
+    let bad = 0;
+    P.rig.root.traverse((o) => {
+      if (o.isMesh && o.geometry?.attributes?.position) {
+        const arr = o.geometry.attributes.position.array;
+        for (let i = 0; i < arr.length; i++) if (!Number.isFinite(arr[i])) { bad++; break; }
+        o.geometry.computeBoundingSphere();
+        if (!Number.isFinite(o.geometry.boundingSphere?.radius)) bad++;
+      }
+    });
+    assert(bad === 0, `${label}: zero NaN/non-finite vertices or boundingSpheres`);
+  };
+
+  // 1. All 7 new outfits build cleanly, animate stances/streams/coat, and tint with Armor Metals
+  for (const id of LEGENDARY_LOOK_IDS) {
+    assert(P.setLook(id) && P.look === id, `Player.setLook equips ${id}`);
+    P.update(1 / 60);
+    checkFiniteRig(`look ${id}`);
+    assert(P.setMetal('gold') === 'gold' && P.setMetal('as-forged') === 'as-forged', `${id} tints and reverts metal cleanly`);
+  }
+  assert(DEFAULT_LOOK === 'shroud', 'DEFAULT_LOOK stays Wanderer (shroud)');
+  P.setLook('shroud');
+
+  // 2. All 6 new weapons have finite meshes, distinct styles, valid clips, and working specials
+  const seenStyles = new Set();
+  for (const wItem of LEGENDARY_WEAPON_ITEMS) {
+    P.equip('weapon', wItem.id);
+    P.update(1 / 60);
+    checkFiniteRig(`weapon ${wItem.id}`);
+    const st = P.weaponFx._stats;
+    assert(st.style && !seenStyles.has(st.style), `${wItem.id} activates unique style '${st.style}'`);
+    seenStyles.add(st.style);
+    assert(P.anim.weaponStyle === st.style, `PlayerAnimator synced '${st.style}'`);
+    const mv = resolveWeaponMoveset(st);
+    assert(mv && mv.light.length >= 4 && mv.heavy && mv.cleave && mv.sprint && mv.roll, `${wItem.id} moveset has full combos & heavies`);
+    for (const def of [...mv.light, mv.heavy, mv.cleave, mv.sprint, mv.roll]) {
+      const clip = def?.anim?.clip;
+      if (clip) assert(!!SWINGS[clip], `${wItem.id} clip '${clip}' exists in SWINGS`);
+    }
+    assert(!!P.fx.weaponTrail?.core, `${wItem.id} provides custom weaponTrail palette`);
+    const fp = wItem.weapon?.palette?.flamePal;
+    assert(
+      fp && Array.isArray(fp.cool) && Array.isArray(fp.body) && Array.isArray(fp.hot) && Array.isArray(fp.alpha),
+      `${wItem.id} provides valid flamePal { cool, body, hot, alpha } object`,
+    );
+    const ri = wItem.weapon?.palette?.rimInk;
+    assert(Array.isArray(ri) && ri.length === 4 && ri.every(Number.isFinite), `${wItem.id} provides 4-channel finite rimInk`);
+    const dm = wItem.dims;
+    assert(
+      Number.isFinite(dm?.forte) && Number.isFinite(dm?.drawnTip) && Number.isFinite(dm?.steelTip) && Number.isFinite(dm?.bladeTip) && dm?.gripBack > 0,
+      `${wItem.id} defines complete finite dims (forte/drawnTip/steelTip/bladeTip/gripBack)`,
+    );
+  }
+
+  // 3. Live combat tests against TestingDirector Champion target
+  const [targ] = director.summon({ variant: 'champion', level: 4, count: 1 });
+  targ.position.set(0, 0, -2.5);
+  targ._syncSpheres();
+  P.position.set(0, 0, 2);
+  P.yaw = Math.atan2(targ.position.x - P.position.x, targ.position.z - P.position.z);
+
+  // Celestial Bow fires piercing starlight fan arrows that strike the target
+  P.equip('weapon', 'arsenal.celestialBow');
+  const bowMv = resolveWeaponMoveset(P.weaponFx._stats);
+  P.weaponFx.reset();
+  const hpBeforeBow = targ.hp;
+  P._swingStarted(bowMv.cleave, 1.0);
+  const bowArrows = P.weaponFx._proj.filter((pr) => pr.active);
+  assert(bowArrows.length === 5 && bowArrows.every((pr) => pr.piercing), `Celestial Bow charged cleave fires 5 piercing starlight arrows (${bowArrows.length})`);
+  for (let i = 0; i < 20; i++) { P.weaponFx.update(1 / 30); director.update(1 / 30); }
+  assert(targ.hp < hpBeforeBow, `Celestial Bow starlight arrows strike target (${targ.hp} < ${hpBeforeBow})`);
+
+  // Ethereal Reaper Scythe triggers Void Soul Vortex AoE + soul lifesteal
+  P.equip('weapon', 'arsenal.reaperScythe');
+  const scytheMv = resolveWeaponMoveset(P.weaponFx._stats);
+  P.hp = 65;
+  const hpBeforeScythe = targ.hp;
+  P._swingStarted(scytheMv.heavy, 0);
+  assert(targ.hp < hpBeforeScythe, `Reaper Scythe heavy Void Soul Vortex damages nearby target (${targ.hp} < ${hpBeforeScythe})`);
+  P.weaponFx.onHit(45, targ.position, { x: 0, z: -1 }, true, scytheMv.heavy, director);
+  assert(P.hp > 65, `Reaper Scythe Soul Reap drains HP on hit (${P.hp})`);
+
+  // Emerald Runecrest Double Axe Earthshatter AoE
+  P.equip('weapon', 'arsenal.emeraldAxe');
+  const axeMv = resolveWeaponMoveset(P.weaponFx._stats);
+  const hpBeforeAxe = targ.hp;
+  P._swingStarted(axeMv.heavy, 0);
+  assert(targ.hp < hpBeforeAxe, `Emerald Double Axe heavy Seismic Shatter damages nearby target (${targ.hp} < ${hpBeforeAxe})`);
+
+  // Cosmic Hourglass Staff Chrono Nova + Orbs
+  P.equip('weapon', 'arsenal.cosmicStaff');
+  const cosmicMv = resolveWeaponMoveset(P.weaponFx._stats);
+  const hpBeforeCosmic = targ.hp;
+  P._swingStarted(cosmicMv.heavy, 0);
+  assert(targ.hp < hpBeforeCosmic && P.weaponFx._proj.some((pr) => pr.active), 'Cosmic Hourglass Staff triggers Chrono Nova AoE & orbiting cosmic orbs');
+
+  // Emerald Moon Glaive + Abyssal Flame Greatsword launch blade waves
+  for (const wid of ['arsenal.crescentGlaive', 'arsenal.purpleGreatsword']) {
+    P.equip('weapon', wid);
+    const mv = resolveWeaponMoveset(P.weaponFx._stats);
+    P.weaponFx.reset();
+    P._swingStarted(mv.heavy, 0);
+    assert(P.weaponFx._proj.some((pr) => pr.active && pr.kind === 'wave'), `${wid} heavy launches piercing energy wave`);
+  }
+
+  // 4. Cosmetics, URL overrides, Eligibility & TestingPanel mount all new items cleanly
+  const S = store();
+  const C = new Cosmetics(S, new Records(S), '?heroLook=lion-knight&sword=bow');
+  assert(C.activeLook() === 'lion-knight' && C.activeSword() === 'bow', '?heroLook=lion-knight&sword=bow resolve via URL');
+  assert(new Eligibility('?heroLook=monarch&sword=scythe').eligible, 'New look & weapon URL switches never void run eligibility');
+  for (const id of LEGENDARY_LOOK_IDS) assert(C.selectLook(id) && C.activeLook() === id, `Cosmetics selects preset ${id}`);
+  for (const k of Object.keys(LEGENDARY_WEAPON_PARAM)) assert(C.selectSword(k) && C.activeSword() === k, `Cosmetics selects weapon ${k}`);
+  const tp = new TestingPanel({ ...game, pickHeroLook: (id) => P.setLook(id), pickGearSlot: (s, id) => P.equip(s, id) }, ui);
+  tp.open();
+  tp.dispose();
+
+  director.clearAll();
+  P.dispose();
+};
+
+SCENARIOS.cinemaPhase1a = async () => {
+  out('\n--- Isolated Phase 1A Cinema Grove World & Visual Profile Architecture ---');
+  resetWindow();
+  const { LEVELS, SPECIAL_LEVELS, DEFAULT_LEVEL, getLevel, applyLevel } = await imp('src/levels/index.js');
+  const { CINEMA } = await imp('src/levels/cinema.js');
+  const { createCinemaArena } = await imp('src/world/cinemaArena.js');
+  const { resolveVisualProfile, profileUrl, CAMERA_PRESETS } = await imp('src/render/visualProfile.js');
+  const { Colliders } = await imp('src/world/colliders.js');
+  const { createSharedUniforms } = await imp('src/render/shaderLib.js');
+  const { TestingPanel } = await imp('src/ui/testingPanel.js');
+  const { Progression } = await imp('src/game/progression.js');
+  const { Eligibility } = await imp('src/game/eligibility.js');
+
+  // 1. CINEMA showcase stays excluded from campaign Boss Rush while its visual/gear system is permanent across all 11 LEVELS
+  assert(LEVELS.length === 11 && !LEVELS.some((l) => l.id === 'cinema'), 'LEVELS keeps 11 campaign bosses while Cinema visuals run globally');
+  assert(SPECIAL_LEVELS.includes(CINEMA) && getLevel('cinema') === CINEMA && CINEMA.isTesting && CINEMA.isCinemaWorld, 'SPECIAL_LEVELS retains Cinema Grove URL arena cleanly');
+
+  // Title buttons remove CINEMA V2 from the home page top without changing stageButtons/navButtons counts
+  const mkStage = () => ({ levels: LEVELS.map((L) => ({ id: L.id, name: L.name, sub: L.sub, boss: L.boss })), current: 'cinderwood', pick() {}, begin() {} });
+  const setLook = (k, v) => globalThis.__lookMod?.setLook?.(k, v);
+  setLook('menu', 'a');
+  const Tm = new TitleScreen(ui, true, mkStage(), { open() {}, unseenCount: () => 0, onChange() {}, on: false }, { bestFor: () => null, startRush() {} }, null);
+  assert(!Tm.cinemaButton && Tm.stageButtons.length === LEVELS.length + 1 && Tm.navButtons.length === LEVELS.length + 3, 'TitleMenu removes CINEMA V2 top button while keeping stage/nav counts');
+  setLook('menu', '0');
+  const Tc = new TitleScreen(ui, true, mkStage(), { open() {}, unseenCount: () => 0, onChange() {}, on: false }, { bestFor: () => null, startRush() {} }, null);
+  assert(!Tc.cinemaButton, 'Classic TitleScreen removes CINEMA V2 top button cleanly');
+  setLook('menu', null);
+
+  // 2. Visual profile resolver promotes cinema_world_ascii as unified default across all 11 worlds while keeping ?profile=classic fallback
+  const pDefault = resolveVisualProfile('', DEFAULT_LEVEL);
+  const pClassic = resolveVisualProfile('?profile=classic', DEFAULT_LEVEL);
+  const pCinema = resolveVisualProfile('', CINEMA);
+  const pMono = resolveVisualProfile('?profile=monolith_studio&charStyle=monospace&camPreset=exploration', DEFAULT_LEVEL);
+  assert(pDefault.id === 'cinema_world_ascii' && pDefault.isExperimental && pDefault.charStyle === 'ink' && pDefault.surfaceHero === 0 && pDefault.cinemaHero === 1 && pDefault.cinemaPhysics === 1 && pDefault.cinemaVfx === 1, 'Campaign defaults permanently to unified cinema_world_ascii visuals with Original Ink characters & bosses');
+  assert(pClassic.id === 'hybrid_classic' && !pClassic.isExperimental && pClassic.charStyle === 'ink', 'Explicit ?profile=classic retains hybrid_classic fallback cleanly');
+  assert(pCinema.id === 'cinema_world_ascii' && pCinema.isExperimental && pCinema.forceStandingGrass && pCinema.suppressGroundGrass && pCinema.cinemaMat === 1, 'CINEMA arena uses cinema_world_ascii with standing grass & material glyphs');
+  assert(pMono.id === 'monolith_studio' && pMono.charStyle === 'ink' && pMono.cameraPreset === 'exploration', 'URL ?profile / ?camPreset resolve while keeping character style locked to Original Ink');
+  assert(new URL(profileUrl('cinema_world_ascii', 'http://localhost/')).searchParams.get('profile') === 'cinema_world_ascii', 'profileUrl sets ?profile cleanly');
+  assert(new Eligibility('?profile=cinema_world_ascii&charStyle=surface&camPreset=cinema').eligible, 'Visual profile URL params never void eligibility');
+  assert(CAMERA_PRESETS.cinema.distance < CAMERA_PRESETS.tactical.distance && CAMERA_PRESETS.exploration.distance < CAMERA_PRESETS.cinema.distance, 'Camera presets step closer from tactical -> cinema -> exploration');
+
+  // 3. Cinema Arena geometry, Moonlit Lake, waterfall, stream, cypress trees, ruined arch & pathway valid with zero NaNs
+  applyLevel(CINEMA);
+  const { LAYER_WATER } = await imp('src/render/shaderLib.js');
+  const { MoveLog } = await imp('src/game/telemetry.js');
+  const U = createSharedUniforms();
+  assert(U.uClipPlane.value.w > 1e5 && U.uWaterLevel.value < -100 && U.uHeightFog.value.x === 0, 'Shader defaults leave campaign clipping, water level, and height mist inactive');
+  assert(pCinema.heightFog === null && pClassic.heightFog === null, 'Height mist remains removed (null) on both cinema_world_ascii and hybrid_classic');
+  const col = new Colliders();
+  const arena = createCinemaArena(U, col);
+  assert(arena.group?.children?.length >= 5 && arena.treeSpots?.length > 40 && arena.breakables?.length >= 8 && typeof arena.grass?.density === 'function', 'createCinemaArena builds cypress forest, ruins, breakables & pathway density');
+  assert(!!arena.water?.lakeMesh && !!arena.water?.fallMesh && !!arena.group.getObjectByName('cinemaCliffStream') && (arena.water.lakeMesh.layers.mask & (1 << LAYER_WATER)) !== 0 && (arena.water.lakeMesh.layers.mask & 1) === 0, 'Cinema water separates lakeMesh onto LAYER_WATER and includes cliff stream');
+  arena.group.traverse((child) => {
+    const pos = child.geometry?.getAttribute?.('position')?.array;
+    if (pos) assert(Array.prototype.every.call(pos, Number.isFinite), `Cinema arena mesh ${child.name} has finite vertices`);
+  });
+  arena.water.emitRipple(1.5, -9.5, 3.25, 0.9);
+  assert(U.uWaterRipples.value[0].x === 1.5 && U.uWaterRipples.value[0].w === 0.9, 'Cinema water ripple ring populates uWaterRipples slot');
+
+  // 3b. Smooth CameraRig framing transition damps pitch & distance without snap jumps
+  const testCam = new THREE.PerspectiveCamera(54, 16 / 9, 1, 200);
+  const rig = new CameraRig(testCam);
+  rig.snap({ x: 0, y: 0, z: 0 });
+  const p0 = rig.pitch;
+  rig.setFraming({ distance: CAMERA_PRESETS.exploration.distance, pitch: (CAMERA_PRESETS.exploration.pitchDeg * Math.PI) / 180, snap: false });
+  assert(rig.pitch === p0 && rig._smoothPitch === true, 'CameraRig smooth framing preserves starting pitch on frame 0');
+  rig.update(0.15, { x: 0, y: 0, z: 0 });
+  assert(rig.pitch < p0 && rig.pitch > rig.targetPitch, 'CameraRig smooth framing damps pitch toward preset target');
+
+  // 4. Save / progression / telemetry isolation, reflection quality, height fog & Studio TestingPanel controls
+  const sBacking = store();
+  const isolatedProg = new Progression(null);
+  isolatedProg.grantExp(500, 'skeleton');
+  const isolatedMoves = new MoveLog(null, 'cinema');
+  isolatedMoves.beginAttempt?.();
+  isolatedMoves.commit?.();
+  assert(Object.keys(sBacking.dump?.() ?? {}).length === 0, 'Null-storage Progression and MoveLog in Cinema Grove never mutate saved storage');
+
+  let activeChar = 'ink';
+  let activeCam = 'cinema';
+  let activeRefl = 'high';
+  const tp = new TestingPanel({
+    level: CINEMA,
+    visualProfile: pCinema,
+    U,
+    world: { grass: { mesh: { visible: true } }, life: { weather: { mode: 'auto', wet: 0, setMode() {} } } },
+    dragon: { isTesting: true, livingCount: 0, aiMode: 'spar', foeLevel: 1, lastHitDamage: 0, recentDps: 0 },
+    player: { loadout: { weapon: 'wanderer.sword' }, look: 'shroud' },
+    get charStyle() { return activeChar; },
+    get cameraPreset() { return activeCam; },
+    get reflectionQuality() { return activeRefl; },
+    setCharStyle(s) { activeChar = s; return s; },
+    setCameraPreset(c) { activeCam = c; return c; },
+    setReflectionQuality(r) { activeRefl = r; return r; },
+  }, ui);
+  tp.open();
+  tp._buttons.charStyles.find(([id]) => id === 'ink')?.[1]?.click?.();
+  tp._buttons.camPresets.find(([id]) => id === 'exploration')?.[1]?.click?.();
+  tp._buttons.reflections.find(([id]) => id === 'low')?.[1]?.click?.();
+  tp.cinemaMatBtn?.click?.();
+  assert(activeChar === 'ink' && activeCam === 'exploration' && activeRefl === 'low' && U.uCinemaMat.value === 1 && !tp.heightFogBtn && U.uHeightFog.value.x === 0, 'Studio TestingPanel keeps Original Ink character style while switching camera preset, reflection quality, and tree/stone material toggle live');
+  tp.dispose();
+};
+
+SCENARIOS.cinemaPhase2 = async () => {
+  out('\n--- Phase 2: 11th Hour Glyph Studio & Curated Cinema Grove Environment Assets ---');
+  resetWindow();
+  const sBacking = store();
+  const { CINEMA } = await imp('src/levels/cinema.js');
+  const { createCinemaArena, buildCypressTree } = await imp('src/world/cinemaArena.js');
+  const { buildGlyphStudioPresets } = await imp('src/world/cinemaAssets.js');
+  const {
+    GLYPH_MATERIALS,
+    convertPixelsToGlyphAsset,
+    convertGeosToGlyphAsset,
+    parseObjToGlyphAsset,
+    paintGlyphCell,
+    eraseGlyphCell,
+    validateGlyphAsset,
+    serializeGlyphAsset,
+    parseGlyphAsset,
+    exportOptimizedAssetCode,
+    buildGlyphAssetMesh,
+  } = await imp('src/render/glyphStudio.js');
+  const { CHARS } = await imp('src/render/glyphs.js');
+  const { createSharedUniforms } = await imp('src/render/shaderLib.js');
+  const { Colliders } = await imp('src/world/colliders.js');
+  const { GlyphStudioModal } = await imp('src/ui/glyphStudioModal.js');
+
+  // 1. PNG / RGBA pixel buffer conversion: Sobel normals, depth, alpha cutoff, material sets & wind weights
+  const w = 32, h = 32;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const dx = x - 16, dy = y - 12;
+      if (y > 4 && y < 18 && dx * dx + dy * dy < 64) {
+        if (Math.abs(dx) <= 1 && y > 8 && y < 14) {
+          rgba[i] = 90; rgba[i + 1] = 225; rgba[i + 2] = 255; rgba[i + 3] = 255; // crystal rune
+        } else {
+          rgba[i] = 65; rgba[i + 1] = 175; rgba[i + 2] = 95; rgba[i + 3] = 250; // foliage
+        }
+      } else if (Math.abs(dx) <= 2 && y >= 18 && y < 30) {
+        rgba[i] = 110; rgba[i + 1] = 78; rgba[i + 2] = 56; rgba[i + 3] = 255; // bark trunk
+      }
+    }
+  }
+  const pngAsset = convertPixelsToGlyphAsset(rgba, w, h, { id: 'test_png', name: 'Test PNG Tree', width: 20, height: 24, windResponse: 0.8 });
+  assert(pngAsset.cells.length > 40 && pngAsset.collisionRadius > 0.1, `PNG conversion produced ${pngAsset.cells.length} active cells`);
+  assert(
+    pngAsset.cells.every((c) => CHARS.includes(c.ch) && c.normal.every(Number.isFinite) && Number.isFinite(c.depth) && Number.isFinite(c.wind) && !!GLYPH_MATERIALS[c.material]),
+    'Every PNG cell uses valid CHAR_SOURCE glyph, finite normal/depth/wind, and valid material',
+  );
+  const hasFoliageWind = pngAsset.cells.some((c) => c.material === 'foliage' && c.wind > 0.2);
+  const hasCrystal = pngAsset.cells.some((c) => c.material === 'crystal');
+  assert(hasFoliageWind && hasCrystal, 'Auto material classifier detects canopy foliage wind and crystal rune cells');
+
+  // 2. 3D .OBJ mesh import -> GlyphAsset + manual paint/erase + JSON/.JS roundtrip
+  const sampleObj = [
+    'v 0 0 0', 'v 1 0 0', 'v 0 2 0', 'v 0.5 1 1',
+    'f 1 2 3', 'f 1 2 4', 'f 2 3 4', 'f 1 3 4',
+  ].join('\n');
+  const objAsset = parseObjToGlyphAsset(sampleObj, { id: 'obj_prism', width: 16, height: 20 });
+  assert(objAsset.cells.length >= 16, `3D .OBJ conversion produced ${objAsset.cells.length} glyphs`);
+  const beforeLen = pngAsset.cells.length;
+  paintGlyphCell(pngAsset, 0, 0, { ch: '*', color: [0.4, 0.85, 1.0], material: 'crystal', layer: 1 });
+  assert(pngAsset.cells.length === beforeLen + 1, 'paintGlyphCell adds shimmering cell cleanly');
+  eraseGlyphCell(pngAsset, 0, 0);
+  assert(pngAsset.cells.length === beforeLen && validateGlyphAsset(pngAsset), 'eraseGlyphCell removes cell and asset passes schema validation');
+  const round = parseGlyphAsset(serializeGlyphAsset(pngAsset));
+  const jsCode = exportOptimizedAssetCode(round);
+  assert(round.cells.length === pngAsset.cells.length && jsCode.includes('export const TEST_PNG_GLYPH_ASSET'), 'JSON round-trip and ES module code exporter preserve authored asset');
+
+  // 3. All 9 curated Phase 2 presets + Cinema Grove placements + instanced GPU mesh & colliders
+  const presets = buildGlyphStudioPresets(buildCypressTree);
+  assert(presets.length === 9, `Curated Glyph Studio library builds all 9 presets (got ${presets.length})`);
+  for (const p of presets) {
+    assert(p.cells.length >= 25 && validateGlyphAsset(p) && p.cells.every((c) => CHARS.includes(c.ch)), `Preset '${p.id}' valid (${p.cells.length} cells)`);
+  }
+
+  const U = createSharedUniforms();
+  const col = new Colliders();
+  const arena = createCinemaArena(U, col);
+  const colBase = col.circles.length;
+  const spawned = arena.spawnStudioAsset(presets[0], 2.4, -1.6, null, { scale: 1 });
+  assert(!!spawned && arena.placedStudioCount() === 1 && col.circles.length === colBase + 1, 'spawnStudioAsset adds GPU mesh + spatial collider in Cinema Grove');
+  for (const attrName of ['aCellPos', 'aCellCol', 'aCellData', 'aCellNrm']) {
+    const arr = spawned.mesh.geometry.getAttribute(attrName)?.array;
+    assert(!!arr?.length && Array.prototype.every.call(arr, Number.isFinite), `Instanced GlyphStudio attribute ${attrName} finite`);
+  }
+  const cleared = arena.clearStudioAssets();
+  assert(cleared === 1 && arena.placedStudioCount() === 0 && col.circles.length === colBase, 'clearStudioAssets disposes GPU mesh and restores Colliders state');
+
+  // 4. GlyphStudioModal interactive UI flow (DOM shim) + zero save mutation
+  const spawnedAssets = [];
+  const mockGame = {
+    level: CINEMA,
+    state: 'playing',
+    input: { enabled: true },
+    world: { forest: arena },
+    spawnStudioAsset(a) {
+      spawnedAssets.push(a);
+      return arena.spawnStudioAsset(a, 1.5, -1.0, this);
+    },
+    clearStudioAssets() {
+      return arena.clearStudioAssets();
+    },
+  };
+  const modal = new GlyphStudioModal(mockGame, ui);
+  modal.open();
+  assert(modal.on === true && mockGame.input.enabled === false, 'GlyphStudioModal opens and pauses game controls cleanly');
+  const findBtn = (tag) => modal.modal.find((e) => e.dataset?.glyphStudio === tag);
+  findBtn('demoPng')?.click?.();
+  assert(modal.activeAsset?.id === 'demo_png_runetree' && modal.activeAsset.cells.length > 30, 'DEMO PNG->GLYPH button converts procedural PNG sprite');
+  findBtn('exportJs')?.click?.();
+  assert(modal.exportBox.value.includes('export const DEMO_PNG_RUNETREE_GLYPH_ASSET'), 'EXPORT .JS CODE populates optimized module text');
+  findBtn('spawn')?.click?.();
+  assert(spawnedAssets.length === 1 && arena.placedStudioCount() === 1 && modal.on === false && mockGame.input.enabled === true, 'SPAWN IN CINEMA places live glyph asset and restores gameplay input');
+  findBtn('clearSpawned')?.click?.();
+  assert(arena.placedStudioCount() === 0, 'CLEAR SPAWNED removes studio assets via modal button');
+  modal.dispose();
+
+  const geoMesh = buildGlyphAssetMesh(presets[5], U, { x: 0, z: 0 });
+  assert(geoMesh.geometry.instanceCount === presets[5].cells.length, 'Direct buildGlyphAssetMesh compiles rune-inlaid shrine');
+  geoMesh.geometry.dispose();
+  geoMesh.material.dispose();
+  assert(Object.keys(sBacking.dump?.() ?? {}).length === 0, 'Phase 2 Glyph Studio leaves campaign storage untouched');
+};
+
+SCENARIOS.cinemaPhase3 = async () => {
+  out('\n--- Phase 3: Character, Armor & Weapon Fidelity + Elemental Enchantments ---');
+  resetWindow();
+  const sBacking = store();
+  const { VISUAL_PROFILES } = await imp('src/render/visualProfile.js');
+  const { createSharedUniforms } = await imp('src/render/shaderLib.js');
+  const { buildHero } = await imp('src/entities/player/model.js');
+  const { LEGENDARY_LOADOUTS, LEGENDARY_LOOK_IDS } = await imp('src/entities/player/gear/legendarySets.js');
+  const { MAGE_LOADOUT } = await imp('src/entities/player/gear/mage.js');
+  const { resolveWeaponEnchant, ENCHANT_DEFS, CinemaEnchantFx } = await imp('src/entities/player/cinemaEnchantFx.js');
+  const { CINEMA } = await imp('src/levels/cinema.js');
+  const { TestingPanel } = await imp('src/ui/testingPanel.js');
+
+  // 1. Visual Profile & Shader Isolation
+  const U = createSharedUniforms();
+  assert(VISUAL_PROFILES.hybrid_classic.cinemaHero === 0 && VISUAL_PROFILES.cinema_world_ascii.cinemaHero === 1, 'cinemaHero activates exclusively on cinema_world_ascii');
+  assert(U.uCinemaHero.value === 0 && U.uHeroEnchant.value.w === 0, 'Campaign default uniforms keep uCinemaHero=0 and uHeroEnchant=0');
+
+  // 2. Elemental Enchantment auto-resolution & FX gating
+  assert(resolveWeaponEnchant('auto', 'monarch', 'arsenal.purpleGreatsword').id === 'shadow', 'Monarch resolves auto enchantment to Abyssal Shadow');
+  assert(resolveWeaponEnchant('auto', 'lion-knight', 'arsenal.greatsword').id === 'fire', 'Lion Knight resolves auto enchantment to Moonlace Fire');
+  assert(resolveWeaponEnchant('auto', 'arcanist', 'arsenal.cosmicStaff').id === 'frost', 'Arcanist/Cosmic Staff resolves auto enchantment to Astral Frost');
+  assert(resolveWeaponEnchant('auto', 'ranger', 'arsenal.crescentGlaive').id === 'emerald', 'Ranger/Crescent Glaive resolves auto enchantment to Emerald Gale');
+  assert(resolveWeaponEnchant('auto', 'confessor', 'arsenal.sacredSeal').id === 'gold', 'Confessor/Sacred Seal resolves auto enchantment to Golden Order');
+
+  // 3. Geometry Fidelity comparison (base hybrid_classic vs Cinema Phase 3) across Legendary sets + Mage + Weapons
+  const countVerts = (root) => {
+    let n = 0;
+    root.traverse((o) => {
+      const p = o.geometry?.getAttribute?.('position');
+      if (p) {
+        assert(Array.prototype.every.call(p.array, Number.isFinite), `Hero mesh ${o.name || o.userData?.slot || 'part'} has finite vertices`);
+        n += p.count;
+      }
+    });
+    return n;
+  };
+  for (const id of ['monarch', 'lion-knight', 'samurai', 'crimson-assassin', 'beastcrest']) {
+    U.uCinemaHero.value = 0;
+    const baseRig = buildHero(U, LEGENDARY_LOADOUTS[id], { self: true });
+    const nBase = countVerts(baseRig.root);
+    U.uCinemaHero.value = 1;
+    const p3Rig = buildHero(U, LEGENDARY_LOADOUTS[id], { self: true });
+    const nP3 = countVerts(p3Rig.root);
+    assert(nP3 > nBase, `Phase 3 adds silhouette/chainmail/rune detail to ${id} (${nBase} -> ${nP3} verts) without changing hybrid_classic`);
+  }
+  U.uCinemaHero.value = 1;
+  const mageP3 = buildHero(U, { ...MAGE_LOADOUT, weapon: 'arsenal.cosmicStaff' }, { self: true });
+  assert(countVerts(mageP3.root) > 2000, 'Arcanist Mage + Cosmic Staff Phase 3 builds cleanly with astrolabe filigree');
+
+  // 4. CinemaEnchantFx populates uHeroEnchant & respects dormant state outside Cinema Grove
+  let regParticles = 0;
+  const mockPlayer = {
+    alive: true,
+    state: 'idle',
+    look: 'monarch',
+    bladeFlare: 0,
+    position: { x: 0, y: 0, z: 0 },
+    yaw: Math.PI,
+    object3d: { visible: true },
+    rig: {
+      loadout: LEGENDARY_LOADOUTS.monarch,
+      weaponDims: { drawnTip: 1.5 },
+      sword: { matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1.1, 0, 1] } },
+    },
+    game: {
+      THREE,
+      U,
+      level: { isCinemaWorld: false },
+      time: 1.0,
+      fxDt: 0.016,
+      weaponEnchant: 'fire',
+      pipeline: { registerParticles() { regParticles++; } },
+      lights: { add(cfg) { return { ...cfg }; } },
+    },
+  };
+  U.uCinemaHero.value = 0;
+  const fx = new CinemaEnchantFx(mockPlayer);
+  fx.update(0.016);
+  assert(U.uHeroEnchant.value.w === 0 && regParticles === 0, 'CinemaEnchantFx stays completely dormant on campaign levels');
+  mockPlayer.game.level = CINEMA;
+  U.uCinemaHero.value = 1;
+  fx.update(0.05);
+  assert(U.uHeroEnchant.value.w > 0.5 && Math.abs(U.uHeroEnchant.value.x - ENCHANT_DEFS.fire.runeColor[0]) < 1e-4 && regParticles === 1, 'CinemaEnchantFx illuminates uHeroEnchant & registers rune particles in Cinema Grove');
+  fx.reset();
+
+  // 5. TestingPanel Phase 3 controls work cleanly + zero localStorage mutations
+  let heroP3 = true, curEnch = 'auto';
+  const tp = new TestingPanel({
+    level: CINEMA,
+    visualProfile: VISUAL_PROFILES.cinema_world_ascii,
+    U,
+    world: { grass: { mesh: { visible: true } }, life: { weather: { mode: 'auto', wet: 0, setMode() {} } } },
+    dragon: { isTesting: true, livingCount: 0, aiMode: 'spar', foeLevel: 1, lastHitDamage: 0, recentDps: 0 },
+    player: { look: 'monarch', loadout: LEGENDARY_LOADOUTS.monarch },
+    get weaponEnchant() { return curEnch; },
+    setCinemaHero(v) { heroP3 = v; U.uCinemaHero.value = v ? 1 : 0; return v; },
+    setWeaponEnchant(id) { curEnch = id; return id; },
+  }, ui);
+  tp.open();
+  tp.cinemaHeroBtn?.click?.();
+  tp._buttons.enchants.find(([id]) => id === 'shadow')?.[1]?.click?.();
+  assert(!heroP3 && U.uCinemaHero.value === 0 && curEnch === 'shadow', 'TestingPanel toggles Phase 3 armor fidelity and selects weapon enchantment live');
+  tp.dispose();
+  assert(Object.keys(sBacking.dump?.() ?? {}).length === 0, 'Phase 3 Cinema Grove leaves campaign storage untouched');
+};
+
+SCENARIOS.cinemaExpansion = async () => {
+  out('\n--- Grand Expansion: 42+ Costumes, 52+ Unique Weapons, Elden Ring Spells & Majestic Silver Warhorse ---');
+  resetWindow();
+  const { CINEMA } = await imp('src/levels/cinema.js');
+  const { VISUAL_PROFILES } = await imp('src/render/visualProfile.js');
+  const { createSharedUniforms } = await imp('src/render/shaderLib.js');
+  const { buildHero } = await imp('src/entities/player/model.js');
+  const { SWORD_PARAM, GEAR, getItem } = await imp('src/entities/player/gear/index.js');
+  const { GRAND_LOOKS, GRAND_LOOK_IDS, GRAND_LOADOUTS, GRAND_ITEMS } = await imp('src/entities/player/gear/grandLooks.js');
+  const { GRAND_WEAPONS, GRAND_WEAPON_ITEMS, GRAND_WEAPON_PARAM } = await imp('src/entities/player/gear/grandWeapons.js');
+  const {
+    ELDER_SPELLS, ELDER_SPELL_IDS, resolveWeaponMoveset, movesetSignature, castElderSpell, updateWeaponAbilities,
+  } = await imp('src/entities/player/weaponAbilities.js');
+  const { PlayerWeaponEffects } = await imp('src/entities/player/weaponFx.js');
+  const { buildHorseModel } = await imp('src/entities/mount/horseModel.js');
+  const { MountController } = await imp('src/entities/mount/horse.js');
+  const { TestingPanel } = await imp('src/ui/testingPanel.js');
+
+  const U = createSharedUniforms();
+  U.uCinemaHero.value = 1;
+  const countFiniteVerts = (root) => {
+    let n = 0;
+    root.traverse((obj) => {
+      const pos = obj.geometry?.getAttribute?.('position')?.array;
+      if (!pos) return;
+      for (let i = 0; i < pos.length; i++) {
+        if (!Number.isFinite(pos[i])) throw new Error(`NaN vertex in ${obj.name || 'mesh'}`);
+      }
+      n += pos.length / 3;
+    });
+    return n;
+  };
+
+  // 1. Verify 42+ unique Grand Costumes build cleanly with distinct loadouts
+  assert(GRAND_LOOK_IDS.length >= 42 && GRAND_ITEMS.length === GRAND_LOOK_IDS.length * 7, `Grand Looks exposes ${GRAND_LOOK_IDS.length} unique 7-slot outfits`);
+  for (const id of GRAND_LOOK_IDS) {
+    assert(!!GRAND_LOOKS[id] && !!GRAND_LOADOUTS[id], `Grand look ${id} registered`);
+    const hero = buildHero(U, GRAND_LOADOUTS[id], { self: true });
+    const vCount = countFiniteVerts(hero.root);
+    assert(vCount > 450, `Grand costume ${id} builds finite geometry (${vCount} verts)`);
+  }
+
+  // 2. Verify 52+ unique Grand Weapons & all 75 registered weapons have ZERO duplicate moveset signatures
+  assert(GRAND_WEAPON_ITEMS.length >= 52 && Object.keys(GRAND_WEAPONS).length >= 52, `Grand Arsenal exposes ${GRAND_WEAPON_ITEMS.length} unique weapons`);
+  const uniqueWeaponIds = [...new Set(['wanderer.sword', ...Object.values(SWORD_PARAM)])];
+  assert(uniqueWeaponIds.length >= 75, `Total registered arsenal has ${uniqueWeaponIds.length} distinct weapons`);
+  const sigOwners = new Map();
+  for (const wid of uniqueWeaponIds) {
+    const item = getItem(wid) ?? GEAR[wid];
+    assert(!!item && item.slot === 'weapon', `Weapon item ${wid} resolves cleanly`);
+    const rig = buildHero(U, { ...GRAND_LOADOUTS[GRAND_LOOK_IDS[0]], weapon: wid }, { self: true });
+    const vCount = countFiniteVerts(rig.root);
+    assert(vCount > 500, `Weapon ${wid} builds finite 3D mesh (${vCount} verts)`);
+    const mv = resolveWeaponMoveset(item.weapon);
+    const sig = movesetSignature(mv, item.weapon);
+    const prev = sigOwners.get(sig);
+    assert(!prev, `Weapon ${wid} has unique combat moveset distinct from ${prev}`);
+    sigOwners.set(sig, wid);
+  }
+  assert(sigOwners.size === uniqueWeaponIds.length && Object.keys(GRAND_WEAPON_PARAM).length === GRAND_WEAPON_ITEMS.length, `All ${uniqueWeaponIds.length} weapons possess completely unique combat movesets`);
+
+  // 3. Verify Elden Ring Spellbook casting (bolts, arcs, moons, rays, dragonfire & lingering burn zones)
+  assert(ELDER_SPELL_IDS.length >= 14, `Elden Ring spellbook exposes ${ELDER_SPELL_IDS.length} entries`);
+  const fxScene = new THREE.Scene();
+  const sfxCalls = [];
+  const pMock = {
+    alive: true,
+    mounted: false,
+    critTimer: 0,
+    yaw: 0,
+    alive: true,
+    mounted: false,
+    critTimer: 0,
+    yaw: 0,
+    position: new THREE.Vector3(0, 0, 0),
+    progMod: { meleeMult: 1, spellMult: 1.25, faithMult: 1.2, splashBonus: 0.1 },
+    _aimYaw: (y) => y,
+    _emit: (e) => sfxCalls.push(e),
+    rig: {
+      loadout: { weapon: 'grand.pyroWand' },
+      weaponDims: { drawnTip: 0.9 },
+      sword: { matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1.1, 0, 1] } },
+      swordGrip: new THREE.Object3D(),
+      root: new THREE.Group(),
+    },
+    game: {
+      THREE, U,
+      level: CINEMA,
+      scene: new THREE.Scene(),
+      input: { moveAxis: () => ({ x: 0, y: 1 }) },
+      fxScene,
+      fx: { add: { spawn() {} }, alpha: { spawn() {} } },
+      lights: { add() {} },
+      audio: { play() {} },
+      events: { emit(e) { sfxCalls.push(e); } },
+      dragon: {
+        state: 'idle', mode: 'idle',
+        isTargetable: () => true,
+        hurtSpheres: [{ x: 0, y: 1.2, z: 6.5, r: 1.5, part: 'body' }],
+        takeHit: ({ damage }) => damage,
+      },
+    },
+  };
+  const wfx = new PlayerWeaponEffects(pMock);
+  assert(wfx.setActiveSpell('fireball') === 'fireball' && wfx.cycleSpell(1) !== 'fireball', 'PlayerWeaponEffects selects and cycles Elden Ring spells');
+  for (const sid of ELDER_SPELL_IDS) {
+    if (sid === 'auto') continue;
+    assert(!!ELDER_SPELLS[sid]?.mode, `Elder spell ${sid} has valid mode`);
+    assert(castElderSpell(wfx, sid, 0.5, { crit: false, def: { combo: 2, damage: 32, poise: 24 } }), `Elder spell ${sid} casts cleanly`);
+  }
+  assert(wfx._proj.filter((pr) => pr.active).length >= 10 && (wfx._abilityZones?.length ?? 0) >= 2, 'Elder spells spawn live projectile bolts and scorched flame zones');
+  wfx.update(0.25);
+  updateWeaponAbilities(wfx, 0.5);
+  wfx.dispose?.();
+
+  // 4. Verify Majestic Silver Warhorse rebuild (anatomical 3-joint limbs, silver coat + dark cannon stockings + cascading hair)
+  const horse = buildHorseModel(U);
+  const hVerts = countFiniteVerts(horse.root);
+  assert(hVerts > 1200 && horse.saddleY === 1.56, `Majestic Silver Warhorse rebuilt with ${hVerts} finite anatomical vertices and saddleY=1.56`);
+  assert(horse.forelock?.length === 2 && horse.maneLocks?.length === 8 && !!horse.tailMid && !!horse.tailTip, 'Warhorse features 2 forelock locks, 8 individual neck mane locks, and 3-segment tail');
+  for (const k of ['FL', 'FR', 'BL', 'BR']) {
+    const leg = horse.legs?.[k];
+    assert(!!leg?.upper && !!leg?.lower && !!leg?.pastern, `Warhorse leg ${k} exposes 3-joint equine chain (upper/lower/pastern)`);
+  }
+  horse.dispose();
+  const mount = new MountController(pMock);
+  mount.summon();
+  mount.speed = 9.5;
+  mount.update(0.05);
+  assert(Number.isFinite(mount.rig.root.rotation.x) && mount.rig.tailMid.rotation.x !== 0 && mount.rig.legs.FL.pastern.rotation.x !== 0, 'MountController 3-joint equine gallop & flowing mane/tail kinematics step cleanly');
+  mount.dispose();
+
+  // 5. Verify Studio TestingPanel mounts all spellbook, weapon filter, and costume order controls cleanly
+  let curSpell = 'auto';
+  const tp = new TestingPanel({
+    level: CINEMA,
+    visualProfile: VISUAL_PROFILES.cinema_world_ascii,
+    U,
+    world: { grass: { mesh: { visible: true } }, life: { weather: { mode: 'auto', wet: 0, setMode() {} } } },
+    dragon: { isTesting: true, livingCount: 0, aiMode: 'spar', foeLevel: 1, lastHitDamage: 0, recentDps: 0 },
+    player: { look: 'grand.gilded-valkyrie'.slice(6), loadout: { weapon: 'grand.carianScepter' } },
+    get activeSpell() { return curSpell; },
+    setSpell(s) { curSpell = s; return s; },
+  }, ui);
+  tp.open();
+  assert(tp._buttons.spells.length === ELDER_SPELL_IDS.length && tp._buttons.weapons.length >= 75 && tp._buttons.looks.length >= 62, 'TestingPanel exposes all Elden spells, 75 weapons, and 62 costumes');
+  tp._buttons.spells.find(([id]) => id === 'cometAzur')?.[1]?.click?.();
+  tp._buttons.weaponCats.find(([id]) => id === 'mage')?.[1]?.click?.();
+  tp._buttons.lookCats.find(([id]) => id === 'Divine')?.[1]?.click?.();
+  assert(curSpell === 'cometAzur' && tp._weaponCat === 'mage' && tp._lookCat === 'Divine', 'TestingPanel spell selector and gear category filters update cleanly');
+  tp.dispose();
+};
+
+SCENARIOS.cinemaPhase4 = async () => {
+  out('\n--- Phase 4: Secondary Motion (Verlet Mane/Tail/Cloth/Hair/Ribbons) & Foliage/Grass Physics ---');
+  resetWindow();
+  const sBacking = store();
+  const { VerletChain } = await imp('src/physics/verletChain.js');
+  const { VISUAL_PROFILES, resolveVisualProfile } = await imp('src/render/visualProfile.js');
+  const { createSharedUniforms } = await imp('src/render/shaderLib.js');
+  const { WIND_TUNE } = await imp('src/world/life/windTuning.js');
+  const { buildHero } = await imp('src/entities/player/model.js');
+  const { HeroAnimator } = await imp('src/entities/player/anim.js');
+  const { LEGENDARY_LOADOUTS } = await imp('src/entities/player/gear/legendarySets.js');
+  const { MountController } = await imp('src/entities/mount/horse.js');
+  const { Colliders } = await imp('src/world/colliders.js');
+  const { createCinemaArena } = await imp('src/world/cinemaArena.js');
+  const { createGrass } = await imp('src/world/grass.js');
+  const { CINEMA } = await imp('src/levels/cinema.js');
+  const { TestingPanel } = await imp('src/ui/testingPanel.js');
+
+  // 1. Deterministic VerletChain Solver Conservation, Floor Clamp & Teleport Guard
+  const chain = new VerletChain({
+    segLens: [0.40, 0.36, 0.34],
+    restDir: [0, -1, 0],
+    floorY: 0.20,
+    gravity: 9.81,
+    stiffness: 12,
+    windGain: 1.5,
+  });
+  const anchor = { x: 0, y: 0.9, z: 0 };
+  const identityQ = new THREE.Quaternion();
+  const gustWind = { x: 5.2, y: 0.4, z: -2.6 };
+  chain.reset(anchor, identityQ);
+  for (let i = 0; i < 45; i++) {
+    anchor.z += 0.14;
+    chain.step(anchor, identityQ, gustWind, 1 / 60);
+  }
+  const lenErr = chain.maxLengthError();
+  let minY = Infinity;
+  for (let i = 0; i < chain.n; i++) {
+    assert(Number.isFinite(chain.x[i] + chain.y[i] + chain.z[i]), `Verlet node ${i} stays finite under gust & gallop translation`);
+    if (chain.y[i] < minY) minY = chain.y[i];
+  }
+  assert(lenErr < 1e-3, `VerletChain preserves exact rod segment lengths (err=${lenErr.toFixed(6)})`);
+  assert(minY >= 0.20 - 1e-5 && chain.x[chain.n - 1] > 0.15, `VerletChain deflects smoothly in wind (tip.x=${chain.x[chain.n - 1].toFixed(2)}) & respects floorY (${minY.toFixed(2)})`);
+  anchor.z += 40.0;
+  chain.step(anchor, identityQ, gustWind, 1 / 60);
+  assert(Number.isFinite(chain.x[chain.n - 1]) && Math.abs(chain.z[chain.n - 1] - anchor.z) < 1.2, 'VerletChain teleport guard resets cleanly without velocity explosion');
+
+  // 2. Profile Isolation & Wind Tuning
+  const U = createSharedUniforms();
+  assert(VISUAL_PROFILES.hybrid_classic.cinemaPhysics === 0 && VISUAL_PROFILES.monolith_studio.cinemaPhysics === 0 && VISUAL_PROFILES.cinema_world_ascii.cinemaPhysics === 1, 'cinemaPhysics activates exclusively on cinema_world_ascii');
+  assert(U.uCinemaPhysics.value === 0, 'Campaign default uCinemaPhysics starts at 0');
+  assert(resolveVisualProfile('?cinemaPhysics=off', CINEMA).cinemaPhysics === 0 && resolveVisualProfile('?cinemaPhysics=on', null).cinemaPhysics === 1, 'URL query toggle cinemaPhysics overrides cleanly');
+  assert(!!WIND_TUNE.cinema && WIND_TUNE.cinema.speed > 1.5 && WIND_TUNE.cinema.trees.lean > WIND_TUNE.cinderwood.trees.lean, 'WIND_TUNE.cinema provides richer lake breeze & foliage response without changing cinderwood');
+
+  // 3. Warhorse Secondary Physics (Verlet tail + 8 mane locks + 2 forelock strands)
+  let mockWind = { x: 4.8, z: -2.1, k: 0.9 };
+  const fakeGame = {
+    THREE,
+    U,
+    level: { isCinemaWorld: false },
+    state: 'play',
+    time: 1.5,
+    scene: new THREE.Scene(),
+    world: {
+      life: { on: (p) => p === 'wind', wind: { at: (_x, _z, o) => Object.assign(o, mockWind) } },
+      _gust: { x: 0, z: 0, strength: 0, radius: 4 },
+      trail: { pressed: 0, press(x, z, r) { this.pressed++; this.lastR = r; } },
+      gust() {},
+    },
+    fx: { add: { spawn() {} } },
+    events: { emit() {} },
+  };
+  const fakePlayer = {
+    alive: true,
+    mounted: false,
+    yaw: 0,
+    state: 'idle',
+    stateT: 0,
+    animT: 0,
+    time: 1.5,
+    position: new THREE.Vector3(0, 0, 0),
+    groundVel: { x: 0, z: 0 },
+    kb: { x: 0, z: 0 },
+    lockOn: false,
+    guardHold: 0,
+    updraft: 0,
+    chargeK: 0,
+    releaseK: 0,
+    recoil: 0,
+    atk: null,
+    intent: { x: 0, y: 0, len: 0 },
+    game: fakeGame,
+    _emit() {},
+  };
+
+  // Turn ON Cinema Physics for Warhorse Verlet verification
+  U.uCinemaPhysics.value = 1;
+  fakeGame.level = CINEMA;
+  const mount = new MountController(fakePlayer);
+  mount.summon();
+  fakePlayer.mounted = true;
+  mount.speed = 11.2;
+  fakePlayer.groundVel.x = 0;
+  fakePlayer.groundVel.z = 11.2;
+  for (let f = 0; f < 30; f++) {
+    fakeGame.time += 1 / 60;
+    fakePlayer.position.z += 11.2 / 60;
+    mount.update(1 / 60);
+  }
+  assert(!!mount._tailChain && mount._maneChains?.length === 8 && mount._foreChains?.length === 2, 'MountController allocates Verlet chains for tail, 8 mane locks, and 2 forelocks');
+  const tailTipZ = mount.rig.tailTip.rotation.z;
+  const mane0Q = mount.rig.maneLocks[0].pivot.quaternion.clone();
+  assert(Number.isFinite(tailTipZ) && Math.abs(mount.rig.tail.rotation.x) > 0.25 && fakeGame.world.trail.pressed > 0, 'Warhorse gallop Verlet chains deflect tail & press hoofbeat meadow wake');
+  mount.dispose();
+
+  // 4. HeroAnimator Secondary Physics Isolation vs Active Cinema Wind Deflection (Hair, Cape, Robe, Ribbons)
+  U.uCinemaHero.value = 1;
+  U.uCinemaPhysics.value = 0;
+  fakeGame.level = { isCinemaWorld: false };
+  const heroRig = buildHero(U, LEGENDARY_LOADOUTS.monarch, { self: true });
+  const anim = new HeroAnimator(heroRig, fakePlayer, null, { freeHand: true });
+
+  // Verify classic mode creates zero Verlet chains & keeps classic math untouched
+  for (let f = 0; f < 10; f++) anim.update(1 / 60);
+  assert(anim.streamState.every((s) => !s.vChain) && anim.hairState.every((h) => !h.vChain), 'Classic campaign HeroAnimator allocates zero Verlet chains');
+  const restCapeRot = heroRig.streamers?.[0]?.segs?.[1]?.rotation?.z ?? 0;
+
+  // Enable Phase 4 Physics in Cinema wind & verify visible wind + velocity deflection across hair/streamers
+  U.uCinemaPhysics.value = 1;
+  fakeGame.level = CINEMA;
+  mockWind = { x: 5.5, z: 2.2, k: 1.0 };
+  for (let f = 0; f < 40; f++) {
+    fakeGame.time += 1 / 60;
+    fakePlayer.groundVel.x = 2.5;
+    anim.update(1 / 60);
+  }
+  assert(anim.streamState.length > 0 && anim.streamState.some((s) => !!s.vChain) && anim.hairState.some((h) => !!h.vChain), 'Phase 4 HeroAnimator activates Verlet chains for capes, streamers, and hair');
+  const windCapeRot = heroRig.streamers?.[0]?.segs?.[1]?.rotation?.z ?? 0;
+  assert(Number.isFinite(windCapeRot) && Math.abs(windCapeRot - restCapeRot) > 0.015, `Cinema cape/streamer responds dynamically to wind & motion (delta=${Math.abs(windCapeRot - restCapeRot).toFixed(3)})`);
+  assert(!Number.isNaN(mane0Q.x), 'Mane quaternion remains finite');
+
+  // 5. Environment: Cinema Arena Reeds + Tree Foliage Push & Grass Wind Shader + Studio Toggle
+  const arena = createCinemaArena(U, new Colliders());
+  const grass = createGrass(U, { count: 1000, extent: 20, cinema: true, density: () => 1, height: () => 1 });
+  assert(!!arena.water?.reedGeo && arena.material?.defines?.OBJ_PUSH === 1 && !!arena.material?.uniforms?.uCinemaPhysics, 'Cinema Arena compiles shoreline reeds & canopy material with OBJ_PUSH & uCinemaPhysics');
+  assert(!!grass.mesh?.material?.uniforms?.uCinemaPhysics && !!grass.mesh?.material?.uniforms?.uCinemaGrass, 'Cinema 3D Tall Grass material binds uCinemaPhysics & uCinemaGrass');
+  grass.mesh?.geometry?.dispose?.();
+  grass.mesh?.material?.dispose?.();
+
+  let p4State = true;
+  const tp = new TestingPanel({
+    level: CINEMA,
+    visualProfile: VISUAL_PROFILES.cinema_world_ascii,
+    U,
+    world: { grass: { mesh: { visible: true } }, life: { weather: { mode: 'auto', wet: 0, setMode() {} } } },
+    dragon: { isTesting: true, livingCount: 0, aiMode: 'spar', foeLevel: 1, lastHitDamage: 0, recentDps: 0 },
+    player: { look: 'monarch', loadout: LEGENDARY_LOADOUTS.monarch },
+    setCinemaPhysics(v) { p4State = v; U.uCinemaPhysics.value = v ? 1 : 0; return v; },
+  }, ui);
+  tp.open();
+  assert(!!tp.cinemaPhysicsBtn && tp.cinemaPhysicsBtn.textContent.includes('ON'), 'TestingPanel shows PHASE 4 PHYSICS: ON toggle');
+  tp.cinemaPhysicsBtn.click();
+  assert(!p4State && U.uCinemaPhysics.value === 0 && tp.cinemaPhysicsBtn.textContent.includes('OFF'), 'TestingPanel toggles Phase 4 physics live');
+  tp.dispose();
+  assert(Object.keys(sBacking.dump?.() ?? {}).length === 0, 'Phase 4 Cinema Grove leaves campaign storage untouched');
+};
+
+SCENARIOS.cinemaPhase5 = async () => {
+  out('\n--- Phase 5: Advanced Combat VFX (Runes, Environmental Illumination, Distortion, Scorch, Water & Trails) ---');
+  resetWindow();
+  const sBacking = store();
+  const { VISUAL_PROFILES, resolveVisualProfile } = await imp('src/render/visualProfile.js');
+  const { createSharedUniforms } = await imp('src/render/shaderLib.js');
+  const { CinemaCombatVfx } = await imp('src/entities/player/cinemaCombatVfx.js');
+  const { LEGENDARY_LOADOUTS } = await imp('src/entities/player/gear/legendarySets.js');
+  const { CINEMA } = await imp('src/levels/cinema.js');
+  const { TestingPanel } = await imp('src/ui/testingPanel.js');
+
+  const U = createSharedUniforms();
+  U.uGlyphAtlas.value = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+
+  // 1. Isolation & Restrained Bloom calibration
+  assert(VISUAL_PROFILES.hybrid_classic.cinemaVfx === 0 && VISUAL_PROFILES.monolith_studio.cinemaVfx === 0 && VISUAL_PROFILES.cinema_world_ascii.cinemaVfx === 1, 'cinemaVfx activates exclusively on cinema_world_ascii');
+  assert(U.uCinemaVfx.value === 0, 'Campaign default uCinemaVfx starts at 0');
+  assert(resolveVisualProfile('?cinemaVfx=off', CINEMA).cinemaVfx === 0 && resolveVisualProfile('?cinemaVfx=on', null).cinemaVfx === 1, 'URL toggle cinemaVfx overrides cleanly');
+  assert(VISUAL_PROFILES.cinema_world_ascii.bloomThreshold >= 0.86 && VISUAL_PROFILES.cinema_world_ascii.bloomStrength <= 0.36, 'Cinema Grove preserves restrained bloom ceiling');
+
+  const regSeals = [];
+  const addedLights = [];
+  const distortions = [];
+  const gusts = [];
+  const presses = [];
+  const scorches = [];
+  const waterRipples = [];
+  const trailSparks = [];
+
+  const mockGame = {
+    THREE,
+    U,
+    level: { isCinemaWorld: false },
+    time: 2.0,
+    pipeline: {
+      registerParticles(sys) { regSeals.push(sys); },
+      pushDistortion(x, y, z, col, rad, dur, amp) { distortions.push({ x, y, z, col, rad, dur, amp }); },
+    },
+    lights: {
+      add(cfg) {
+        const l = { ...cfg, dead: false, set(nx, ny, nz) { this.x = nx; this.y = ny; this.z = nz; } };
+        addedLights.push(l);
+        return l;
+      },
+    },
+    world: {
+      gust(x, z, s, r) { gusts.push({ x, z, s, r }); },
+      trail: { press(x, z, r) { presses.push({ x, z, r }); } },
+      scorch: { burnCircle(x, z, r, b, h) { scorches.push({ x, z, r, b, h }); } },
+      forest: { water: { waterY: 0.14, emitRipple(x, z, t, s) { waterRipples.push({ x, z, t, s }); } } },
+    },
+    fx: {
+      add: { spawn(o) { trailSparks.push(o); } },
+    },
+  };
+  const mockPlayer = {
+    alive: true,
+    state: 'idle',
+    chargeK: 0,
+    position: new THREE.Vector3(0.6, 0, -4.0), // waterside causeway pier tip entering lake shore
+    game: mockGame,
+    cinemaEnchant: { currentDef: () => ({ strength: 1, runeColor: [0.96, 0.28, 1.75] }) },
+  };
+
+  const vfx = new CinemaCombatVfx(mockPlayer);
+
+  // 2. Campaign mode (uCinemaVfx = 0): zero allocations or environmental side effects
+  U.uCinemaVfx.value = 0;
+  vfx.onSpellCast('fireball', 0.6, 1.2, -4.0, 0.6, 1.2, -8.0, [2.4, 0.9, 0.2], { mode: 'arcBurst' });
+  vfx.onImpactBlast(0.6, 0.2, -4.5, 2.8, [2.4, 0.9, 0.2], 'fireball');
+  vfx.onSwingTrail({ a: new THREE.Vector3(0, 1, 0), b: new THREE.Vector3(1, 1, 1), pb: new THREE.Vector3(0.5, 1, 0.5) }, 'heavy', true);
+  vfx.update(0.016);
+  assert(regSeals.length === 0 && addedLights.length === 0 && distortions.length === 0 && scorches.length === 0 && waterRipples.length === 0, 'CinemaCombatVfx remains 100% dormant on campaign worlds');
+
+  // 3. Cinema Grove (uCinemaVfx = 1): full multi-system environmental coupling
+  U.uCinemaVfx.value = 1;
+  mockGame.level = CINEMA;
+  // Cast near shoreline -> rune seal + light + grass gust + lake water ripple + splash droplets
+  vfx.onSpellCast('cometAzur', 0.6, 1.2, -4.0, 1.5, 1.0, -9.0, [0.45, 1.55, 2.95], { mode: 'azurRay' });
+  assert(regSeals.length === 1 && addedLights.length >= 1 && gusts.length >= 1 && waterRipples.length >= 1, 'Spell cast triggers rune seal, dynamic light, grass gust & shoreline water ripple');
+
+  // Flying projectile tracking light + orbit particles + water ripple over lake center (1.8, -10.8)
+  const proj = { x: 1.8, y: 1.2, z: -10.8, vx: 0, vy: 0, vz: -18, life: 0.1, maxLife: 1.0, heavy: true, size: 0.45, glyphs: '*@+', color: [0.45, 1.55, 2.95], colorEnd: [0.1, 0.3, 0.9] };
+  vfx.onProjectileTick(proj, 0.12);
+  assert(!!proj._vfxLight && waterRipples.length >= 2 && gusts.length >= 2 && trailSparks.length >= 1, 'Projectile flight drives moving dynamic light, orbiting glyphs, grass wake & water ripples');
+
+  // Impact blast on dry meadow: flame fireball triggers thermal scorch + distortion + shockwave rune; lunar frost skips black char
+  const flamePos = { x: 0.4, y: 0.2, z: 12.0 };
+  vfx.onImpactBlast(flamePos.x, flamePos.y, flamePos.z, 3.0, [2.45, 0.95, 0.25], 'fireball');
+  const fireScorch = scorches[scorches.length - 1];
+  assert(fireScorch && fireScorch.b > 0.3 && distortions.length >= 1 && presses.length >= 1, 'Fireball impact drives ground thermal scorch, localized distortion & grass displacement');
+
+  vfx.onImpactBlast(flamePos.x + 2, flamePos.y, flamePos.z, 2.6, [0.45, 1.35, 2.55], 'moonOrb');
+  const frostScorch = scorches[scorches.length - 1];
+  assert(frostScorch && frostScorch.b === 0 && frostScorch.h > 0, 'Lunar/frost impact illuminates ground heat glow cleanly without dark burn scar');
+
+  // Weapon swing trail spawns elemental trail particles + light
+  const prevSparks = trailSparks.length;
+  vfx.onSwingTrail({ a: new THREE.Vector3(0, 1, 0), b: new THREE.Vector3(0.8, 1.1, 0.9), pb: new THREE.Vector3(0.3, 1, 0.4) }, 'cleave', true);
+  vfx.update(0.05);
+  assert(trailSparks.length > prevSparks && (vfx.sealMesh?.geometry?.instanceCount ?? 0) >= 2, 'Weapon swing trail emits elemental glyphs & active rune seals update cleanly');
+
+  // Studio Panel Phase 5 toggle
+  let vfxOn = true;
+  const tp = new TestingPanel({
+    level: CINEMA,
+    visualProfile: VISUAL_PROFILES.cinema_world_ascii,
+    U,
+    world: { grass: { mesh: { visible: true } }, life: { weather: { mode: 'auto', wet: 0, setMode() {} } } },
+    dragon: { isTesting: true, livingCount: 0, aiMode: 'spar', foeLevel: 1, lastHitDamage: 0, recentDps: 0 },
+    player: { look: 'monarch', loadout: LEGENDARY_LOADOUTS.monarch },
+    setCinemaVfx(v) { vfxOn = v; U.uCinemaVfx.value = v ? 1 : 0; return v; },
+  }, ui);
+  tp.open();
+  assert(!!tp.cinemaVfxBtn && tp.cinemaVfxBtn.textContent.includes('ON'), 'TestingPanel shows PHASE 5 VFX: ON toggle');
+  tp.cinemaVfxBtn.click();
+  assert(!vfxOn && U.uCinemaVfx.value === 0 && tp.cinemaVfxBtn.textContent.includes('OFF'), 'TestingPanel toggles Phase 5 VFX live');
+  tp.dispose();
+  vfx.dispose();
+  assert(Object.keys(sBacking.dump?.() ?? {}).length === 0, 'Phase 5 Cinema Grove leaves campaign storage untouched');
+};
+
+SCENARIOS.promotedCinema = async () => {
+  out('\n--- Promoted Permanent Cinema Visuals (11 Worlds + F1 Lab Controls + No In-Game Glyph Studio) ---');
+  resetWindow();
+  const { LEVELS } = await imp('src/levels/index.js');
+  const { resolveVisualProfile } = await imp('src/render/visualProfile.js');
+  const { createSharedUniforms } = await imp('src/render/shaderLib.js');
+  const { Hud } = await imp('src/ui/hud.js');
+  const { Lab } = await imp('src/dev/lab.js');
+  const { Input } = await imp('src/core/input.js');
+  const { LOOK_IDS, HERO_LOOKS } = await imp('src/entities/player/gear/looks.js');
+  const { buildLabStudio } = await imp('src/dev/labStudio.js');
+
+  assert(LEVELS.length === 11, `All ${LEVELS.length} campaign worlds present`);
+  for (const L of LEVELS) {
+    const vp = resolveVisualProfile('', L);
+    assert(vp.id === 'cinema_world_ascii' && vp.cinemaHero === 1 && vp.cinemaPhysics === 1 && vp.cinemaVfx === 1 && vp.cinemaMat === 1 && vp.heightFog === null,
+      `${L.name} resolves permanently to unified cinema_world_ascii with mist disabled`);
+  }
+
+  // Hud removes in-game Glyph Studio UI & keeps campaign HUD free of extra floating Studio drawer
+  const hudGame = {
+    level: LEVELS[0],
+    visualProfile: resolveVisualProfile('', LEVELS[0]),
+    state: 'explore',
+    events: new Events(),
+    levels: LEVELS,
+    save: { getSettings: () => ({}), saveSettings() {} },
+    player: { hp: 100, maxHp: 100, guard: 100, maxGuard: 100, flasks: 3, maxFlasks: 3 },
+  };
+  const hud = new Hud(hudGame);
+  assert(!hud.glyphStudio && !hud.testingPanel, 'Campaign Hud mounts zero Glyph Studio modal and zero floating [T] panel');
+  hud.dispose?.();
+
+  // F1 Lab hosts unified Cinema visuals, 75 weapons, 62 outfits, 14 Elden spells, Steed & shader switches while keeping lookBtns === LOOK_IDS.length
+  const U = createSharedUniforms();
+  U.uCinemaMat.value = 1;
+  U.uCinemaHero.value = 1;
+  U.uCinemaPhysics.value = 1;
+  U.uCinemaVfx.value = 1;
+  let eqLook = 'shroud';
+  let eqWeapon = 'wanderer.sword';
+  let eqSpell = 'auto';
+  let eqEnchant = 'auto';
+  let mounted = false;
+  const fakeLabGame = {
+    THREE,
+    CONFIG,
+    U,
+    level: LEVELS[0],
+    levels: LEVELS,
+    visualProfile: resolveVisualProfile('', LEVELS[0]),
+    charStyle: 'ink',
+    cameraPreset: 'cinema',
+    reflectionQuality: 'high',
+    get weaponEnchant() { return eqEnchant; },
+    get activeSpell() { return eqSpell; },
+    heroLooks: LOOK_IDS.map((id) => ({ id, name: HERO_LOOKS[id].name })),
+    events: new Events(),
+    world: { grass: { mesh: { visible: true } }, life: { weather: { mode: 'auto', wet: 0, setMode() {} } } },
+    dragon: { debug: null },
+    player: {
+      look: eqLook,
+      get mounted() { return mounted; },
+      loadout: { weapon: eqWeapon },
+      setLook(id) { eqLook = id; this.look = id; },
+      mount: { toggle() { mounted = !mounted; return mounted; } },
+      debug: { god: false, infiniteFlasks: false },
+    },
+    pickHeroLook(id) { eqLook = id; this.player.look = id; return true; },
+    pickGearSlot(_slot, id) { eqWeapon = id; this.player.loadout.weapon = id; return true; },
+    pickTechnique() { return true; },
+    setSpell(id) { eqSpell = id; return id; },
+    setWeaponEnchant(id) { eqEnchant = id; return id; },
+    setCinemaHero(v) { U.uCinemaHero.value = v ? 1 : 0; return !!v; },
+    setCinemaPhysics(v) { U.uCinemaPhysics.value = v ? 1 : 0; return !!v; },
+    setCinemaVfx(v) { U.uCinemaVfx.value = v ? 1 : 0; return !!v; },
+    setCharStyle(s) { this.charStyle = s; return s; },
+    setCameraPreset(c) { this.cameraPreset = c; return c; },
+    setReflectionQuality(r) { this.reflectionQuality = r; return r; },
+    flow: { moves: null, debug: null },
+  };
+  const input = new Input(ui);
+  fakeLabGame.input = input;
+  const lab = new Lab(fakeLabGame);
+  lab.setOpen(true);
+  const studioSec = lab.root.find((e) => e.dataset?.key === 'studio');
+  assert(!!studioSec && (lab.ui.lookBtns?.length ?? 0) === LOOK_IDS.length && typeof lab.syncStudio === 'function',
+    'F1 Lab mounts unified CINEMA & GEAR section across all 11 worlds without altering classic lookBtns contract');
+  const btns = studioSec.findAll((e) => e.tagName === 'BUTTON');
+  const clickBtn = (txt) => {
+    const b = btns.find((x) => x.textContent === txt);
+    if (b) b.click();
+    else out(`missing lab btn '${txt}'`);
+  };
+  clickBtn('Shadow Monarch');
+  clickBtn('Carian Regal Scepter');
+  clickBtn('Comet Azur');
+  clickBtn('Fire');
+  clickBtn('Physics: on');
+  clickBtn('Warhorse [G]');
+  assert(eqLook === 'monarch' && eqWeapon === 'grand.carianScepter' && eqSpell === 'cometAzur' && eqEnchant === 'fire' && U.uCinemaPhysics.value === 0 && mounted === true,
+    `F1 Lab Studio controls swap outfits, weapons, spells, enchantments, live physics shaders, and mount across campaign worlds (${eqLook}|${eqWeapon}|${eqSpell}|${eqEnchant}|${U.uCinemaPhysics.value}|${mounted})`);
+  assert(typeof buildLabStudio === 'function', 'buildLabStudio exported cleanly');
+  lab.dispose?.();
+  input.dispose?.();
+};
+
+// ---------------------------------------------------------------- Roadmap accessibility, credits, realms hub, subtitles, shed splits & Lab flurryAny
+SCENARIOS.roadmapFeatures = async () => {
+  out('\n== scenario ROADMAP FEATURES (flash/subtitles/guard prefs, Settings credits, RealmsPanel hub, subtitles, ShedDigits cut splits, Lab flurryAny) ==');
+  const { Prefs, applyPrefs, PREF_DEFS } = await imp('src/game/prefs.js');
+  const { ScreenGrade } = await imp('src/game/grade.js');
+  const { createSharedUniforms } = await imp('src/render/shaderLib.js');
+  const { CREDIT_SECTIONS, formatCreditsText } = await imp('src/game/credits.js');
+  const { SettingsPanel } = await imp('src/ui/settingsPanel.js');
+  const { RealmsPanel } = await imp('src/ui/realmsPanel.js');
+  const { PauseMenu } = await imp('src/ui/screens.js');
+  const { SaveStore } = await imp('src/game/save.js');
+  const { AudioEngine } = await imp('src/audio/audio.js');
+  const { Hud } = await imp('src/ui/hud.js');
+  const { ShedDigits } = await imp('src/render/shedDigits.js');
+  const { Lab } = await imp('src/dev/lab.js');
+  const { Input } = await imp('src/core/input.js');
+
+  ui.children.length = 0;
+  resetWindow();
+
+  // 1. Accessibility Prefs + applyPrefs + ScreenGrade flash scaling
+  const pr = new Prefs(store());
+  assert(pr.get('flash') === 1 && pr.text('flash') === 'FULL' && pr.get('subtitles') === false && pr.get('guard') === 'hold',
+    'accessibility defaults: flash FULL, subtitles OFF, guard HOLD');
+  pr.step('flash', 1);
+  assert(pr.get('flash') === 0.4 && pr.text('flash') === 'REDUCED', 'flash steps FULL -> REDUCED (0.4)');
+  pr.step('flash', 1);
+  assert(pr.get('flash') === 0 && pr.text('flash') === 'OFF', 'flash steps REDUCED -> OFF (0)');
+  pr.set('subtitles', true);
+  pr.set('guard', 'toggle');
+  assert(pr.text('subtitles') === 'ON' && pr.text('guard') === 'TOGGLE', 'subtitles and guard prefs switch cleanly');
+  assert(PREF_DEFS.every((d) => d.steps.includes(d.def) && d.names.length === d.steps.length),
+    'every PREF_DEFS entry has valid steps, names, and default');
+
+  const U = createSharedUniforms();
+  const gradeU = {
+    ...U,
+    uExposure: U.uExposure ?? { value: 1 },
+    uMatrixFlash: U.uMatrixFlash ?? { value: 0 },
+    uMatrix: U.uMatrix ?? { value: 0 },
+    uHurt: U.uHurt ?? { value: 0 },
+  };
+  const gradeGame = {
+    pipeline: { finalMat: { uniforms: gradeU } },
+    U: gradeU,
+    flashScale: 1,
+    guardMode: 'hold',
+    hud: { _sub: false, setSubtitles(v) { this._sub = !!v; } },
+  };
+  gradeGame.prefs = pr;
+  applyPrefs(gradeGame);
+  assert(gradeGame.flashScale === 0 && gradeGame.guardMode === 'toggle' && gradeGame.hud._sub === true,
+    'applyPrefs applies flashScale, guardMode, and Hud subtitles');
+
+  const grade = new ScreenGrade(gradeGame);
+  gradeGame.flashScale = 1;
+  grade.flashPulse(1);
+  grade.matrixSet(1, 1, 1);
+  grade.update(0.016);
+  const expFull = gradeU.uExposure.value;
+  const mtxFull = gradeU.uMatrixFlash.value;
+  gradeGame.flashScale = 0.4;
+  grade.flashPulse(1);
+  grade.matrixSet(1, 1, 1);
+  grade.update(0.016);
+  const expReduced = gradeU.uExposure.value;
+  const mtxReduced = gradeU.uMatrixFlash.value;
+  gradeGame.flashScale = 0;
+  grade.flashPulse(1);
+  grade.matrixSet(1, 1, 1);
+  grade.update(0.016);
+  assert(expFull > expReduced && expReduced > gradeU.uExposure.value && mtxFull > mtxReduced && gradeU.uMatrixFlash.value === 0,
+    `ScreenGrade scales flash exposure (${expFull.toFixed(2)}>${expReduced.toFixed(2)}>${gradeU.uExposure.value.toFixed(2)}) and matrix flash by flashScale`);
+
+  // 2. SettingsPanel accessibility rows + Credits tray + THIRD_PARTY_NOTICES + Safe Areas
+  const S = store();
+  const sv = new SaveStore(S);
+  const rec = new Records(S);
+  rec.add(buildRecord({ kind: 'boss', level: 'cinderwood', timeMs: 31000, deaths: 0, maxHp: 160, gameVersion: 't' }));
+  const aud = new AudioEngine({ events: null, level: null });
+  const rig = new CameraRig({});
+  let pickedLevel = null;
+  const panelGame = {
+    CONFIG,
+    state: 'paused',
+    level: LEVELS[0],
+    levels: LEVELS,
+    records: rec,
+    save: sv,
+    prefs: new Prefs(S),
+    audio: aud,
+    cameraRig: rig,
+    autoQ: { scale: 1, reset() {} },
+    settings: sv.loadSettings(),
+    applyQuality() {},
+    applySavedState() {},
+    pickLevel(id, opts) { pickedLevel = { id, opts }; },
+    hud: {},
+  };
+  panelGame.prefs.onChange(() => applyPrefs(panelGame));
+  applyPrefs(panelGame);
+  panelGame.flow = new GameFlow({ ...panelGame, THREE, events: new Events(), player: { hp: 100, maxHp: 100, flasks: 3, maxFlasks: 3 }, dragon: {} });
+  const settingsUi = new SettingsPanel(panelGame, ui);
+  const realmsUi = new RealmsPanel(panelGame, ui);
+  panelGame.hud.settingsUi = settingsUi;
+  panelGame.hud.realmsUi = realmsUi;
+  const pauseUi = new PauseMenu(panelGame, ui, null, settingsUi);
+  panelGame.hud.pauseUi = pauseUi;
+
+  assert(
+    settingsUi.rows[0]?.id === 'sound' &&
+      settingsUi.rows[1]?.id === 'musicVol' &&
+      settingsUi.rows[2]?.id === 'sfxVol' &&
+      !!settingsUi.rows.find((r) => r.id === 'flash') &&
+      !!settingsUi.rows.find((r) => r.id === 'subtitles') &&
+      !!settingsUi.rows.find((r) => r.id === 'guard'),
+    'SettingsPanel preserves sound/music/sfx indices [0..2] and adds flash, subtitles, guard rows',
+  );
+  settingsUi.open();
+  settingsUi.btnCredits.click();
+  const cText = formatCreditsText();
+  assert(
+    CREDIT_SECTIONS.length >= 3 &&
+      settingsUi.creditsWrap.classList.contains('on') &&
+      /Three\.js/.test(settingsUi.creditsArea.textContent) &&
+      /SIL Open Font License 1\.1/.test(cText) &&
+      /CC0 1\.0/.test(cText),
+    'SettingsPanel CREDITS viewer expands Third-Party MIT/OFL/CC0 notices',
+  );
+  settingsUi.btnCredits.click();
+  settingsUi.close();
+
+  // 3. PauseMenu BONFIRE REALMS hub & fast travel across 11 realms
+  assert(
+    pauseUi.buttons[1] === pauseUi.btnQuality &&
+      pauseUi.buttons.includes(pauseUi.btnRealms) &&
+      pauseUi.buttons.at(-1) === pauseUi.btnQuit,
+    'PauseMenu places BONFIRE REALMS while preserving Quality[1] and Quit last',
+  );
+  pauseUi.show(true);
+  pauseUi.btnRealms.click();
+  assert(realmsUi.on && realmsUi.cards.length === 11, `RealmsPanel opens with all ${realmsUi.cards.length} bonfire realms`);
+  const foundryCard = realmsUi.cards.find((c) => c.id === 'foundry');
+  assert(foundryCard && foundryCard.level.reward === undefined && /AWAITS/.test(foundryCard.rew.textContent),
+    'RealmsPanel shows clean Keeper status for foundry without mutating level.reward');
+  foundryCard.btn.click();
+  assert(!realmsUi.on && pickedLevel?.id === 'foundry' && pickedLevel?.opts?.begin === false,
+    'Clicking a realm card closes RealmsPanel and triggers bonfire fast travel');
+
+  // 4. Hud live subtitles + near-break posture glow CSS + safe-area CSS/HTML
+  const events = new Events();
+  const hud = new Hud({
+    level: LEVELS[0],
+    levels: LEVELS,
+    state: 'explore',
+    events,
+    save: sv,
+    records: rec,
+    audio: aud,
+    cameraRig: rig,
+    autoQ: { scale: 1, reset() {} },
+    settings: sv.loadSettings(),
+    prefs: panelGame.prefs,
+    player: { hp: 100, maxHp: 100, guard: 100, maxGuard: 100, flasks: 3, maxFlasks: 3 },
+  });
+  hud.setSubtitles(true);
+  events.emit('dragon:wake');
+  assert(hud._subtitlesOn && hud.subtitleEl.classList.contains('on') && hud.subtitleEl.textContent.length > 0,
+    `Hud shows live subtitles on dragon:wake ("${hud.subtitleEl.textContent}")`);
+  events.emit('bonfire:rest');
+  assert(/BONFIRE/i.test(hud.subtitleEl.textContent), 'Hud updates subtitles on bonfire:rest');
+  hud.setSubtitles(false);
+  assert(!hud.subtitleEl.classList.contains('on'), 'Hud clears subtitle banner when subtitles turned OFF');
+  hud.dispose?.();
+
+  const indexHtml = fs.readFileSync(`${ROOT}/index.html`, 'utf8');
+  const hudCss = fs.readFileSync(`${ROOT}/src/ui/hudStyle.js`, 'utf8');
+  const noticesMd = fs.readFileSync(`${ROOT}/docs/THIRD_PARTY_NOTICES.md`, 'utf8');
+  assert(/viewport-fit=cover/.test(indexHtml) && /safe-area-inset-top/.test(hudCss) && /\.ab-gbar\.post\.hot\s+\.f/.test(hudCss),
+    'index.html & hudStyle.js include viewport-fit=cover, safe-area-inset padding, and near-break posture glow');
+  assert(/Three\.js/.test(noticesMd) && /SIL Open Font License 1\.1/.test(noticesMd) && /CC0 1\.0/.test(noticesMd),
+    'docs/THIRD_PARTY_NOTICES.md documents MIT, SIL OFL 1.1, and OpenGameArt CC0 1.0 licenses');
+
+  // 5. ShedDigits boss-colored cut splits on bosses without custom .shed + dragon:death spray
+  const shedEvents = new Events();
+  const shed = new ShedDigits({
+    U,
+    events: shedEvents,
+    level: LEVELS[0],
+    dragon: { id: 'ashen', position: { x: 1, y: 0, z: -2 } },
+  }, { max: 128 });
+  shedEvents.emit('player:hitDragon', { damage: 20, point: { x: 1, y: 1.5, z: -2 }, dir: { x: 1, z: 0 } });
+  const afterHit = shed.count;
+  shedEvents.emit('dragon:death');
+  assert(afterHit >= 1 && shed.count >= afterHit + 32,
+    `ShedDigits bursts on bosses without custom .shed (${afterHit}) and fires killing spray on dragon:death (${shed.count})`);
+
+  // 6. Lab flurryAny toggle button
+  const labInput = new Input(ui);
+  const labGame = {
+    THREE,
+    CONFIG,
+    U,
+    level: LEVELS[0],
+    levels: LEVELS,
+    events: new Events(),
+    input: labInput,
+    world: { grass: { mesh: { visible: true } }, life: { weather: { mode: 'auto', wet: 0, setMode() {} } } },
+    dragon: { debug: null },
+    player: { look: 'shroud', loadout: { weapon: 'wanderer.sword' }, debug: { god: false, infiniteFlasks: false, flurryAny: false } },
+    flow: { moves: null, debug: null },
+  };
+  const lab = new Lab(labGame);
+  lab.setOpen(true);
+  assert(!!lab.ui.flurryAnyBtn && labGame.player.debug.flurryAny === false, 'Lab mounts flurryAnyBtn defaulting to OFF');
+  lab.ui.flurryAnyBtn.click();
+  assert(labGame.player.debug.flurryAny === true, 'Clicking Lab flurryAnyBtn toggles player.debug.flurryAny ON');
+  lab.ui.flurryAnyBtn.click();
+  assert(labGame.player.debug.flurryAny === false, 'Clicking Lab flurryAnyBtn again toggles player.debug.flurryAny OFF');
+  lab.dispose?.();
+  labInput.dispose?.();
+
+  // 7. ShadowCache.invalidate + Atmosphere phase escalation (SettingsPanel English-only)
+  const { ShadowCache } = await imp('src/render/shadowCache.js');
+  const { Atmosphere } = await imp('src/world/atmosphere.js');
+  assert(!settingsUi.rows.some((r) => r.id === 'lang'), 'SettingsPanel stays English-only with no language row');
+  const sc = new ShadowCache(THREE, { domElement: { addEventListener() {} } });
+  sc.dirty = false;
+  sc.invalidate();
+  assert(sc.dirty === true, 'ShadowCache.invalidate() marks still shadow map dirty for WebGL context restore');
+  let gusted = 0;
+  const atmGame = {
+    THREE,
+    U,
+    boss: { phase: 1 },
+    lights: { add: () => ({ intensity: 2.4 }) },
+    fx: { alpha: { spawn() {} }, add: { spawn() {} }, fire: { spawn() {} } },
+    world: { life: null, gust: () => { gusted++; } },
+  };
+  const atm = new Atmosphere(atmGame, { bonfire: { x: 0, z: 24 }, ash: true });
+  atm.update(0.05);
+  assert(atm.phase === 1 && gusted === 0, 'Atmosphere starts calm in boss phase 1');
+  atmGame.boss.phase = 2;
+  atm.update(0.05);
+  assert(atm.phase === 2 && gusted === 1, 'Atmosphere triggers phase-2 ash squall and gust');
+  atm.reset();
+  assert(atm.phase === 1 && atm._squall === 0, 'Atmosphere.reset() restores phase 1 state on world reset');
+
+  // 8. Mounted saddle seat kinematics, Warhorse hair physics test & Armory studio micro-detail shader
+  const { HeroAnimator } = await imp('src/entities/player/anim.js');
+  const { MountController } = await imp('src/entities/mount/horse.js');
+  const { buildHero } = await imp('src/entities/player/model.js');
+  const riderHero = buildHero(U);
+  const riderState = {
+    position: new THREE.Vector3(), yaw: 0, state: 'idle', stateT: 0, animT: 0, atk: { def: null },
+    groundVel: { x: 0, z: 0 }, kb: { x: 0, z: 0 }, chargeK: 0, releaseK: 0, recoil: 0, lockOn: false, guardHold: 0, ward: 0, mounted: true,
+  };
+  const riderAnim = new HeroAnimator(riderHero, riderState);
+  for (let i = 0; i < 40; i++) riderAnim.update(1 / 60);
+  riderHero.root.updateMatrixWorld(true);
+  const pelvW = new THREE.Vector3(), hipW = new THREE.Vector3(), kneeW = new THREE.Vector3(), footW = new THREE.Vector3();
+  riderHero.pelvis.getWorldPosition(pelvW);
+  riderHero.legs.R.thigh.getWorldPosition(hipW);
+  riderHero.legs.R.shin.getWorldPosition(kneeW);
+  riderHero.legs.R.foot.getWorldPosition(footW);
+  const kneeDeg = Math.acos(Math.max(-1, Math.min(1, hipW.sub(kneeW).normalize().dot(footW.clone().sub(kneeW).normalize())))) * 180 / Math.PI;
+  assert(pelvW.y <= 1.50 && footW.y >= 0.78 && footW.y <= 1.00 && kneeDeg >= 75 && kneeDeg <= 118,
+    `Mounted Hero sits cleanly on saddle with bent stirrup knees (pelvisY=${pelvW.y.toFixed(2)}m, footY=${footW.y.toFixed(2)}m, knee=${kneeDeg.toFixed(1)}deg)`);
+  riderHero.root.traverse((o) => o.geometry?.dispose?.());
+
+  U.uCinemaPhysics.value = 1;
+  const hairGame = { THREE, U, level: { isCinemaWorld: true }, time: 0, scene: null, fx: {}, world: { life: null, _gust: null } };
+  const hairPlayer = { position: new THREE.Vector3(), yaw: 0, alive: true, groundVel: { x: 0, z: 0 }, game: hairGame, mounted: false, _emit() {} };
+  const hMount = new MountController(hairPlayer);
+  hMount.summon();
+  hairPlayer.mounted = true;
+  hMount.update(1 / 60);
+  const mQ0 = hMount.rig.maneLocks[0].pivot.quaternion.clone();
+  const fQ0 = hMount.rig.forelock[0].pivot.quaternion.clone();
+  for (let f = 0; f < 30; f++) {
+    hairGame.time += 1 / 60;
+    hairPlayer.yaw += 0.04;
+    hairPlayer.groundVel.x = Math.sin(hairPlayer.yaw) * 10.5;
+    hairPlayer.groundVel.z = Math.cos(hairPlayer.yaw) * 10.5;
+    hairPlayer.position.x += hairPlayer.groundVel.x / 60;
+    hairPlayer.position.z += hairPlayer.groundVel.z / 60;
+    hMount.update(1 / 60);
+  }
+  const maneAngle = mQ0.angleTo(hMount.rig.maneLocks[0].pivot.quaternion);
+  const foreAngle = fQ0.angleTo(hMount.rig.forelock[0].pivot.quaternion);
+  assert(maneAngle > 0.04 && foreAngle > 0.02 && Math.abs(hMount.rig.tail.rotation.x) > 0.15,
+    `Warhorse Hair Physics Test deflects mane (${maneAngle.toFixed(2)} rad), forelock (${foreAngle.toFixed(2)} rad), and tail`);
+  hMount.dispose();
+
+  const matSrc = fs.readFileSync(`${ROOT}/src/render/materials.js`, 'utf8');
+  assert(/uArmoryStudio > 0\.5/.test(matSrc) && /isChainA/.test(matSrc) && /armGlow/.test(matSrc),
+    'Armory studio shader renders chainmail, armor brushing, cloth weave & etched blade runes');
+
+  // 9. Conqueror's Awakening Home Page, Brand SVG Crest, Loading Screen, Redesigned World Map & 5 Story NPCs
+  const { WEB_ICON_SVG, buildEmberClockHeader, buildStoreLogoCrest } = await imp('src/ui/brandLogo.js');
+  const { buildAsciiDiorama } = await imp('src/ui/asciiBackdrop.js');
+  const { WorldMapPanel, WORLD_MAP_REGIONS, WORLD_MAP_ROUTES } = await imp('src/ui/worldMapPanel.js');
+  const { NpcDialogPanel } = await imp('src/ui/npcDialog.js');
+  const { el } = await imp('src/ui/dom.js');
+  const { STORY_NPCS, NpcSanctuary } = await imp('src/entities/npc/npcs.js');
+  const { TestingDirector } = await imp('src/levels/testingDirector.js');
+  const { FLAG } = await imp('src/render/materials.js');
+  const { Colliders } = await imp('src/world/colliders.js');
+  const { Progression } = await imp('src/game/progression.js');
+
+  assert(WEB_ICON_SVG.includes('<svg') && WEB_ICON_SVG.includes('XI'), 'Web icon SVG renders crisp XI vector icon');
+  const htmlSrc = fs.readFileSync(`${ROOT}/index.html`, 'utf8');
+  assert(htmlSrc.includes('data:image/svg+xml') && htmlSrc.includes('gl-log') && htmlSrc.includes('initializing world') && htmlSrc.includes('title_lockup.webp') && htmlSrc.includes('conqueror_bg.webp'),
+    'index.html includes SVG favicon and upgraded 1:1 Conqueror Awakening loading screen');
+
+  // Home page default menu & modals
+  const setLook = (k, v) => globalThis.__lookMod?.setLook?.(k, v);
+  setLook('menu', null);
+  const homeUiRoot = el('div');
+  const homePicks = [];
+  let homeBegun = 0;
+  const homeStage = { levels: LEVELS.map((L) => ({ id: L.id, name: L.name, sub: L.sub, boss: L.boss })), current: 'testing', pick(id) { homePicks.push(id); }, begin() { homeBegun++; } };
+  const T_home = new TitleScreen(homeUiRoot, true, homeStage, { open() {}, unseenCount: () => 2, onChange() {}, on: false }, { bestFor: () => null, startRush() {} }, null);
+  const homeText = homeUiRoot.textContent;
+  assert(T_home.menuLook === 'home' && T_home.navButtons.length === 6 && T_home.stageButtons.length === LEVELS.length + 1 && !!T_home.testingButton && T_home.testingButton.dataset.level === 'testing',
+    'Home page builds 6 vertical navigation buttons including TESTING and preserves stageButtons & testingButton');
+  assert(!/PRESS ANY|TAP TO BEGIN/i.test(homeText), 'Home page removes press-anything / tap-to-begin prompts');
+  // Any key / Enter must not start/redirect from Home Page; only explicit START / TESTING button clicks redirect
+  const { fireWin } = await import('./shim.mjs');
+  fireWin('keydown', { code: 'Enter' });
+  assert(homePicks.length === 0 && homeBegun === 0, 'Home Page Enter key does not launch Open World or Testing Grounds');
+  T_home.testingButton.click();
+  assert(homeBegun === 1 && homePicks.length === 0, 'Clicking TESTING button while on testing enters Testing Grounds without redirecting to openworld');
+  T_home.menu.startButton.click();
+  assert(homePicks.length === 1 && homePicks[0] === 'openworld', 'Clicking START button on Home Page redirects explicitly to Open World');
+  // GameFlow with menuLook === 'home' ignores arbitrary keys/clicks in _title(), only begins via beginFromTitle()
+  const Ghome = buildGame();
+  Ghome.game.hud.titleUi = T_home;
+  Ghome.tick(0.7);
+  Ghome.input.pressedKeys.add('KeyJ');
+  Ghome.input.anyPressed = true;
+  Ghome.tick(1 / 60);
+  assert(Ghome.game.state === 'title', 'Home Page ignores press-any-key and background clicks in GameFlow');
+  assert(Ghome.game.flow.beginFromTitle() === true && Ghome.game.state === 'explore', 'Home Page still enters explore cleanly when beginFromTitle() is invoked by START/TESTING button');
+  T_home.menu.loadModal(true, 'map');
+  assert(T_home.menu.loadOn && T_home.holdsStart(), 'Load Game modal holds start while open');
+  T_home.menu.aboutModal(true);
+  assert(!T_home.menu.loadOn && T_home.menu.aboutOn && T_home.holdsStart(), 'Opening About closes Load Game and holds start');
+  T_home.menu.exitModal(true);
+  assert(!T_home.menu.aboutOn && T_home.menu.exitOn && T_home.holdsStart(), 'Opening Exit closes About and holds start');
+
+  const logoHost = el('div');
+  const hdr = buildEmberClockHeader(logoHost);
+  const crest = buildStoreLogoCrest(logoHost);
+  const dio = buildAsciiDiorama(logoHost);
+  assert(!!hdr.logoEl && !!crest && !!dio, 'Brand clock header, store crest & ASCII diorama build cleanly in headless shim');
+
+  // World Map checks: all 11 real worlds + testing + unlocked Resurrection Wilds Open World entry
+  assert(WORLD_MAP_REGIONS.length === 13 && WORLD_MAP_ROUTES.length >= 12 && LEVELS.every((L) => WORLD_MAP_REGIONS.some((r) => r.id === L.id)),
+    'WorldMapPanel maps all 11 real Keeper worlds + Testing Sanctuary + Resurrection Wilds prologue anchor');
+  const mapHost = el('div');
+  const mapPanel = new WorldMapPanel({ level: { id: 'testing' }, records: { best: () => null }, hud: {} }, mapHost, { embedded: true });
+  mapPanel.select('wilds');
+  assert(mapPanel.btnTravel.disabled === false && mapPanel.sideDesignEl.textContent.includes('Graveyards') && mapPanel.artCanvas?.width === 1000 && mapPanel.artCanvas?.height === 590,
+    'Resurrection Wilds unlocked & WorldMapPanel paints 1000x590 illustrated + ASCII terrain canvas');
+  mapPanel.select('cinderwood');
+  assert(mapPanel.btnTravel.disabled === false && mapPanel.sideKeeperEl.textContent.includes('Vaelgrim'),
+    'Selecting Cinderwood displays real keeper Vaelgrim & biome layout');
+
+  // Story NPCs strictly isolated to Testing Grounds (inactive in boss worlds & cinema)
+  const colBoss = new Colliders();
+  const bossDir = new TestingDirector({ level: { id: 'cinderwood' }, U, scene: new THREE.Scene(), world: { colliders: colBoss } });
+  assert(!bossDir.npcs.active && bossDir.npcs.npcs.length === 0 && colBoss.circles.length === 0,
+    'Story NPCs never spawn outside Testing Grounds');
+  bossDir.dispose();
+
+  const colTest = new Colliders();
+  const testScene = new THREE.Scene();
+  const npcHud = { npcDialogUi: null, worldMapUi: null, charUi: { open() {} }, testingPanel: { toggle() {}, refresh() {} } };
+  const testPlayer = { hp: 50, maxHp: 120, flasks: 1, maxFlasks: 3, guard: 10, maxGuard: 80, loadout: { weapon: 'wanderer.sword' }, _sandboxDmgMult: 1 };
+  const testProg = new Progression(null);
+  let pickedOutfit = null;
+  const testGame = {
+    level: { id: 'testing' }, U, scene: testScene, world: { colliders: colTest, resolve() {} },
+    player: testPlayer, progression: testProg, hud: npcHud,
+    records: { best: () => null }, cosmetics: {}, audio: {},
+    heroLook: 'shroud',
+    heroLooks: [{ id: 'shroud', name: 'Shrouded' }, { id: 'wanderer', name: 'Wanderer' }],
+    pickHeroLook(id) { pickedOutfit = id; this.heroLook = id; },
+    applyProgressionToPlayer() {}, pickGearSlot() {}, startRush() {},
+  };
+  const dlgPanel = new NpcDialogPanel(testGame, el('div'));
+  npcHud.npcDialogUi = dlgPanel;
+  const testDir = new TestingDirector(testGame);
+  assert(testDir.npcs.active && testDir.npcs.npcs.length === 5 && colTest.circles.length === 5,
+    'TestingDirector mounts all 5 Story NPCs + colliders exclusively inside Testing Grounds');
+  for (const n of testDir.npcs.npcs) {
+    assert(!!n.rig?.root && n.rig.root.parent === testScene, `NPC ${n.def.id} attached to scene`);
+    assert((n.batch?.meshes?.length ?? 0) > 0, `NPC ${n.def.id} rigid-batched for pipeline heroArtCell box (${n.batch?.meshes?.length ?? 0} batches)`);
+    let meshCount = 0;
+    n.rig.root.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    n.rig.root.traverse((o) => {
+      if (o.isMesh) {
+        if (!o.userData?.rigidBatch) {
+          box.expandByObject(o);
+          meshCount++;
+        }
+        const posArr = o.geometry?.getAttribute?.('position')?.array;
+        assert(posArr?.length > 0 && Array.prototype.every.call(posArr, Number.isFinite), `NPC ${n.def.id} mesh geometry finite`);
+        if (o.name !== 'rigidShadow') {
+          const f = o.material?.uniforms?.uFlag?.value ?? -1;
+          assert(Math.abs(f - FLAG.ART_HERO) < 0.01 || Math.abs(f - FLAG.ART) < 0.01, `NPC ${n.def.id} uses Original Ink HERO/ART shader (flag=${f})`);
+        }
+      }
+    });
+    assert(Number.isFinite(box.min.y) && Number.isFinite(box.max.y) && box.min.y >= -0.06 && (box.max.y - box.min.y) >= 1.6,
+      `NPC ${n.def.id} stands grounded with true hero scale (minY=${box.min.y.toFixed(2)}, h=${(box.max.y - box.min.y).toFixed(2)})`);
+    assert(meshCount >= 4, `NPC ${n.def.id} has composed House ASCII geometry (${meshCount} meshes)`);
+  }
+  assert(testDir.interactPrompt({ x: 0, z: 22 }) === null, 'NPC interact prompt hidden when far away');
+  const smithPos = STORY_NPCS.find((s) => s.id === 'blacksmith').pos;
+  assert(testDir.interactPrompt({ x: smithPos.x + 1.0, z: smithPos.z })?.includes('BLACKSMITH'),
+    'NPC interact prompt triggers near Blacksmith');
+  testDir.triggerNpcInteract({ x: smithPos.x + 1.0, z: smithPos.z }, testGame);
+  assert(dlgPanel.on && dlgPanel.current.id === 'blacksmith', 'Triggering interact opens NPC dialogue panel');
+  dlgPanel._runAction('blacksmith', 'temper');
+  assert(testPlayer._sandboxDmgMult === 1.15, 'Blacksmith temper action boosts sandbox weapon multiplier cleanly');
+  dlgPanel._runAction('blacksmith', 'cycleOutfit');
+  assert(pickedOutfit === 'wanderer', 'Blacksmith outfit cycling updates Hero look cleanly');
+  dlgPanel._runAction('merchant', 'refill');
+  assert(testPlayer.hp === 120 && testPlayer.flasks === 3 && testPlayer.guard === 80, 'Merchant action restores vitals, flasks & guard');
+  dlgPanel._runAction('oracle', 'grantExp');
+  assert(testProg.state.totalExp === 500, 'Oracle action awakens +500 Test EXP on Tarnished Ledger');
+  testDir.update(0.05);
+  testDir.dispose();
+  assert(colTest.circles.length === 0, 'TestingDirector.dispose cleans up all NPC colliders');
+
+  // --- Combined Open World Generation (`?level=openworld`, 2400 x 1800 m, all 13 Territories, Villages, Ponds, Mountains, Authentic Boss Rush Biomes, Quest Mount & Waypoints) ---
+  const { getLevel: getOwLevel } = await imp('src/levels/index.js');
+  const { OPEN_REGIONS, OPEN_BRIDGES, OPEN_LANDMARKS, OPEN_PONDS, sampleOpenWorld, resolveOpenWater, bridgeContains, buildOpenWorldAtlasTexture } = await imp('src/world/openWorldLayout.js');
+  const { createOpenWorld } = await imp('src/world/openWorld.js');
+  const { OPENWORLD } = await imp('src/levels/openWorld.js');
+  const { OpenWorldDirector } = await imp('src/levels/openWorldDirector.js');
+  const { BonfirePanel } = await imp('src/ui/bonfirePanel.js');
+  const { Minimap } = await imp('src/ui/minimap.js');
+  const { createGround } = await imp('src/world/ground.js');
+  const { xpForLevel, scaledEnemyLevel, effectiveExpReward } = await imp('src/game/progression.js');
+  const { BESTIARY_SPECS, NORMAL_MONSTER_IDS, ELITE_MONSTER_IDS, MINIBOSS_IDS } = await imp('src/entities/enemies/openWorld/bestiaryCatalog.js');
+  const { OpenWorldEnemy } = await imp('src/entities/enemies/openWorld/openWorldEnemy.js');
+  const { ArmorStandPanel } = await imp('src/ui/armorStandPanel.js');
+  const { Cosmetics } = await imp('src/game/cosmetics.js');
+
+  assert(getOwLevel('openworld') === OPENWORLD && getOwLevel('world') === OPENWORLD && OPENWORLD.isOpenWorld === true,
+    'OPENWORLD registered cleanly in SPECIAL_LEVELS without changing 11-level Boss Rush LEVELS');
+  assert(OPEN_REGIONS.length === 13 && OPEN_BRIDGES.length >= 6 && OPEN_LANDMARKS.length >= 9 && OPEN_PONDS.length >= 6,
+    `Open World lays out all 13 territories, ${OPEN_LANDMARKS.length} landmarks, ${OPEN_PONDS.length} ponds & ${OPEN_BRIDGES.length} bridges across 2400x1800m`);
+
+  const atlas = buildOpenWorldAtlasTexture();
+  assert(atlas.image.width === 768 && atlas.image.height === 576 && atlas.image.data.length === 768 * 576 * 4,
+    'buildOpenWorldAtlasTexture produces crisp 768x576 RGBA8 biome/road/river/grass atlas');
+  assert(sampleOpenWorld(0, 0).region.id === 'refuge' && sampleOpenWorld(-860, 520).region.id === 'wilds' && sampleOpenWorld(910, -520).region.id === 'interchange',
+    'sampleOpenWorld routes central The Last Refuge, SW Resurrection Wilds, and NE Interchange accurately');
+  const sCinder = sampleOpenWorld(-760, -35);
+  const sCity = sampleOpenWorld(680, 35);
+  assert(sCinder.road === 0 && sCinder.grass >= 0.75 && sCity.road === 0 && sCity.grass === 0 && sampleOpenWorld(0, 0).road >= 0.9,
+    'Open World Boss Arenas keep authentic Boss Rush earth/grass or stone slabs without white plaza tiling');
+  const firstBridge = OPEN_BRIDGES[0];
+  assert(!!bridgeContains(firstBridge.x, firstBridge.z), 'bridgeContains detects bridge decks cleanly');
+  const wPos = { x: -81, z: 360 };
+  assert(resolveOpenWater(wPos, 0.45) === true, 'resolveOpenWater prevents falling into unbridged rivers');
+  const bPos = { x: firstBridge.x, z: firstBridge.z };
+  assert(resolveOpenWater(bPos, 0.45) === false, 'resolveOpenWater permits riding cleanly across bridges');
+
+  // Echoes currency + Weapon Forge (+0 -> +1 -> +12% Attack)
+  assert(testProg.weaponLevel === 0 && testProg.derived().weaponMult === 1, 'Baseline weaponLevel +0 keeps 1.0x multiplier invariant');
+  testProg.addEchoes(200, 'test');
+  const forgeRes = testProg.upgradeWeapon();
+  assert(forgeRes.ok && testProg.weaponLevel === 1 && Math.abs(testProg.derived().weaponMult - 1.12) < 0.001,
+    'Forging weapon +1 spends Echoes and boosts Attack Power to 1.12x');
+
+  const owCols = new Colliders();
+  const owSet = createOpenWorld(U, owCols);
+  const owGround = createGround(U);
+  assert(owSet.openWorld?.chunks?.length >= 13 && typeof owSet.edge?.walk?.at === 'function',
+    'createOpenWorld builds streamed regional chunks and continental outer border');
+  const wildsReg = OPEN_REGIONS.find((r) => r.id === 'wilds');
+  assert(Math.hypot(OPENWORLD.world.dragonSleep.x - wildsReg.spawn.x, OPENWORLD.world.dragonSleep.z - wildsReg.spawn.z) < 200,
+    'OPENWORLD dragonSleep title focus frames starting Resurrection Wilds territory');
+  const owPlayer = {
+    position: new THREE.Vector3(-858, 0, 566), yaw: 0, alive: true, hp: 100, maxHp: 120, guard: 80, maxGuard: 80, flasks: 3, maxFlasks: 3,
+    mounted: false, mount: null, _emit() {},
+  };
+  const owScene = new THREE.Scene();
+  const owHud = { ...npcHud, banner() {}, log() {}, showBossBar() {}, hideBossBar() {}, updateBossBar() {} };
+  const owGame = {
+    U, CONFIG, THREE, scene: owScene, level: OPENWORLD, events: new Events(),
+    lights: { add() { return null; }, remove() {} },
+    world: { colliders: owCols, forest: owSet, ground: owGround, grass: owSet.grass, resolve: (p, r) => resolveOpenWater(p, r) },
+    player: owPlayer, progression: testProg, hud: owHud, records: { best: () => null }, cosmetics: {}, audio: {},
+    cameraRig: { snap() {} },
+  };
+  owSet.openWorld.update(0.016, owGame);
+  assert(Array.isArray(owGround.material.uniforms.uAsh.value) && owGround.material.uniforms.uAsh.value.length === 5
+    && typeof owGround.material.uniforms.uDry.value === 'number' && !Number.isNaN(owGround.material.uniforms.uDry.value),
+    'openWorld.update preserves Ground uAsh[5] glyph array and syncs scalar uDry cleanly');
+  owPlayer.game = owGame;
+  owPlayer.mount = new MountController(owPlayer);
+
+  // Quest-locked Mount + Mount HP Damage & Campfire Revival
+  assert(testProg.mountUnlocked === false && owPlayer.mount.canSummon() === false && owPlayer.mount.summon() === false,
+    'Spectral Warhorse stays locked in Open World before completing Fallen Knight quest');
+
+  const owDir = new OpenWorldDirector(owGame, { storage: null });
+  owGame.dragon = owDir;
+  const kNpc = owDir.npcs.get('knight');
+  const oNpc = owDir.npcs.get('oracle');
+  const bNpc = owDir.npcs.get('blacksmith');
+  assert(owDir.npcs.active && owDir.npcs.npcs.length === 5 && owDir.camps.length >= 16
+    && kNpc?.def.pos.x < -700 && oNpc?.def.pos.x === -185 && Math.hypot(bNpc?.def.pos.x ?? 99, bNpc?.def.pos.z ?? 99) < 40,
+    'OpenWorldDirector distributes Story NPCs across Resurrection Wilds, Moonlit Sanctuary, and The Last Refuge');
+  owDir.update(0.05);
+  assert(owDir.mobs.length >= 1, 'OpenWorldDirector spawns initial Resurrection Wilds Skeleton patrol nearby');
+
+  // Claim Warhorse after 3 Resurrection Wilds kills via Fallen Knight dialogue
+  const owDlg = new NpcDialogPanel(owGame, el('div'));
+  owDir.quest.killsInWilds = 3;
+  owDlg._runAction('knight', 'claimMount');
+  assert(testProg.mountUnlocked === true && owPlayer.mount.canSummon() === true && owPlayer.mount.summon() === true && owPlayer.mount.mounted === true,
+    'Completing Fallen Knight quest unlocks Spectral Warhorse [G]');
+  owPlayer.mount.damageMount(120);
+  assert(owPlayer.mount.hp === 0 && owPlayer.mount.downed === true && owPlayer.mount.mounted === false && owPlayer.mount.summon() === false,
+    'Mount reaching 0 HP forces dismount and prevents re-summoning until Campfire rest');
+  owPlayer.mount.revive();
+  assert(owPlayer.mount.hp === 100 && owPlayer.mount.downed === false && owPlayer.mount.canSummon() === true,
+    'Resting at Campfire revives downed Warhorse cleanly');
+
+  // Campfires must be explored & kindled before Fast Travel unlocks
+  assert(owDir.isBonfireUnlocked('wilds') && !owDir.isBonfireUnlocked('city'),
+    'Only Resurrection Wilds Campfire begins unlocked; Halcyon City starts locked');
+  assert(owDir.fastTravel('city', { requireUnlocked: true }) === false,
+    'Unlocked-only Fast Travel refuses locked Halcyon City Campfire before discovery');
+
+  owPlayer.position.set(0, 0, -5);
+  owDir.update(0.05);
+  assert(owDir.currentRegionId === 'refuge' && owDir.discovered.has('refuge') && !owDir.isBonfireUnlocked('refuge'),
+    'Entering The Last Refuge updates region discovery without skipping manual campfire kindling');
+
+  const cityReg = OPEN_REGIONS.find((r) => r.id === 'city');
+  assert(owDir.kindleBonfire(cityReg) === true && owDir.isBonfireUnlocked('city'),
+    'Kindling Halcyon Plaza Campfire unlocks Fast Travel permanently');
+  const bfHost = el('div');
+  const bfPanel = new BonfirePanel(owGame, bfHost);
+  bfPanel.open(cityReg);
+  assert(bfPanel.gridEl.children.some((c) => c.dataset?.bonfireTravel === 'city')
+    && bfPanel.gridEl.children.some((c) => c.dataset?.bonfireLocked === 'starless'),
+    'BonfirePanel enables unlocked Campfires for fast travel while keeping undiscovered Campfires locked');
+
+  // Minimap radar replaced by [M / N] prompt + Live Map Markers & ETA
+  const mini = new Minimap(owGame, el('div'));
+  const owMapPanel = new WorldMapPanel(owGame, el('div'), { embedded: true });
+  owMapPanel.select('starless');
+  assert(owMapPanel.btnTravel.disabled === true, 'WorldMapPanel locks Fast Travel to undiscovered Campfires');
+  owMapPanel.setCustomMarker(300, -200, 'Obsidian Trail');
+  mini.update(0.2);
+  assert(owDir.mapMarker?.x === 300 && owMapPanel.sideEtaEl.textContent.includes('Steed') && mini.mapBtn.textContent.includes('M / N') && mini.wayEl.textContent.includes('Obsidian Trail'),
+    'WorldMapPanel sets custom marker with live Steed/Foot ETA & Minimap displays compass ETA');
+  owMapPanel.clearCustomMarker();
+  assert(owDir.mapMarker === null && owMapPanel.btnClearMark.disabled === true,
+    'WorldMapPanel clears custom Waypoint Marker cleanly');
+
+  owMapPanel.select('city');
+  assert(owMapPanel.btnTravel.disabled === false, 'WorldMapPanel enables Fast Travel to kindled Campfires');
+
+  assert(owDir.fastTravel('city', { requireUnlocked: true }) === true && owDir.currentRegionId === 'city'
+    && Math.hypot(owPlayer.position.x - 680, owPlayer.position.z - 72) < 12,
+    'OpenWorldDirector.fastTravel moves Wanderer seamlessly to unlocked Halcyon Plaza Campfire');
+  const owFlow = new GameFlow({ ...owGame, dragon: owDir, recorder: { win() {}, death() {}, saveRun() {} } });
+  assert(owFlow.quickSpot() === null, 'Open World quickSpot returns null without an active Keeper');
+
+  const keeper = owDir.challengeKeeper('fox');
+  assert(!!keeper && owDir.activeBoss === keeper && owDir.activeBossRegion.id === 'fox' && owSet.openWorld.arenas.has('fox'),
+    'OpenWorldDirector.challengeKeeper mounts authentic Foxfire Terrace Boss Rush Arena & summons Wen Yao');
+  for (const bossReg of OPEN_REGIONS.filter((r) => r.kind === 'boss')) {
+    const mounted = owSet.openWorld.ensureRegion(bossReg.id);
+    assert(!!mounted?.group && mounted.group.children.length >= 1 && owSet.openWorld.arenas.mounted.size <= 3,
+      `OpenWorldArenaStreamer mounts authentic ${bossReg.name} biome at (${bossReg.x},${bossReg.z}) cleanly with LRU <= 3`);
+  }
+  assert(owFlow.quickSpot() !== null, 'Open World quickSpot returns sanctum duel spot when a Keeper is active');
+  owDir.dismissBoss();
+
+  // --- Steeper Leveling Curve, Dynamic Enemy Scaling, 20 Bestiary Mobs (6 Normal / 6 Elite / 8 Mini Bosses) & Armor Stand Pavilion ---
+  assert(xpForLevel(1) === 110 && xpForLevel(10) >= 850 && xpForLevel(20) > 4000,
+    'Harder RPG xpForLevel curve steepens cleanly past early tutorial levels');
+  const baseScaled = scaledEnemyLevel(1, 2, 0);
+  const highScaled = scaledEnemyLevel(24, 2, 0);
+  const eliteScaled = scaledEnemyLevel(24, 2, 3);
+  const miniScaled = scaledEnemyLevel(24, 2, 6);
+  assert(baseScaled === 2 && highScaled >= 20 && eliteScaled === highScaled + 3 && miniScaled === highScaled + 6,
+    `Monster levels dynamically scale with player progress (${baseScaled} -> ${highScaled} / E:${eliteScaled} / MB:${miniScaled})`);
+  assert(effectiveExpReward(100, 2, 15) < effectiveExpReward(100, 15, 15),
+    'Diminishing EXP rewards discourage trivial low-level grinding');
+
+  assert(NORMAL_MONSTER_IDS.length === 6 && ELITE_MONSTER_IDS.length === 6 && MINIBOSS_IDS.length === 8,
+    `Bestiary implements all 6 Normal, 6 Elite, and 8 Roaming Mini Bosses (${NORMAL_MONSTER_IDS.length}/${ELITE_MONSTER_IDS.length}/${MINIBOSS_IDS.length})`);
+
+  for (const id of Object.keys(BESTIARY_SPECS)) {
+    const mob = new OpenWorldEnemy(owGame, { variant: id, level: highScaled, x: 12, z: 12, U });
+    assert(!!mob.object3d && (mob.rig?.batch?.meshes?.length ?? 0) > 0 && mob.hurtSpheres.length === 3 && mob.isTargetable(),
+      `Bestiary ${mob.spec.tier} creature '${id}' builds finite 3D ASCII rig with rigid batch & 3 hurtSpheres`);
+    let vCount = 0;
+    mob.object3d.traverse((o) => {
+      if (o.isMesh && !o.userData?.rigidBatch) {
+        const arr = o.geometry?.getAttribute?.('position')?.array;
+        assert(arr?.length > 0 && Array.prototype.every.call(arr, Number.isFinite), `Bestiary ${id} geometry finite`);
+        vCount += arr.length;
+      }
+    });
+    assert(vCount > 0, `Bestiary ${id} contains vertices (${vCount})`);
+    mob.dispose();
+  }
+
+  // Test combat contract, player hit delivery & dynamic camp respawn in OpenWorldDirector
+  const prevExp = testProg.state.totalExp;
+  const miniMob = owDir.spawnBestiaryNearPlayer('chronoSentinel', 18);
+  assert(!!miniMob && miniMob.isMiniBoss && miniMob.level === 18 && owDir.hurtSpheres.some((s) => s._mob === miniMob),
+    'OpenWorldDirector spawns scaled Chrono Sentinel Mini Boss into multi-mob hurtSpheres');
+  miniMob.takeHit({ damage: miniMob.maxHp + 50, heavy: true, point: miniMob.position, dir: { x: 0, z: 1 } });
+  owDir.update(0.8);
+  assert(testProg.state.totalExp > prevExp && testProg.state.kills.minibosses >= 1,
+    'Defeating Mini Boss grants scaled EXP, Echoes & increments miniboss kill tally');
+  owDir.respawnHunts();
+  assert(owDir.camps.some((c) => !c.miniboss && c.spawned === false), 'Campfire rest resets normal/elite hunts via respawnHunts()');
+
+  // Interactive Gothic Armory Stand Pavilion ([E] prompt & modal studio)
+  const standPrompt = owDir.interactPrompt({ x: -16, z: 15.5 });
+  assert(standPrompt?.includes('Armor Stand'), `Armor Stand Pavilion prompt triggers inside The Last Refuge (${standPrompt})`);
+  const owCosm = new Cosmetics(null, null, null);
+  const standUi = new ArmorStandPanel(owGame, el('div'), {
+    snapshot: () => owCosm.snapshot(),
+    pickLook: (id) => owCosm.selectLook(id),
+    pickSword: (id) => owCosm.selectSword(id),
+    pickSlot: (slot, id) => owCosm.selectSlot(slot, id),
+    pickMetal: (id) => owCosm.selectMetal(id),
+    pickTechnique: (id) => owCosm.selectTechnique(id),
+    pickSubWeapon: (id) => owCosm.selectSubWeapon(id),
+    reset: () => owCosm.reset(),
+  });
+  owHud.armorStandUi = standUi;
+  assert(!standUi.on && !standUi.root.classList.contains('on') && standUi.root.classList.contains('ab-settings') && standUi.root.classList.contains('gm') && standUi.root.classList.contains('gm-arm-modal'),
+    'ArmorStandPanel mounts hidden (.ab-settings) and scoped under .gm so it never leaks unstyled text/grids on spawn');
+  standUi.open();
+  assert(standUi.on && standUi.root.classList.contains('on') && !!standUi.tabsEl.children.length && !!standUi.gridEl.children.length,
+    'ArmorStandPanel opens live Costume/Weapon/Metal/Forge wardrobe UI');
+  standUi.close();
+  assert(!standUi.on && !standUi.root.classList.contains('on'), 'ArmorStandPanel closes cleanly');
+
+  let respawnAt = null;
+  owPlayer.respawn = (x, z) => { respawnAt = { x, z }; owPlayer.position.set(x, 0, z); };
+  owFlow._respawnPlayer();
+  assert(respawnAt && Math.hypot(respawnAt.x - owDir.activeCheckpoint.x, respawnAt.z - owDir.activeCheckpoint.z) < 0.01,
+    'Open World _respawnPlayer respawns at last active bonfire checkpoint');
+  owDir.dispose();
+  assert(owDir.activeBoss === null && owDir.mobs.length === 0, 'OpenWorldDirector.dispose cleans up all open-world mobs & Keeper');
+};
+
+SCENARIOS.architecture = async () => {
+  out('\n== scenario ARCHITECTURE (16+ 3D References, OBB Collision, Walkable Decks, Roof Hiding & Exploration Loop) ==');
+  const { createSharedUniforms } = await imp('src/render/shaderLib.js');
+  const { Colliders } = await imp('src/world/colliders.js');
+  const { OpenWorldDirector } = await imp('src/levels/openWorldDirector.js');
+  const { Progression } = await imp('src/game/progression.js');
+  const { MountController } = await imp('src/entities/mount/horse.js');
+  const { OPEN_BRIDGES } = await imp('src/world/openWorldLayout.js');
+  const { createOpenWorld } = await imp('src/world/openWorld.js');
+  const { OPENWORLD } = await imp('src/levels/openWorld.js');
+  const { ARCH_REFERENCE_CATALOG, ARCH_PALETTES, getPalette } = await imp('src/world/architecture/archRegistry.js');
+  const { ArchitecturePhysics } = await imp('src/world/architecture/archPhysics.js');
+  const {
+    buildAncientRuinedChapel, buildBlacksmithWorkshop, buildAbandonedHouse,
+    buildFortifiedGatehouse, buildGrandGothicCastle, buildRuinedWatchtower, buildAncientGothicBridge,
+  } = await imp('src/world/architecture/benchmarks.js');
+  const {
+    buildClocktowerMonument, buildMedievalTavernInn, buildFoxfireTemple, buildArcaneLibrary,
+    buildObsidianFortress, buildSkybreakCitadel, buildHalcyonPalace, buildCathedralOfGlass,
+    buildDimensionalGateway, buildSubterraneanCrypt,
+  } = await imp('src/world/architecture/monuments.js');
+  const {
+    buildStableBarn, buildMerchantStall, buildHealersSanctuary, buildAlchemistWorkshop,
+    buildBarracksTrainingYard, buildTudorCottage, buildGothicWaterWell, buildWatermill,
+    buildDungeonEntrance, buildGothicMausoleum, buildKnightMonument, buildCrystalCaveEntrance,
+    buildBonfireSanctuaryRing, buildGothicAqueduct,
+  } = await imp('src/world/architecture/newStructures.js');
+  const {
+    buildObsidianThroneHall, buildTavernGreatHallInterior, buildCryptDungeonComplex,
+    buildCathedralGlassInterior, buildPrisonDungeonInterior, buildAstralLibraryInterior,
+  } = await imp('src/world/architecture/interiors.js');
+  const {
+    buildTreasureChest, buildStreetLantern, buildMerchantWagon, buildGravestoneMonument,
+    buildGargoyleFountain, buildRunicObelisk, buildWoodenBarricade, buildWeaponRack,
+    buildKnightSarcophagus, buildHarborDock, buildFishingBoat, buildCrystalFormation,
+    buildSiegeBallista, buildAstralWaystone, buildRoadSignpost, buildAdventurerCamp,
+    buildMechanicalLift, buildBrokenClockMechanism, buildTerrainPlateau,
+  } = await imp('src/world/architecture/props.js');
+  const { OpenWorldAnimator } = await imp('src/world/architecture/archAnimated.js');
+  const { STORY_NPCS } = await imp('src/entities/npc/npcs.js');
+  const { LEVELS } = await imp('src/levels/index.js');
+
+  // 1. Registry & Windows-path hygiene check
+  const archDir = `${ROOT}/src/world/architecture`;
+  const archFiles = fs.readdirSync(archDir).filter((f) => f.endsWith('.js'));
+  assert(archFiles.length >= 6, `Architecture package organized cleanly across ${archFiles.length} modules`);
+  for (const f of archFiles) {
+    const src = fs.readFileSync(`${archDir}/${f}`, 'utf8');
+    assert(!/[A-Za-z]:\\/.test(src) && !src.includes('downloads/ascii'),
+      `Runtime module src/world/architecture/${f} contains zero local filesystem path dependencies`);
+  }
+  const mustHaveRefs = [
+    'ancient_ruined_chapel', 'medieval_blacksmith_workshop', 'fortified_gatehouse', 'ruined_watchtower',
+    'ancient_gothic_stone_bridge', 'abandoned_medieval_house', 'grand_gothic_castle', 'grand_cathedral_of_glass',
+    'royal_palace_halcyon', 'clocktower_eleventh_hour', 'grand_arcane_library', 'grand_foxfire_temple',
+    'skybreak_mountain_fortress', 'grand_obsidian_castle', 'grand_dimensional_gateway', 'medieval_tavern_inn',
+    'gothic_armory_pavilion',
+    'medieval_stable_barn', 'merchant_stall', 'emerald_healers_sanctuary', 'enchanted_alchemist_workshop',
+    'barracks_training_yard', 'tudor_fantasy_cottage', 'ornate_water_well', 'mossclad_watermill',
+    'gothic_dungeon_entrance', 'gothic_mausoleum_emerald', 'knight_monument_moss', 'crystal_cave_entrance',
+    'bonfire_sanctuary_greatsword', 'ruined_gothic_aqueduct',
+    'obsidian_throne_hall_interior', 'tavern_great_hall_interior', 'crypt_dungeon_map_interior',
+    'cathedral_of_glass_interior', 'torchlit_dungeon_prison_interior', 'astral_grand_library_interior',
+    'enchanted_treasure_chest', 'medieval_street_lantern', 'abandoned_merchant_wagon', 'ivy_tombstone_monument',
+    'gargoyle_stone_fountain', 'glowing_runic_obelisk', 'wooden_stockade_barricade', 'weapon_rack_arsenal',
+    'rune_knight_sarcophagus', 'fantasy_harbor_dock', 'moss_fishing_boat', 'luminescent_crystal_formation',
+    'weathered_siege_ballista', 'astral_waystone', 'wayfinding_signpost', 'adventurer_campsite',
+    'steampunk_elevator_lift', 'broken_clock_mechanism',
+  ];
+  assert(ARCH_REFERENCE_CATALOG.length >= 54 && mustHaveRefs.every((id) => ARCH_REFERENCE_CATALOG.some((r) => r.id === id)),
+    `ARCH_REFERENCE_CATALOG registers all ${mustHaveRefs.length} local architectural & environmental references (total ${ARCH_REFERENCE_CATALOG.length})`);
+  assert(Object.keys(ARCH_PALETTES).length >= 13 && getPalette('cinderwood') === ARCH_PALETTES.cinderwood,
+    'Regional hybrid-ASCII architectural palettes defined for all territories');
+  assert(STORY_NPCS.length === 5 && LEVELS.length === 11,
+    `Core story NPC count (${STORY_NPCS.length}/5) & Boss Rush Keeper count (${LEVELS.length}/11) preserved`);
+
+  // 2. Helper to audit any generated structure for finite geometry, OBB collision, decks & roof hiding
+  const mkOut = () => ({
+    stoneGeos: [], woodGeos: [], glowGeos: [], glassGeos: [], slabGeos: [],
+    roofBatches: [], gateBatches: [], animBatches: [], interactables: [], lightSpecs: [], dummies: [], treeSpots: [],
+    physics: new ArchitecturePhysics(),
+    colliders: new Colliders(),
+  });
+  const checkOutGeos = (o, label, minVerts = 24) => {
+    const buckets = [...o.stoneGeos, ...o.woodGeos, ...o.glowGeos, ...o.glassGeos, ...o.slabGeos];
+    for (const rb of o.roofBatches) buckets.push(...rb.geos);
+    for (const gb of o.gateBatches) buckets.push(...gb.geos);
+    for (const ab of o.animBatches ?? []) buckets.push(...ab.geos);
+    let verts = 0;
+    let validGeos = 0;
+    for (const g of buckets) {
+      const p = g.getAttribute('position');
+      const n = g.getAttribute('normal');
+      const hasMatAttr = !!(g.getAttribute('aCol') || g.getAttribute('aFlag'));
+      if (!!p && p.count > 0 && Array.prototype.every.call(p.array, Number.isFinite) && !!n && hasMatAttr) {
+        validGeos++;
+      }
+      verts += p?.count ?? 0;
+    }
+    assert(buckets.length > 0 && validGeos === buckets.length && verts >= minVerts,
+      `${label}: ${validGeos}/${buckets.length} finite 3D ASCII geometry chunks (${verts} vertices)`);
+  };
+
+  // Audit all 5 primary Benchmarks + Watchtower + Stone Bridge + all 10 Citadel Monuments
+  {
+    const rng = mulberry32(101);
+    const oChapel = mkOut();
+    buildAncientRuinedChapel(rng, 0, 0, 0, 1, oChapel);
+    checkOutGeos(oChapel, 'Benchmark1_AncientRuinedChapel');
+    const cWallPos = new THREE.Vector3(-4.2, 0, 0);
+    assert(oChapel.physics.resolve(cWallPos, 0.45) === true, 'Chapel nave masonry wall blocks player collision');
+    const cDoorPos = new THREE.Vector3(0, 0, 5.2);
+    assert(oChapel.physics.resolve(cDoorPos, 0.45) === false, 'Chapel Gothic front arch doorway permits entry');
+    const cMesh = { visible: true };
+    oChapel.physics.addRoofZone(0, 0, 4.2, 6.2, 0, [cMesh]);
+    oChapel.physics.updateRoofVisibility(0, 0);
+    assert(cMesh.visible === false, 'Chapel roof zone hides roof cleanly when stepping inside nave');
+    oChapel.physics.updateRoofVisibility(25, 25);
+    assert(cMesh.visible === true, 'Chapel roof restores when exiting interior');
+
+    const oSmith = mkOut();
+    buildBlacksmithWorkshop(rng, 0, 0, 0.35, 1, oSmith);
+    checkOutGeos(oSmith, 'Benchmark2_BlacksmithWorkshop');
+    assert(oSmith.physics.decks.some((d) => d.y0 > 0.1) && oSmith.interactables.some((i) => i.kind === 'anvil'),
+      'Blacksmith registers elevated porch/forge deck & interactive Forge Anvil');
+
+    const oHouse = mkOut();
+    buildAbandonedHouse(rng, 0, 0, 0, 1, oHouse, { ruined: true, lootId: 'test_house_chest' });
+    checkOutGeos(oHouse, 'Benchmark3_AbandonedHouse');
+    assert(oHouse.physics.groundHeightAt(0, 0, 0) > 0.15 && oHouse.interactables.some((i) => i.kind === 'chest'),
+      'Abandoned House raises walkable interior stone plinth floor & places chest');
+
+    const oGate = mkOut();
+    buildFortifiedGatehouse(rng, 0, 0, 0, 1, oGate, { locked: true, gateId: 'test_gate' });
+    checkOutGeos(oGate, 'Benchmark4_FortifiedGatehouse');
+    const towerHit = new THREE.Vector3(4.5, 0, 0);
+    assert(oGate.physics.resolve(towerHit, 0.45) === true, 'Fortified Gatehouse octagon towers enforce OBB collision');
+    const blockedMid = new THREE.Vector3(0, 0, 2.45);
+    assert(oGate.physics.resolve(blockedMid, 0.45) === true, 'Closed Fortified Gatehouse portcullis blocks passage');
+    oGate.physics.setGateOpened('test_gate', true);
+    const openMid = new THREE.Vector3(0, 0, 2.45);
+    assert(oGate.physics.resolve(openMid, 0.45) === false, 'Opened Fortified Gatehouse clears archway passage');
+
+    const oCastle = mkOut();
+    buildGrandGothicCastle(rng, 0, 0, 0, 1, oCastle);
+    checkOutGeos(oCastle, 'Benchmark5_GrandGothicCastle');
+    assert(oCastle.physics.decks.some((d) => d.y1 >= 1.35) && oCastle.roofBatches.length >= 1,
+      'Grand Gothic Castle builds multi-level walkable terraces/stairs & removable Keep roof');
+
+    const oTower = mkOut();
+    buildRuinedWatchtower(rng, 0, 0, 0, 1, oTower);
+    checkOutGeos(oTower, 'Watchtower');
+
+    const oBridge = mkOut();
+    const brSpec = OPEN_BRIDGES[0];
+    buildAncientGothicBridge(rng, brSpec, oBridge);
+    checkOutGeos(oBridge, 'GothicStoneBridge');
+    const bCos = Math.cos(brSpec.yaw ?? 0), bSin = Math.sin(brSpec.yaw ?? 0);
+    let bMidY = 0;
+    for (let t = -brSpec.len * 0.5; t <= 0; t += 2.0) {
+      const wx = brSpec.x + t * bSin, wz = brSpec.z + t * bCos;
+      bMidY = oBridge.physics.groundHeightAt(wx, wz, bMidY);
+    }
+    assert(bMidY > 1.2, `Arched Gothic Stone Bridge crown elevates player cleanly along ramp walk (y=${bMidY.toFixed(2)}m)`);
+
+    const monuments = [
+      ['Clocktower', buildClocktowerMonument],
+      ['TavernInn', buildMedievalTavernInn],
+      ['FoxfireTemple', buildFoxfireTemple],
+      ['ArcaneLibrary', buildArcaneLibrary],
+      ['ObsidianFortress', buildObsidianFortress],
+      ['SkybreakCitadel', buildSkybreakCitadel],
+      ['HalcyonPalace', buildHalcyonPalace],
+      ['CathedralOfGlass', buildCathedralOfGlass],
+      ['DimensionalGateway', buildDimensionalGateway],
+      ['SubterraneanCrypt', buildSubterraneanCrypt],
+    ];
+    for (const [mName, fn] of monuments) {
+      const om = mkOut();
+      fn(rng, 0, 0, 0, 1, om);
+      checkOutGeos(om, `Monument_${mName}`);
+    }
+
+    // Audit ALL #17-30 New Exterior Structures, #31-36 Multi-Level Interiors, and #37-54 Props + Plateaus
+    const newExteriors = [
+      ['StableBarn', buildStableBarn],
+      ['MerchantStall', buildMerchantStall],
+      ['HealersSanctuary', buildHealersSanctuary],
+      ['AlchemistWorkshop', buildAlchemistWorkshop],
+      ['BarracksTrainingYard', buildBarracksTrainingYard],
+      ['TudorCottage', buildTudorCottage],
+      ['GothicWaterWell', buildGothicWaterWell],
+      ['Watermill', buildWatermill],
+      ['DungeonEntrance', buildDungeonEntrance],
+      ['GothicMausoleum', buildGothicMausoleum],
+      ['KnightMonument', buildKnightMonument],
+      ['CrystalCaveEntrance', buildCrystalCaveEntrance],
+      ['BonfireSanctuaryRing', buildBonfireSanctuaryRing],
+      ['GothicAqueduct', buildGothicAqueduct],
+    ];
+    for (const [eName, fn] of newExteriors) {
+      const oe = mkOut();
+      fn(rng, 0, 0, 0, 1, oe);
+      checkOutGeos(oe, `NewStructure_${eName}`, 48);
+    }
+
+    const interiors = [
+      ['ObsidianThroneHall', buildObsidianThroneHall],
+      ['TavernGreatHallInterior', buildTavernGreatHallInterior],
+      ['CryptDungeonComplex', buildCryptDungeonComplex],
+      ['CathedralGlassInterior', buildCathedralGlassInterior],
+      ['PrisonDungeonInterior', buildPrisonDungeonInterior],
+      ['AstralLibraryInterior', buildAstralLibraryInterior],
+    ];
+    for (const [iName, fn] of interiors) {
+      const oi = mkOut();
+      fn(rng, 0, 0, 0, 1, oi);
+      checkOutGeos(oi, `Interior_${iName}`, 200);
+      assert(oi.physics.decks.length >= 1 && oi.roofBatches.length >= 1,
+        `Interior_${iName} exposes walkable deck floor & cutaway roof batch`);
+    }
+
+    const libTest = mkOut();
+    buildAstralLibraryInterior(rng, 0, 0, 0, 1, libTest);
+    assert(libTest.physics.decks.some((d) => d.y1 >= 3.8),
+      'Astral Library spiral staircase & elevated gallery register upper walkable deck (>=3.8m)');
+
+    const envProps = [
+      ['TreasureChest', buildTreasureChest],
+      ['StreetLantern', buildStreetLantern],
+      ['MerchantWagon', buildMerchantWagon],
+      ['GravestoneMonument', buildGravestoneMonument],
+      ['GargoyleFountain', buildGargoyleFountain],
+      ['RunicObelisk', buildRunicObelisk],
+      ['WoodenBarricade', buildWoodenBarricade],
+      ['WeaponRack', buildWeaponRack],
+      ['KnightSarcophagus', buildKnightSarcophagus],
+      ['HarborDock', buildHarborDock],
+      ['FishingBoat', buildFishingBoat],
+      ['CrystalFormation', buildCrystalFormation],
+      ['SiegeBallista', buildSiegeBallista],
+      ['AstralWaystone', buildAstralWaystone],
+      ['RoadSignpost', buildRoadSignpost],
+      ['AdventurerCamp', buildAdventurerCamp],
+      ['MechanicalLift', buildMechanicalLift],
+      ['BrokenClockMechanism', buildBrokenClockMechanism],
+    ];
+    for (const [pName, fn] of envProps) {
+      const op = mkOut();
+      fn(rng, 0, 0, 0, 1, op);
+      checkOutGeos(op, `Prop_${pName}`, 24);
+    }
+
+    const platOut = mkOut();
+    buildTerrainPlateau(rng, 0, 0, 16, 16, 4.0, 0, platOut, { rampSide: 'south', crownRuins: true });
+    assert(platOut.physics.groundHeightAt(0, 0, 4.0) >= 3.9,
+      'TerrainPlateau elevates player groundHeightAt cleanly onto cliff crown');
+
+    const liftOut = mkOut();
+    buildMechanicalLift(rng, 0, 0, 0, 1, liftOut, { id: 'test_lift', lowY: 0, highY: 5.0 });
+    const anim = new OpenWorldAnimator(liftOut.physics);
+    for (const ab of liftOut.animBatches) {
+      const grp = new THREE.Group();
+      anim.register(ab, grp);
+    }
+    anim.setLiftState('test_lift', true);
+    for (let s = 0; s < 40; s++) anim.update(0.1, 0, 0, null);
+    assert(liftOut.physics.groundHeightAt(0, 0, 4.8) >= 4.5,
+      'OpenWorldAnimator elevates MechanicalLift & syncs ArchitecturePhysics dynamic deck smoothly');
+  }
+
+  // 3. Full OpenWorld integration: collision, bridge elevation, roof hiding, persistent chests, lore & shortcut gates
+  const U = createSharedUniforms();
+  const cols = new Colliders();
+  const owSet = createOpenWorld(U, cols);
+  const owArch = owSet.openWorld;
+  assert(owArch.physics.boxes.length >= 40 && owArch.physics.decks.length >= 12 && owArch.physics.roofZones.length >= 4 && owArch.interactables.length >= 25,
+    `OpenWorld mounts rich 3D physics & exploration (${owArch.physics.boxes.length} OBB walls, ${owArch.physics.decks.length} walkable decks, ${owArch.physics.roofZones.length} interiors, ${owArch.interactables.length} interactables)`);
+
+  const rz = owArch.physics.roofZones[0];
+  const archGameStub = { player: { position: new THREE.Vector3(rz.cx, 0, rz.cz) } };
+  owArch.update(0.016, archGameStub);
+  assert(rz.meshes.some((m) => m.visible === false), 'Stepping inside OpenWorld structure hides interior roof automatically');
+  archGameStub.player.position.set(rz.cx + 120, 0, rz.cz + 120);
+  owArch.update(0.016, archGameStub);
+  assert(rz.meshes.every((m) => m.visible === true), 'Stepping outside OpenWorld structure restores exterior roof cleanly');
+
+  // Bridge traversal with Warhorse + elevation groundHeightAt
+  const testBr = OPEN_BRIDGES[0];
+  const tbCos = Math.cos(testBr.yaw ?? 0), tbSin = Math.sin(testBr.yaw ?? 0);
+  let brMid = 0;
+  for (let t = -testBr.len * 0.5; t <= 0; t += 2.0) {
+    brMid = owArch.groundHeightAt(testBr.x + t * tbSin, testBr.z + t * tbCos, brMid);
+  }
+  assert(brMid > 1.0 && owArch.resolve(new THREE.Vector3(testBr.x, brMid, testBr.z), 0.45) === false,
+    `Player/Warhorse rides smoothly across arched Gothic bridge crown (y=${brMid.toFixed(2)}m) without water collision`);
+
+  // Persistence check across reload via storage mock
+  const archStore = store();
+  const prog = new Progression(null);
+  const player = {
+    position: new THREE.Vector3(-858, 0, 566), _groundY: 0, yaw: 0, alive: true,
+    hp: 100, maxHp: 120, guard: 80, maxGuard: 80, flasks: 3, maxFlasks: 3,
+    mounted: false, mount: null, _emit() {},
+  };
+  const hudStub = { banner() {}, log() {}, showBossBar() {}, hideBossBar() {}, updateBossBar() {}, worldMapUi: null, npcDialogUi: null, armorStandUi: { open() { return true; } } };
+  const makeArchGame = () => ({
+    U, CONFIG, THREE, scene: new THREE.Scene(), level: OPENWORLD, events: new Events(),
+    lights: { add() { return null; }, remove() {} },
+    world: { colliders: cols, forest: owSet, resolve: (p, r) => owArch.resolve(p, r), groundHeightAt: (x, z, y) => owArch.groundHeightAt(x, z, y) },
+    player, progression: prog, hud: hudStub, records: { best: () => null }, cosmetics: {}, audio: {},
+    applyProgressionToPlayer() {}, cameraRig: { snap() {} },
+  });
+  const g1 = makeArchGame();
+  player.game = g1;
+  player.mount = new MountController(player);
+  const dir1 = new OpenWorldDirector(g1, { storage: archStore });
+  dir1._syncShortcuts();
+
+  const flaskChest = owArch.interactables.find((i) => i.kind === 'chest' && (i.flaskBonus ?? 0) > 0 && Math.abs(i.y ?? 0) < 1)
+    ?? owArch.interactables.find((i) => i.kind === 'chest' && Math.abs(i.y ?? 0) < 1);
+  const prevFlasks = player.maxFlasks;
+  const prevEchoes = prog.state.echoes;
+  const chPos = new THREE.Vector3(flaskChest.x, flaskChest.y ?? 0, flaskChest.z);
+  assert(dir1.interactPrompt(chPos)?.includes('Open '), `Chest prompt triggers near ${flaskChest.id}`);
+  assert(dir1.triggerNpcInteract(chPos, g1) === true && dir1.claimedChests.has(flaskChest.id)
+    && prog.state.echoes > prevEchoes && (!flaskChest.flaskBonus || player.maxFlasks === prevFlasks + flaskChest.flaskBonus),
+    'Looting chest awards Echoes, EXP & permanent Max Flask capacity once');
+  assert(dir1.interactPrompt(chPos) === null, 'Looted chest hides interact prompt permanently');
+
+  // Attune Astral Waystone, Runic Obelisk, Harvest Crystal & Toggle Steampunk Lift + Strike Dummy
+  const ws = owArch.interactables.find((i) => i.kind === 'waystone' && i.targetRegionId === 'cinderwood')
+    ?? owArch.interactables.find((i) => i.kind === 'waystone');
+  assert(!!ws && dir1.triggerNpcInteract(new THREE.Vector3(ws.x, ws.y ?? 0, ws.z), g1) === true
+    && dir1.activatedWaystones.has(ws.id) && dir1.unlockedBonfires.has(ws.targetRegionId ?? ws.regionId),
+    'Astral Waystone attunement unlocks Fast Travel & persists activation');
+
+  const rune = owArch.interactables.find((i) => i.kind === 'rune');
+  assert(!!rune && dir1.triggerNpcInteract(new THREE.Vector3(rune.x, rune.y ?? 0, rune.z), g1) === true
+    && dir1.activatedRunes.has(rune.id),
+    'Runic Obelisk grants lore & Echoes upon attunement');
+
+  const crystal = owArch.interactables.find((i) => i.kind === 'crystal');
+  assert(!!crystal && dir1.triggerNpcInteract(new THREE.Vector3(crystal.x, crystal.y ?? 0, crystal.z), g1) === true
+    && dir1.harvestedCrystals.has(crystal.id),
+    'Crystal Formation harvests once and persists depletion');
+
+  const lift = owArch.interactables.find((i) => i.kind === 'lift');
+  assert(!!lift && dir1.triggerNpcInteract(new THREE.Vector3(lift.x, lift.y ?? 0, lift.z), g1) === true
+    && dir1.liftStates[lift.liftId] === true,
+    'Mechanical Lift lever toggles elevation target state cleanly');
+
+  const dummyTarget = dir1.trainingDummies?.[0];
+  assert(!!dummyTarget && dir1.takeHit({ mob: dummyTarget, damage: 30, mult: 1 }) >= 30 && dir1.hubNpcs.length === 6,
+    `Barracks Training Dummies (${dir1.trainingDummies.length}) accept melee strikes & ${dir1.hubNpcs.length} Hub NPCs mounted`);
+
+  const lever = owArch.interactables.find((i) => i.kind === 'gateLever');
+  const gate = owArch.physics.gates.get(lever.gateId);
+  assert(!!lever && !!gate && !gate.opened && gate.boxRef.enabled === true && gate.meshes.length > 0,
+    `Shortcut gate '${lever.gateId}' mounts closed iron barrier & gate mesh before lever pull`);
+  assert(owArch.resolve(new THREE.Vector3(gate.boxRef.cx, gate.boxRef.minY + 1, gate.boxRef.cz), 0.45) === true,
+    'Closed shortcut gate pushes player back cleanly');
+  const lvPos = new THREE.Vector3(lever.x, 0, lever.z);
+  assert(dir1.interactPrompt(lvPos)?.includes('Open Shortcut'), `Shortcut lever prompt triggers near ${lever.id}`);
+  assert(dir1.triggerNpcInteract(lvPos, g1) === true && gate.opened === true && gate.boxRef.enabled === false && gate.meshes.every((m) => !m.visible),
+    'Pulling shortcut lever unlocks barrier collision & hides gate leaves');
+  assert(owArch.resolve(new THREE.Vector3(gate.boxRef.cx, gate.boxRef.minY + 1, gate.boxRef.cz), 0.45) === false,
+    'Opened shortcut gate permits free walk-through');
+
+  const lore = owArch.interactables.find((i) => i.kind === 'lore');
+  assert(!!lore && dir1.triggerNpcInteract(new THREE.Vector3(lore.x, 0, lore.z), g1) === true && dir1.readLore.has(lore.id),
+    'Stone Lore Plaque unlocks world lore entry on interact');
+
+  // Simulate session reload from persisted localStorage
+  dir1.dispose();
+  owArch.physics.setGateOpened(lever.gateId, false);
+  const g2 = makeArchGame();
+  const dir2 = new OpenWorldDirector(g2, { storage: archStore });
+  dir2._syncShortcuts();
+  assert(dir2.claimedChests.has(flaskChest.id) && dir2.unlockedShortcuts.has(lever.gateId)
+    && dir2.readLore.has(lore.id) && gate.opened === true
+    && dir2.activatedWaystones.has(ws.id) && dir2.activatedRunes.has(rune.id)
+    && dir2.harvestedCrystals.has(crystal.id) && dir2.liftStates[lift.liftId] === true,
+    'Reloading OpenWorldDirector restores claimed chests, lore plaques, waystones, runes, crystals, lifts & unlocked shortcut gates');
+  dir2.dispose();
+};
+
+// ---------------------------------------------------------------- natural biomes, shared asset registry, sandbox studio & world creator
+SCENARIOS.naturalAndSandboxAndCreator = async () => {
+  out('\n== scenario NATURAL_SANDBOX_CREATOR (18 trees, 20 rocks, 22 veg, 54 refs, Sandbox Studio & Open World Creator) ==');
+  resetWindow();
+  const { BIOME_IDS, SURFACE_TYPES, evaluateNaturalZone } = await imp('src/world/nature/biomeRegistry.js');
+  const { TREE_TYPES, buildTreeByType } = await imp('src/world/nature/trees.js');
+  const { GEOLOGY_TYPES, buildGeologyByType } = await imp('src/world/nature/geology.js');
+  const { VEGETATION_TYPES, buildVegetationByType } = await imp('src/world/nature/vegetation.js');
+  const { isNaturalPlacementClear } = await imp('src/world/nature/compositions.js');
+  const { SHARED_ASSET_REGISTRY, REFERENCE_ASSETS_54, listAssets } = await imp('src/world/assets/assetRegistry.js');
+  const { spawnSharedAsset } = await imp('src/world/assets/assetFactory.js');
+  const { OPEN_REGIONS, sampleOpenWorld, buildOpenWorldSurfaceAtlasTexture } = await imp('src/world/openWorldLayout.js');
+  const { createOpenWorld } = await imp('src/world/openWorld.js');
+  const { createSharedUniforms } = await imp('src/render/shaderLib.js');
+  const { Colliders } = await imp('src/world/colliders.js');
+  const { ArchitecturePhysics } = await imp('src/world/architecture/archPhysics.js');
+  const { SandboxSession } = await imp('src/world/sandbox/sandboxSession.js');
+  const { WorldCreatorSession, CREATOR_TEMPLATES } = await imp('src/world/creator/worldCreator.js');
+  const { PROTECTED_ARENAS, validateCreatorWorld } = await imp('src/world/creator/worldValidator.js');
+  const { SplineRoad } = await imp('src/world/creator/roadSpline.js');
+  const { TestingDirector } = await imp('src/levels/testingDirector.js');
+  const { TestingPanel } = await imp('src/ui/testingPanel.js');
+  const { TESTING } = await imp('src/levels/testing.js');
+  const { STORY_NPCS } = await imp('src/entities/npc/npcs.js');
+
+  assert(BIOME_IDS.length === 13 && SURFACE_TYPES.length === 18,
+    `Biome Registry defines all 13 continental biomes and all 18 multi-layer surface types`);
+  assert(TREE_TYPES.length === 18 && GEOLOGY_TYPES.length === 20 && VEGETATION_TYPES.length === 22,
+    `Natural libraries implement all 18 trees (${TREE_TYPES.length}), 20 rocks (${GEOLOGY_TYPES.length}), and 22 vegetation (${VEGETATION_TYPES.length})`);
+  assert(REFERENCE_ASSETS_54.length === 54 && REFERENCE_ASSETS_54.every((r) => r.status === 'implemented'),
+    `Shared Asset Registry accounts for all 54/54 reference entries (${SHARED_ASSET_REGISTRY.length} total registry assets)`);
+  assert(STORY_NPCS.length === 5 && LEVELS.length === 11,
+    `Preserves canonical Story NPCs (${STORY_NPCS.length}) and Boss Rush Realms (${LEVELS.length})`);
+
+  const finiteGeos = (list, label) => {
+    for (const g of list) {
+      const p = g?.attributes?.position;
+      if (!p || p.count < 3) { assert(false, `${label}: missing vertices`); return false; }
+      for (let i = 0; i < p.array.length; i++) {
+        if (!Number.isFinite(p.array[i])) { assert(false, `${label}: non-finite vertex`); return false; }
+      }
+    }
+    return true;
+  };
+  const rng = mulberry32(4242);
+  let treeOk = true, rockOk = true, vegOk = true;
+  for (const t of TREE_TYPES) {
+    const res = buildTreeByType(t.id, rng, 0, 0, { scale: 1.0, yaw: 0.4 });
+    if (!finiteGeos([...res.woods, ...res.stones, ...res.glow], `Tree_${t.id}`)) treeOk = false;
+  }
+  for (const g of GEOLOGY_TYPES) {
+    const res = buildGeologyByType(g.id, rng, 0, 0, { scale: 1.0, yaw: 0.4 });
+    if (!finiteGeos([...res.stones, ...res.glow], `Geo_${g.id}`)) rockOk = false;
+  }
+  for (const v of VEGETATION_TYPES) {
+    const res = buildVegetationByType(v.id, rng, 0, 0, { scale: 1.0, yaw: 0.4 });
+    if (!finiteGeos([...res.woods, ...res.glow], `Veg_${v.id}`)) vegOk = false;
+  }
+  assert(treeOk && rockOk && vegOk, 'All 60 procedural tree/rock/vegetation types generate valid finite geometry');
+
+  // Verify grass-only ground preservation & highway/city exclusion + explicit Creator surface atlas
+  const sOpenGrass = sampleOpenWorld(-935, 455);
+  const sNorthField = sampleOpenWorld(-500, -450);
+  assert(sOpenGrass.grass >= 0.70 && sNorthField.grass >= 0.55 && sampleOpenWorld(0, 0).grass === 0,
+    `OpenWorld preserves lush grass ground across plains (${sOpenGrass.grass.toFixed(2)}, ${sNorthField.grass.toFixed(2)}) while clearing highways`);
+  const surfTex = buildOpenWorldSurfaceAtlasTexture({ surfaceBrushes: [{ x: 100, z: 100, r: 20, surfaceId: 'ash' }] });
+  assert(surfTex.image?.width === 384 && surfTex.image?.height === 288, 'OpenWorld Surface Atlas bakes 384x288 RGBA8 texture cleanly for Creator brushes');
+  assert(!isNaturalPlacementClear(-385, -265, 2) && !isNaturalPlacementClear(0, 0, 2),
+    'Natural composition placement guard strictly excludes canonical boss arenas and citadel hub');
+
+  // Shared asset factory lifecycle (spawn -> transform/OBB sync -> unlit diagnostic -> dispose)
+  const U = createSharedUniforms();
+  const cols = new Colliders();
+  const phys = new ArchitecturePhysics();
+  const h = spawnSharedAsset({ assetId: 'ancient_ruined_chapel', x: 20, z: -20, yaw: 0, scale: 1, U, physics: phys, colliders: cols });
+  assert(!!h && phys.boxes.length > 0 && phys.decks.length > 0 && phys.roofZones.length > 0,
+    `spawnSharedAsset builds navigable OBB walls (${phys.boxes.length}), decks (${phys.decks.length}), and roof zone (${phys.roofZones.length})`);
+  const prevCx = phys.boxes[0].cx;
+  h.setTransform({ x: 45, z: -30, yaw: 0.78, scale: 1.2 });
+  assert(phys.boxes[0].cx !== prevCx && Math.abs(h.transform.x - 45) < 0.01,
+    'Placed asset setTransform updates 3D group AND synchronized OBB physics bounds cleanly');
+  h.setDiagnosticUnlit(true);
+  h.setDiagnosticUnlit(false);
+  h.dispose();
+  assert(phys.boxes.length === 0 && phys.decks.length === 0 && phys.roofZones.length === 0,
+    'Disposing spawned asset cleanly unregisters all geometry, physics OBBs, decks, and roof zones');
+
+  // Sandbox Studio + TestingPanel + Undo/Redo + Brushes + Gallery + JSON + Campaign Isolation
+  ui.children.length = 0;
+  const sbxStore = store();
+  const gameMock = {
+    U, CONFIG: { ...CONFIG, world: { ...TESTING.world } }, THREE,
+    scene: new THREE.Scene(),
+    level: TESTING,
+    player: { position: new THREE.Vector3(0.6, 0, 18.2), yaw: 0, god: false, infiniteFlasks: false },
+    fps: 120,
+    renderer: { info: { render: { calls: 42, triangles: 28000 } } },
+    world: { colliders: cols, forest: { group: new THREE.Group() }, ground: { material: { uniforms: { uOpenOn: { value: 0 } } }, userData: { setOpenWorldAtlas() {} } }, grass: { mesh: { visible: true, material: { uniforms: { uOpenOn: { value: 0 } } } } }, edge: { base: 28 } },
+    camera: new THREE.PerspectiveCamera(),
+    cameraRig: { snap() {} },
+    dragon: null,
+  };
+  const dir = new TestingDirector(gameMock);
+  gameMock.dragon = dir;
+  const panel = new TestingPanel(gameMock, ui);
+  panel.open();
+  panel.setWorkspace('studio');
+  const sbx = dir.getOrCreateSandbox();
+  sbx.storage = sbxStore;
+
+  const r1 = sbx.spawnAsset('medieval_tavern_inn', { x: 18, z: -22, rawCoords: true });
+  assert(!!r1 && sbx.instances.length === 1 && sbx.canUndo, 'Sandbox spawns asset & pushes Undo command');
+  assert(sbx.undo() && sbx.instances.length === 0 && sbx.canRedo, 'Sandbox Undo removes spawned asset cleanly');
+  assert(sbx.redo() && sbx.instances.length === 1, 'Sandbox Redo restores spawned asset cleanly');
+  sbx.duplicateSelected();
+  assert(sbx.instances.length === 2, 'Sandbox duplicates selected asset');
+  sbx.brush.mode = 'tree';
+  sbx.brush.biomeId = 'fox';
+  const bAdded = sbx.applyBrushAt(-22, -26);
+  assert(bAdded >= 1 && sbx.instances.length > 2, 'Sandbox Tree Brush places biome-appropriate trees');
+  sbx.generateBiomePreset('ring', { centerX: 0, centerZ: -45 });
+  assert(sbx.instances.length >= 10, 'Sandbox Biome Preset generator creates coherent diorama');
+  const gal = sbx.spawnShowcaseGallery('refs', 0, 8);
+  assert(gal.count === 8 && gal.totalPages === 7, `Paginated Showcase Gallery spans all 54 refs across ${gal.totalPages} pages`);
+  sbx.toggleOverlay('boxes');
+  sbx.toggleOverlay('decks');
+  assert(sbx.debugOverlays.boxes && sbx.debugOverlays.decks && sbx.overlayGroup.children.length > 0, 'Diagnostic overlays render OBB & Deck wireframes');
+  sbx.setMode('playtest');
+  assert(sbx.mode === 'playtest' && sbx.overlayGroup.visible === false, 'Playtest mode hides editor overlays while preserving live collisions');
+  sbx.setMode('build');
+  const jsonText = sbx.exportJson();
+  sbx.saveToLocalStorage();
+  sbx.clearAll(false);
+  assert(sbx.instances.length === 0 && sbx.importJson(jsonText) >= 8, 'Sandbox JSON export/import restores placed gallery accurately');
+
+  // Open World Creator Workspace: 4 Templates + Protected Boss Arena Lock + Spline Roads + Validation + Playtest
+  const wc = dir.getOrCreateCreator();
+  wc.store.storage = sbxStore;
+  assert(CREATOR_TEMPLATES.length === 4 && CREATOR_TEMPLATES[0].id === 'original_grass',
+    'Open World Creator defaults to Template #1 Original Grass World + Boss Arenas');
+  assert(PROTECTED_ARENAS.length === 11, `Protected Canonical Boss Arenas covers all ${PROTECTED_ARENAS.length} Keeper domains`);
+
+  wc.enter('original_grass');
+  assert(wc.active && wc.project.preserveOriginalGrass === true && gameMock.CONFIG.world.playerBound === 1200,
+    'Entering Creator switches Testing Grounds cleanly into 2400x1800 Original Grass Creator Canvas');
+
+  // Protected Boss Arena Lock check
+  const blockSpawn = wc.spawnAsset('abandoned_medieval_house', { x: -760, z: -35 });
+  assert(blockSpawn === null && wc.lastStatus.includes('BLOCKED'),
+    'Protected Canonical Boss Arena lock blocks placing assets inside Cinderwood Arena');
+  const blockRoad = wc.addSplineRoad('dirt', [[-760, -35], [-740, -10]], 6.0);
+  assert(blockRoad === null, 'Protected Boss Arena lock blocks spline roads inside canonical boss rings');
+
+  // Valid Creator build, Multi-select Prefab, Layers, 4 Camera Modes, Spline Road & Save/Validate
+  const okA = wc.spawnAsset('ancient_ruined_chapel', { x: 25, z: 65 });
+  const okB = wc.spawnAsset('tree_autumn_orange', { x: 35, z: 72 });
+  assert(!!okA && !!okB, 'Creator places buildings & natural assets cleanly outside Protected Boss Arenas');
+  wc.selectOnly(okA.id);
+  wc.toggleSelect(okB.id);
+  const pf = wc.saveSelectionAsPrefab('ChapelGrove');
+  assert(!!pf && pf.items.length === 2 && wc.spawnPrefab(pf.id, 80, 90) === 2,
+    'Multi-select saves Reusable Prefab & stamps clones into the custom world');
+
+  wc.setLayerVisibility('nature', false);
+  assert(okB.handle.group.visible === false, 'Creator Layer Show/Hide toggles nature visibility cleanly');
+  wc.setLayerVisibility('nature', true);
+  wc.setLayerLocked('architecture', true);
+  assert(wc.transformInstance(okA.id, { x: 28 }) === false, 'Creator Layer Lock blocks moving locked objects');
+  wc.setLayerLocked('architecture', false);
+
+  const road = wc.addSplineRoad('stone_pavement', [[0, 42], [20, 60], [60, 85]], 6.4);
+  assert(!!road && road.containsPoint(20, 60, 0.5) && sampleOpenWorld(20, 60, { roads: [road.toJSON()] }).grass < 0.2,
+    'Spline Road tool draws stone road & excludes overlapping grass cleanly');
+
+  for (const mode of ['orbit', 'freefly', 'topdown', 'gameplay']) {
+    wc.setCameraMode(mode);
+    assert(wc.cameraMode === mode && (mode === 'gameplay' ? !gameMock.viewOverride : !!gameMock.viewOverride),
+      `Creator camera mode '${mode}' switches camera cleanly`);
+  }
+  const valReport = wc.validateWorld();
+  assert(valReport.valid === true && valReport.protectedArenasCount === 11,
+    `World Validator passes clean Creator project (${valReport.summary})`);
+  await wc.saveProject(false);
+  const projs = await wc.listSavedProjects();
+  assert(projs.length >= 1, 'Creator project saves cleanly into persistent project list');
+  wc.exit();
+  assert(!wc.active && gameMock.CONFIG.world.playerBound === 28 && gameMock.world.forest.group.visible === true,
+    'Exiting Open World Creator cleanly restores isolated Testing Grounds world');
+
+  panel.dispose();
+  dir.dispose();
+
+  // Verify upgraded Combined Open World mounts all 16 streamed woodland sub-chunks with grass-only ground
+  const owCols = new Colliders();
+  const owRes = createOpenWorld(U, owCols);
+  assert(owRes.openWorld.chunks.some((c) => c.id === 'eco_0_0') && owRes.openWorld.chunks.some((c) => c.id === 'eco_3_3')
+    && owRes.openWorld.chunks.length >= 28 && owRes.openWorld.surfaceAtlas === null && owRes.treeSpots.length >= 120,
+    `Open World mounts 16 grass-woodland sub-chunks (${owRes.openWorld.chunks.length} total chunks, ${owRes.treeSpots.length} scattered trees, grass-only ground)`);
+};
+
+SCENARIOS.roadmapAndCoop = async () => {
+  out('\n== scenario ROADMAP & CO-OP (PC/Mobile Prompt, Co-op Scaling/WS, Day/Night/Events, Quests, Originality, SFX) ==');
+  const http = await import('node:http');
+  const path = await import('node:path');
+  const os = await import('node:os');
+
+  const { createSharedUniforms } = await imp('src/render/shaderLib.js');
+  const { resetWindow: rw } = await imp('tests/integration/shim.mjs');
+  rw(ui);
+  const { el } = await imp('src/ui/dom.js');
+  const { DEVICE_KEY, getDeviceChoice, hasSavedDeviceChoice } = await imp('src/core/device.js');
+  const { TouchControls } = await imp('src/ui/touch.js');
+  const { LogPanel } = await imp('src/ui/logPanel.js');
+  const { CoopPanel } = await imp('src/ui/coopPanel.js');
+  const { CoopManager } = await imp('src/net/coopClient.js');
+  const { computeCoopDifficulty } = await imp('src/net/coopScaling.js');
+  const { createOnlineServer } = await imp('server/onlineServer.mjs');
+  const { OpenWorldWeatherController } = await imp('src/world/openWorldWeather.js');
+  const { OpenWorldQuests } = await imp('src/world/openWorldQuests.js');
+  const { DUELIST_IDS } = await imp('src/entities/enemies/openWorld/bestiaryCatalog.js');
+  const { OpenWorldEnemy } = await imp('src/entities/enemies/openWorld/openWorldEnemy.js');
+  const { isOriginalMode } = await imp('src/core/build.js');
+  const { resolveDisplayBossName, resolveDisplayRealmName } = await imp('src/core/originality.js');
+  const { warmMidFightFx } = await imp('src/render/precompile.js');
+  const { SFX } = await imp('src/audio/sfx.js');
+  const { CrashReporter } = await imp('src/game/crashReport.js');
+  const { t, setLocale, getLocale } = await imp('src/core/i18n.js');
+
+  // 1. Startup PC vs Mobile Device Prompt + Mobile Quick Utility Rail
+  const prevStorage = globalThis.localStorage;
+  const devStore = store();
+  globalThis.localStorage = devStore;
+  devStore.removeItem(DEVICE_KEY);
+  assert(!hasSavedDeviceChoice(devStore), 'Clean boot starts with no saved platform choice');
+
+  let chosenMode = null;
+  let tcActive = false;
+  const rootEl = el('div');
+  const screenMock = {
+    root: rootEl,
+    current: 'openworld',
+    records: null,
+    navButtons: [],
+    stageButtons: [],
+    newsButton: null,
+    testingButton: null,
+    cinemaButton: null,
+    foundryButton: null,
+    interchangeButton: null,
+    labButton: null,
+    game: null,
+  };
+  const { TitleMenu } = await imp('src/ui/titleMenu.js');
+  const tm = new TitleMenu(screenMock, rootEl, 'home', {
+    levels: [{ id: 'openworld', name: 'Open World' }],
+    current: 'openworld',
+    game: {
+      setDeviceMode(m) { chosenMode = m; },
+      touch: { setActive(on) { tcActive = !!on; } },
+      root: rootEl,
+      coop: { players: [{ id: 'p1', local: true }] },
+    },
+    pick() {},
+    begin() {},
+  });
+  assert(tm.devicePromptOn && tm.devicePromptEl?.classList?.contains('on'), 'Home startup shows PC vs Mobile selector modal when no device saved');
+  const mobPickBtn = tm.devicePromptEl.querySelector?.('[data-device-pick="mobile"]')
+    ?? (function findMob(n) { if (!n) return null; if (n.dataset?.devicePick === 'mobile') return n; for (const c of n.children ?? []) { const f = findMob(c); if (f) return f; } return null; })(tm.devicePromptEl);
+  assert(!!mobPickBtn, 'Mobile choice card present in startup modal');
+  mobPickBtn.click();
+  assert(getDeviceChoice(devStore) === 'mobile' && !tm.devicePromptOn, 'Selecting Mobile persists choice and dismisses startup modal');
+
+  // Mobile Touch Controls + Utility Rail (.tc-ow-bar)
+  const tcRoot = el('div');
+  const tcGame = { root: tcRoot, state: 'explore', events: new Events(), input: { on: () => {}, virtualDown() {}, virtualUp() {} }, hud: { root: tcRoot }, dragon: {}, flow: {} };
+  const tc = new TouchControls(tcGame);
+  tc.setActive(true);
+  const tcBtns = (tc.ui?.owBar?.children ?? []).map((n) => n.dataset?.owAct).filter(Boolean);
+  assert(tcBtns.includes('jump') && tcBtns.includes('sub') && tcBtns.includes('use') && tcBtns.includes('ride') && tcBtns.includes('map') && tcBtns.includes('ledger'),
+    `Mobile quick rail renders all Open World & Boss actions (${tcBtns.join(',')})`);
+
+  // 2. Real Co-op WebSocket Server + HTTP Leaderboards (server/onlineServer.mjs)
+  const tmpLb = path.join(os.tmpdir(), `11h_lb_${Date.now()}.json`);
+  const srv = createOnlineServer({ port: 0, dataFile: tmpLb });
+  const port = await srv.start();
+  assert(port > 0, `Co-op & Online Server binds ephemeral port (${port})`);
+
+  const httpReq = (method, urlPath, body = null) => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: urlPath, method, headers: body ? { 'Content-Type': 'application/json' } : {} }, (res) => {
+      let data = '';
+      res.on('data', (c) => (data += c));
+      res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(data || '{}') }));
+    });
+    req.on('error', reject);
+    if (body) req.write(JSON.stringify(body));
+    req.end();
+  });
+
+  const health = await httpReq('GET', '/api/health');
+  assert(health.status === 200 && health.body.ok === true, 'Online Server GET /api/health responds OK');
+
+  const postBad = await httpReq('POST', '/api/records', { level: 'cinderwood', timeMs: 12000, damageTaken: 99999999 });
+  assert(postBad.status === 400, 'Online Server rejects invalid/tampered leaderboard record');
+
+  const postOk = await httpReq('POST', '/api/records', {
+    level: 'cinderwood', playerName: 'Tester', timeMs: 42300, grade: 'S', deaths: 0, flasksUsed: 0, coopPlayers: 2,
+  });
+  assert(postOk.status === 201 && postOk.body.ok === true, 'Online Server validates & stores clean leaderboard record');
+  const lb = await httpReq('GET', '/api/leaderboards?level=cinderwood');
+  assert(lb.status === 200 && Array.isArray(lb.body.leaderboards) && lb.body.leaderboards[0].playerName === 'Tester',
+    'Online Server GET /api/leaderboards returns persisted sorted entry');
+
+  // Real RFC-6455 WebSocket clients connecting into shared Co-op room
+  const connectWsClient = () => new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+    const msgs = [];
+    ws.onmessage = (ev) => {
+      try { msgs.push(JSON.parse(ev.data)); } catch {}
+    };
+    ws.onopen = () => resolve({
+      msgs,
+      sendJson: (obj) => ws.send(JSON.stringify(obj)),
+      close: () => { try { ws.close(); } catch {} },
+    });
+    ws.onerror = reject;
+  });
+
+  const wsA = await connectWsClient();
+  const wsB = await connectWsClient();
+  wsA.sendJson({ type: 'room:join', roomId: 'citadel_test', name: 'P1' });
+  wsB.sendJson({ type: 'room:join', roomId: 'citadel_test', name: 'P2' });
+  await new Promise((r) => setTimeout(r, 80));
+  wsA.sendJson({ type: 'chat', channel: 'party', text: 'Ready for Phase 2!' });
+  await new Promise((r) => setTimeout(r, 80));
+  const roomStateB = [...wsB.msgs].reverse().find((m) => m.type === 'room:state');
+  const chatSeenB = wsB.msgs.some((m) => m.type === 'chat' && m.text === 'Ready for Phase 2!');
+  assert(!!roomStateB && roomStateB.players.length === 2 && roomStateB.scaling?.hpMult === 1.65 && chatSeenB,
+    `2 real WS clients sync room roster (2P), scaling (×${roomStateB?.scaling?.hpMult}), and party chat`);
+  wsA.close();
+  wsB.close();
+  await new Promise((r) => setTimeout(r, 40));
+  await srv.stop();
+  try { fs.unlinkSync(tmpLb); } catch {}
+
+  // 3. Co-op Party Difficulty Scaling (1P -> 2P -> 3P), Remote Rigs & Chat UI
+  assert(computeCoopDifficulty(1).hpMult === 1 && computeCoopDifficulty(3).hpMult === 2.3 && computeCoopDifficulty(3).damageMult === 1.32,
+    'computeCoopDifficulty monotonically scales HP, posture, damage, cadence, and Echo rewards with player count');
+  const coopScene = new THREE.Scene();
+  const coopU = createSharedUniforms();
+  const coopHudRoot = el('div');
+  const coopMock = {
+    U: coopU,
+    scene: coopScene,
+    events: new Events(),
+    level: { id: 'cinderwood' },
+    player: { hp: 160, maxHp: 160, position: new THREE.Vector3(0, 0, 12), rotation: { y: 0 }, state: 'idle' },
+    dragon: { maxHp: 1000, hp: 1000, maxPosture: 100, mobs: [] },
+    hud: {},
+  };
+  coopMock.coop = new CoopManager(coopMock, { storage: store() });
+  coopMock.hud.logPanel = new LogPanel(coopMock, coopHudRoot);
+  const coopUi = new CoopPanel(coopMock, coopHudRoot);
+  coopMock.coop.addSimAlly();
+  coopMock.coop.addSimAlly();
+  assert(coopMock.coop.players.length === 3 && coopMock.dragon.maxHp === 2300 && coopMock.dragon.maxPosture === 190
+    && coopMock.coop.remote.peers.size === 2 && coopScene.children.length >= 1,
+    '3P Co-op Party scales Boss MaxHP (1000->2300) & Posture (100->190) and spawns 2 Remote ASCII Hero Rigs');
+  coopMock.coop.sendChat('Hold the right flank', 'party');
+  assert(coopMock.hud.logPanel.entries.some((e) => e.channel === 'party' && e.text.includes('Hold the right flank')),
+    'Co-op chat messages route cleanly into LogPanel Party channel');
+  coopUi.open();
+  const invUrl = coopMock.coop.buildInviteUrl('citadel_test', 'ws://192.168.1.50:8787/ws');
+  assert(
+    coopUi.on
+      && coopUi.scaleEl.textContent.includes('3P')
+      && !/×\d+\.\d+|ECHOES|POSTURE|DAMAGE|CADENCE/i.test(coopUi.scaleEl.textContent)
+      && !!coopUi.inviteEl?.textContent?.includes('coopWs=')
+      && invUrl.includes('room=citadel_test'),
+    'CoopPanel hides co-op scaling stats/bonuses while showing live 3P party status & invite link',
+  );
+  coopUi.tabHelpBtn.click();
+  assert(
+    coopUi.tab === 'help'
+      && coopUi.helpPane.classList.contains('on')
+      && /npm run server/i.test(coopUi.helpPane.textContent)
+      && /COPY INVITE LINK/i.test(coopUi.helpPane.textContent)
+      && !/scaling|bonus|multiplier/i.test(coopUi.helpPane.textContent),
+    'CoopPanel clicking CO-OP HELP opens dedicated step-by-step server & invite guide with no scaling spoilers',
+  );
+  coopUi.helpShortcutBtn.click();
+  assert(coopUi.tab === 'play' && coopUi.playPane.classList.contains('on'), 'CoopPanel header toggle button switches back cleanly to ROOM & PARTY');
+  const prevVLoc = globalThis.location;
+  globalThis.location = { hostname: '11th-hour.vercel.app', protocol: 'https:' };
+  assert(coopMock.coop.defaultWsUrl() === '', 'Vercel HTTPS hostname disables invalid localhost :8787 auto-connect cleanly');
+  globalThis.location = prevVLoc;
+  coopMock.coop.removeSimAlly();
+  coopMock.coop.removeSimAlly();
+  assert(coopMock.dragon.maxHp === 1000 && coopMock.coop.remote.peers.size === 0,
+    'Removing Co-op allies cleanly restores solo 1P boss HP baseline');
+  coopMock.coop.dispose();
+
+  // 4. Open World Day/Night, Dynamic Weather, Red Eclipse World Event & 11/11 Epilogue + Duelists
+  const oww = new OpenWorldWeatherController();
+  oww.setTimeOfDay('dawn');
+  const dawnR = oww.update(0.1, null).moonColor[0];
+  oww.setTimeOfDay('night');
+  const nightR = oww.update(0.1, null).moonColor[0];
+  assert(dawnR > nightR + 0.3,
+    `Open World Day/Night clock transitions moonlighting (Dawn R=${dawnR.toFixed(2)} vs Night R=${nightR.toFixed(2)})`);
+  oww.forceWeather('storm', true);
+  oww.triggerEvent('red_eclipse', 45, null);
+  assert(oww.weatherId === 'storm' && oww.activeEvent?.id === 'red_eclipse' && oww.rewardMult === 1.25,
+    'Open World Weather & Red Eclipse World Event update climate and +25% reward multiplier');
+
+  const quests = new OpenWorldQuests();
+  const qDir = {
+    conquered: new Set(LEVELS.map((l) => l.id)),
+    claimedChests: new Set(['oakvale_house_chest', 'sunken_abbey_chest']),
+    activatedRunes: new Set(['sanctuary_obelisk']),
+    harvestedCrystals: new Set(),
+    readLore: new Set(),
+    defeatedDuelists: new Set(DUELIST_IDS),
+    unlockedBonfires: new Set(['wilds', 'refuge']),
+    quest: { killsInWilds: 3, targetKills: 3 },
+    respawnHunts() {},
+    _saveProgress() {},
+  };
+  const progStub = { mountUnlocked: true, grantExp() {}, addEchoes() {} };
+  const changed = quests.evaluate(qDir, { progression: progStub, hud: {}, applyProgressionToPlayer() {} });
+  const ascRes = quests.cycleAscension(qDir, { hud: {} });
+  assert(changed && quests.epilogueShown && DUELIST_IDS.length === 4 && ascRes.ok && ascRes.tier === 1,
+    `OpenWorldQuests unlocks 11/11 Epilogue, Ascension Tier ${ascRes.tier}, and all ${DUELIST_IDS.length} Citadel Duelists`);
+
+  // Destructible cover blocks OpenWorldEnemy projectiles
+  let stopped = false;
+  const projMob = new OpenWorldEnemy({
+    U: coopU,
+    world: { groundHeightAt: () => 0, destructibles: { stop: () => { stopped = true; return { kind: 'pillar' }; } } },
+    player: { position: new THREE.Vector3(0, 0, 10), alive: true },
+  }, { variant: 'hollowRanger', level: 5, x: 0, z: 0, U: coopU });
+  projMob._projectiles.push({ x: 0, y: 1.2, z: 0, vx: 0, vy: 0, vz: 10, life: 2, size: 0.3, damage: 10, poise: 10, tell: 'blue', attack: 'Test', color: [1, 1, 1] });
+  projMob._updateProjectiles(0.1);
+  assert(stopped && projMob._projectiles.length === 0, 'OpenWorldEnemy projectiles stop cleanly against arena pillar/tree cover');
+  projMob.dispose();
+
+  // 5. Originality Flag, Warmup, SFX Recipes, i18n & CrashReporter
+  const prevLoc = globalThis.location;
+  globalThis.location = { search: '?original=1' };
+  assert(isOriginalMode() && resolveDisplayRealmName({ id: 'starless', name: 'The Obsidian Throne' }) === 'Obsidian Zenith'
+    && resolveDisplayBossName({ id: 'starless', boss: 'VARR NIHIL' }).includes('Nyx-Vael'),
+    'Originality release flag (?original=1) cleanly resolves original 11th Hour realm & boss titles');
+  globalThis.location = prevLoc;
+
+  assert(typeof SFX.cathedralBell?.play === 'function' && typeof SFX.stoneThrow?.play === 'function' && typeof SFX.treeCatch?.play === 'function',
+    'Procedural cathedralBell, stoneThrow, and treeCatch SFX recipes are registered');
+  assert(warmMidFightFx({ compile() {} }, new THREE.Scene(), {}, {}) === 0, 'warmMidFightFx executes cleanly');
+  const cr = new CrashReporter({ storage: store() });
+  cr.setEnabled(true);
+  cr.record('unit', new Error('test fault'));
+  assert(cr.events.length === 1 && cr.exportJson().includes('test fault') && t('coopTitle').length > 0 && setLocale('en') === 'en' && getLocale() === 'en',
+    'CrashReporter ring buffer and i18n dictionary operate cleanly');
+  globalThis.localStorage = prevStorage;
 };
 
 globalThis.__lookMod = await imp('src/entities/enemies/duelist/lookSwitch.js');

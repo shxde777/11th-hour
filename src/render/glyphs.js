@@ -296,11 +296,11 @@ export const ARMORY_RAMP = " .'`:-~=+*^irsxcaeo235hAHSGM9#%&$8B@";
 export const ARMORY_STROKES = '()/\\|-';
 export const ARMORY_ATLAS_CHARS = ARMORY_RAMP + ARMORY_STROKES;
 
-/** Compute rectangular monospace ASCII cell dimensions [px] for canvas W x H so the Armory hero spans ~50 rows. */
+/** Compute rectangular monospace ASCII cell dimensions [px] for canvas W x H so the Armory hero spans fine detail rows. */
 export function armoryAsciiCell(W, H) {
   const ref = Math.min(Math.max(1, W || 1) * 1.35, Math.max(1, H || 1));
-  const cellH = Math.max(9, Math.min(20, Math.round(ref / 62)));
-  const cellW = Math.max(6, Math.round(cellH * 0.6));
+  const cellH = Math.max(9, Math.min(18, Math.round(ref / 76)));
+  const cellW = Math.max(5, Math.round(cellH * 0.6));
   return { cellW, cellH };
 }
 

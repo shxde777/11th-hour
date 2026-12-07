@@ -10,10 +10,12 @@ import { boostLoco } from './posesBoost.js';
 import { MOVES, MOVE_NAMES, CLIP, TRANSITIONS, REACT, OPEN, realise, HANDLERS, COUNTERS, STREAKS } from './moves.js';
 import { TUNING, perPhase } from './tuning.js';
 import { LINKS } from './links.js';
-import { tintSaint, dressSaint, fsLettersOn, eyePoint, handPoint, partPoint } from './look.js';
+import { tintSaint, dressSaint, fsLettersOn, fsRevealOn, fsRevealHits, eyePoint, handPoint, partPoint, drawPoint } from './look.js';
 import { FsFx } from './fx.js';
 import { FsShell } from './shell.js';
+import { formPoint } from './forms.js';
 import * as FX_DEBUG from './fxDebug.js';
+import { lookOf } from '../duelist/lookSwitch.js';
 
 // Anselm, the False Saint: the boss of the Last Foundry (`?level=foundry`). A calm man in a charcoal jacket
 // whose skin is a shell over a machine's frame; on the shared duelist engine (duelist/duelist.js; the mind:
@@ -88,6 +90,9 @@ const SAINT_POSES = Object.freeze({
  *  changes (the animator's, not realise's). */
 export const FS_FEET = { ease: 0.2 };
 
+/** His arms through the Long Walk (anim.js armSoft: the reach compressed only past 97 %, so a straight arm reads straight). */
+const LONG_WALK_MOTION = Object.freeze({ armSoft: [0.97, 0.999] });
+
 /** Everything the shared duelist needs to be him (duelist.js: kit). */
 export const SAINT_KIT = Object.freeze({
   id: 'saint',
@@ -102,6 +107,10 @@ export const SAINT_KIT = Object.freeze({
   scale: TUNING.scale,
   REACT, OPEN,
   animOpts: Object.freeze({ liftEase: () => FS_FEET.ease, liftFromStep: true }),
+  // (the Long Walk's drawn bow: his arms open to their full reach through the move, so the aiming arm and the straight
+  // are straight, not the soft reach's ~45 deg bend; the owner, 2026-12-04: "make the punch straight and not bent".
+  // Both hands start and end the move near his body, so the switch never moves an arm)
+  motion: (d) => (d?.brain?.act?.name === 'longWalk' && lookOf('lwWind', 'a') !== '0' ? LONG_WALK_MOTION : null),
   dress: (d, dt) => dressSaint(d, dt),
   get letters() {
     return fsLettersOn();
@@ -379,7 +388,7 @@ export class FalseSaint extends Duelist {
     // core vent's nova; without it, the core's full ring at every change)
     if (!this.parts?.terrain?.onMoment?.(n)) W?.impact?.(this.position.x, this.position.z, T.ringRadius + 1, T.power, o);
     this.fx.transitionBurst?.(n, this.position.x, this.position.z, T.ringRadius);
-    this.fx.shellStrip?.(this.position.x, 1.3, this.position.z, 1);
+    if (!this.shell.hitMode) this.fx.shellStrip?.(this.position.x, 1.3, this.position.z, 1);
     this.game.shake?.(0.5);
   }
 
@@ -395,7 +404,33 @@ export class FalseSaint extends Duelist {
 
   /** Every frame after the brain: the handlers. */
   brainFrame(dt) {
+    this._story();
     this._each((h) => h.frame?.(dt));
+  }
+
+  /** The reveal's story (shell.js APPROACH; ADR-320): each part's floor by the share of this phase's bar
+   *  gone. The shell's own phase (set at a change's impact), so a gate crossed before the change holds
+   *  the approach until the change itself takes the big step. `?fsReveal=0`: the shell as it shipped. */
+  _story() {
+    const sh = this.shell;
+    if (!sh || this.mode === 'dead' || !(this.maxHp > 0)) return;
+    const on = fsRevealOn();
+    if (on !== sh.story) sh.setStory(on);
+    if (!on) {
+      // (the switch went to 0 live: a shell left in hit mode would keep its hit-driven look)
+      if (sh.hitMode) sh.setHitMode(false);
+      return;
+    }
+    // (the hits, `?fsReveal=b`: his health says how much of the disguise may be gone, the blows say where)
+    const hits = fsRevealHits();
+    if (hits !== sh.hitMode) sh.setHitMode(hits);
+    if (hits) {
+      sh.health(1 - fin(this.hp, this.maxHp) / this.maxHp);
+      return;
+    }
+    const A = this.T.phaseAt ?? TUNING.phaseAt, ph = sh.phase;
+    const top = fin(A[ph - 1], 1), bot = ph < A.length ? fin(A[ph], 0) : 0;
+    sh.progress((top - fin(this.hp, this.maxHp) / this.maxHp) / Math.max(1e-3, top - bot));
   }
 
   /** After the pose: his sensors, the trail off the striking limb through a blow, the stars of a break. */
@@ -548,6 +583,10 @@ export class FalseSaint extends Duelist {
   partPoint(name, out) {
     return partPoint(this, name, out);
   }
+  /** Where an effect is drawn from: a weapon form's muzzle while it is out, else partPoint (look.js; ADR-320). */
+  drawPoint(name, out) {
+    return drawPoint(this, name, out);
+  }
 
   // ---------------------------------------------------------------- his limbs (bare hands)
   _strikePart() {
@@ -606,6 +645,20 @@ export class FalseSaint extends Duelist {
 
   /** Where a beat's cue pops: the striking limb's end; 'eyes' his eye; 'palms' between his hands; any
    *  name partPoint knows (a booster, the core ...) there. */
+  /** What strikes (duelist.strikeSeg): Sanctus's blows (the arm blade out, forms.js) strike with the blade, from
+   *  the hand to its tip (an edge); everything else as the engine reads it. */
+  strikeSeg(b, a, e, limbSeg = false) {
+    if (b?.def?.fsForm === 'blade') {
+      const m = formPoint(this.rig?.root?.userData?.fsDress, 'blade');
+      if (m?.matrixWorld) {
+        this.handPoint('R', a);
+        e.setFromMatrixPosition(m.matrixWorld);
+        if (Number.isFinite(a.x + a.y + a.z + e.x + e.y + e.z)) return 'edge';
+      }
+    }
+    return super.strikeSeg(b, a, e, limbSeg);
+  }
+
   tellPoint(part, out) {
     if (part === 'eyes') return this.eyePoint(out);
     if (!this._ptsOk) return super.tellPoint(part === 'feet' ? 'feet' : 'tip', out);
@@ -616,6 +669,14 @@ export class FalseSaint extends Duelist {
     }
     if (part === 'feet') return out.set(this.position.x, this.position.y + 0.6, this.position.z);
     if (part === 'core' || part === 'mortar' || part === 'back' || part === 'shoulderR' || part === 'shoulderL') return this.partPoint(part, out);
+    // (a gun form out on the right arm: the cue pops at its muzzle, where the shot leaves; ADR-320)
+    if ((part ?? 'fistR') === 'fistR') {
+      const D = this.rig?.root?.userData?.fsDress, m = formPoint(D, 'gunR') ?? formPoint(D, 'palmR') ?? formPoint(D, 'blade');
+      if (m?.matrixWorld) {
+        out.setFromMatrixPosition(m.matrixWorld);
+        if (Number.isFinite(out.x + out.y + out.z)) return out;
+      }
+    }
     this._limbSeg(part ?? 'fistR', _a, out);
     if (!Number.isFinite(out.x + out.y + out.z)) out.set(this.position.x, 1.3, this.position.z);
     return out;

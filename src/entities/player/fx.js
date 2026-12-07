@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FIRE_KIND } from '../../render/firePalettes.js';
 import { DIM } from './model.js';
 import { CLASH, clashBurst, axes } from '../../combat/clashFx.js';
 import { cutBurst } from '../../combat/cutFx.js';
@@ -20,6 +21,22 @@ import { parryFxSpec, parrySparks } from '../../combat/parrySparks.js';
 let fseed = 0x51ed270b;
 const rnd = () => (fseed = (Math.imul(fseed, 1664525) + 1013904223) >>> 0) / 4294967296;
 const R = (a, b) => a + rnd() * (b - a);
+/** The slam's impact (fx.slamShock; numbers m, s, heat): `?slamFx=old` the big crystal shards as before. */
+export const SLAM_FX = {
+  mode: (() => {
+    try {
+      return typeof location !== 'undefined' && new URLSearchParams(location.search).get('slamFx') === 'old' ? 'old' : 'shock';
+    } catch {
+      return 'shock';
+    }
+  })(),
+  ring: { n: 56, r0: 0.3, y: 0.06, speed: [7.5, 9.5], life: 0.4, size: [0.55, 0.22], heat: [2.6, 0.2], drag: 2.2 },
+  inner: { n: 32, r0: 0.2, y: 0.08, speed: [3.2, 4.2], life: 0.5, size: [0.6, 0.3], heat: [2.2, 0], drag: 2.6 },
+  cracks: { n: 8, seg: 10, y: 0.05, len: [2.0, 3.4], life: [0.55, 0.8], size: [0.34, 0.18], heat: [2.4, 0.1], drag: 9 },
+  flash: { y: 0.4, life: 0.14, size: [1.2, 0.4], heat: [2.4, 0.4] },
+  dust: 0.8,
+};
+const SHOCK = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0.3, size: 0.3, sizeEnd: 0.2, heat: 1, heatEnd: 0, kind: 0, drag: 0, gravity: 0 };
 
 const COL = {
   trail: [0.4, 1.25, 2.3], trailEnd: [0.02, 0.14, 0.45], // icy cyan arcs
@@ -48,6 +65,7 @@ const COL = {
   halo: [0.2, 0.6, 1.0], haloEnd: [0.02, 0.1, 0.25], // the blade's dot halo
   tipStreak: [0.4, 1.1, 1.9], // the edge-wave past the point
   gemGlow: [0.6, 0.15, 1.4], // the gem's always-on glow point
+  claspCore: [3.0, 3.1, 3.6], clasp: [1.4, 1.45, 1.75], claspEnd: [0.3, 0.32, 0.42], // the clasp's white glint
 };
 
 // The sword arc's look (ADR-077): a thin crescent, pointed at both ends. The arc is drawn off the
@@ -429,7 +447,7 @@ export class PlayerFx {
     const size = F.size * (heavy || crit ? F.heavy : 1) * calmS(CL, 'edge');
     const held = Number.isFinite(hold) && hold > 0, life = held ? Math.min(F.life, Math.max(F.lifeMin, hold)) : F.life;
     const aEnd = held ? F.alpha * F.holdEnd * eA : 0;
-    const tipZ = (this.rig?.weaponDims?.drawnTip ?? DIM.drawnTip);
+    const tipZ = this.rig?.weaponDims?.drawnTip ?? DIM.drawnTip;
     const zTop = tipZ - 0.02, z0 = Math.max(this.rig?.weaponDims?.forte ?? DIM.forte, Math.min(zc, zTop - (F.n - 1) * F.step));
     for (let i = 0; i < F.n; i++) {
       const z = Math.min(zTop, z0 + i * F.step), xx = side * G.inset * hwAt(z);
@@ -473,12 +491,15 @@ export class PlayerFx {
     }
   }
 
-  /** The slam's ground impact: 10–14 kite crystal shards fanned up and out across ~160° (mostly in
-   *  the plane facing the camera), a few big crystals standing for a moment, dark rock debris, a
-   *  cyan ground ring ~1.2 m across, a cold flash + light. */
-  slamShards(x, z, crit = false) {
+  /** The slam's ground impact (SLAM_FX): today the shock (slamShock): a ring of steel heat racing out over the floor,
+   *  cracks shot out of it, a white-hot flash where the blade went in and white-steel letter dust, all in the fire
+   *  field's small letters. `?slamFx=old` the shards as before: 10–14 kite crystal shards fanned up and out across
+   *  ~160° (mostly in the plane facing the camera), a few big crystals standing for a moment, a cyan ground ring
+   *  ~1.2 m across, a cold flash; both throw the dark rock debris and the light. (dx, dz): the blow's way. */
+  slamShards(x, z, crit = false, dx = 0, dz = 1) {
     const fx = this.add;
-    if (fx) {
+    if (SLAM_FX.mode !== 'old') this.slamShock(x, z, crit, dx, dz);
+    else if (fx) {
       const c0 = crit ? COL.crit : COL.shard, c1 = crit ? COL.critEnd : COL.shardEnd;
       // the fan of kite shards
       const nS = 12;
@@ -536,6 +557,81 @@ export class PlayerFx {
     this._light({ x, y: 0.6, z, color: [0.35, 0.75, 1.5], intensity: 4.5, radius: 7, life: 0.35, fade: 0.3 });
   }
 
+  /** THE SLAM'S SHOCK (the owner, 2026-11-29: "get rid of the impact As on the heavy attack after 4 light attacks.
+   *  replace that with something cooler looking than random big As appearing to show the impact in ascii"; the big
+   *  glyph sprites were also out of the house style, STYLE.md "The fire field"): heat in the fire field, printed in
+   *  its small letters as steel (crisp, no flame tongues):
+   *    ring    blobs round a circle racing out over the floor: a shock ring of letters that widens and thins
+   *    cracks  rays of blobs flung out from the point along the floor, each to its own length (the drag stops it
+   *            there): lines of letters splitting the ground
+   *    flash   a white-hot heart where the blade went in, for a few frames
+   *    dust    the flurry's white-steel letter dust thrown along the blow (flurryFx.js DUST)
+   *  The ground's own crack is the world's (world.impact, player.js _slamImpact). */
+  slamShock(x, z, crit, dx, dz) {
+    this.game?.player?.combatVfx?.onImpactBlast?.(x, 0.2, z, crit ? 3.2 : 2.6, [0.95, 1.55, 2.25], 'slam');
+    const F = this.game.fx?.fire, S = SLAM_FX, kind = FIRE_KIND.steel;
+    if (F?.spawn) {
+      const o = SHOCK;
+      o.kind = kind;
+      o.gravity = 0;
+      // the rings: the fast one racing out, a slower one behind it
+      for (const RG of [S.ring, S.inner])
+      for (let i = 0; i < RG.n; i++) {
+        const a = ((i + R(-0.2, 0.2)) / RG.n) * Math.PI * 2, sp = R(RG.speed[0], RG.speed[1]), ca = Math.cos(a), sa = Math.sin(a);
+        o.x = x + ca * RG.r0;
+        o.y = RG.y;
+        o.z = z + sa * RG.r0;
+        o.vx = ca * sp;
+        o.vy = 0;
+        o.vz = sa * sp;
+        o.life = RG.life * R(0.85, 1.15);
+        o.size = RG.size[0];
+        o.sizeEnd = RG.size[1];
+        o.heat = RG.heat[0] * (crit ? 1.2 : 1);
+        o.heatEnd = RG.heat[1];
+        o.drag = RG.drag;
+        F.spawn(o);
+      }
+      // the cracks
+      const CR = S.cracks, base = Math.atan2(dz, dx);
+      for (let c = 0; c < CR.n; c++) {
+        const a = base + ((c + R(-0.3, 0.3)) / CR.n) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a), len = R(CR.len[0], CR.len[1]);
+        for (let j = 1; j <= CR.seg; j++) {
+          const d = (len * j) / CR.seg;
+          o.x = x + ca * 0.1;
+          o.y = CR.y;
+          o.z = z + sa * 0.1;
+          // (flung out to d: a drag of `drag` stops a blob after v / drag m)
+          o.vx = ca * d * CR.drag;
+          o.vy = 0;
+          o.vz = sa * d * CR.drag;
+          o.life = R(CR.life[0], CR.life[1]) * (1 - (0.4 * j) / CR.seg);
+          o.size = CR.size[0] + (CR.size[1] - CR.size[0]) * (j / CR.seg);
+          o.sizeEnd = o.size * 0.6;
+          o.heat = CR.heat[0];
+          o.heatEnd = CR.heat[1];
+          o.drag = CR.drag;
+          F.spawn(o);
+        }
+      }
+      // the flash
+      const FL = S.flash;
+      o.x = x;
+      o.y = FL.y;
+      o.z = z;
+      o.vx = o.vy = o.vz = 0;
+      o.life = FL.life;
+      o.size = FL.size[0];
+      o.sizeEnd = FL.size[1];
+      o.heat = FL.heat[0];
+      o.heatEnd = FL.heat[1];
+      o.drag = 0;
+      F.spawn(o);
+    }
+    const l = Math.hypot(dx, dz) || 1;
+    this.game.player?.flurry?.fx?.dust?.(x, 0.05, z, dx / l, dz / l, S.dust);
+  }
+
   /** A small violet four-point glint ON the gem (s 0..1 = size / brightness): a white-hot core
    *  star, short-lived (≤ 0.16 s) and moving with the gem's own velocity (vx, vy, vz), so it never
    *  floats off the hilt. */
@@ -547,6 +643,24 @@ export class PlayerFx {
     fx.spawn({ x, y, z, vx, vy, vz, life: 0.1, size: 0.12 * k + 0.06, sizeEnd: 0.18 * k + 0.08, glyph: '°', color: COL.gem, colorEnd: COL.gemEnd, alpha: 0.5, alphaEnd: 0 });
   }
 
+  /** A crystal blade's sparkle (player.js _crystalSparkle; bladeLook.js `sparkle`): a tiny white four-point star of
+   *  letters on the steel, turning as it shrinks, gone in 0.2 s; it moves with the hilt (vx, vy, vz). */
+  crystalSparkle(x, y, z, size = 0.13, vx = 0, vy = 0, vz = 0) {
+    const fx = this.add;
+    if (!fx || !Number.isFinite(x + y + z + vx + vy + vz + size)) return;
+    fx.spawn({ x, y, z, vx, vy, vz, life: 0.2, size, sizeEnd: size * 0.2, glyph: '+', color: COL.clasp, colorEnd: COL.claspEnd, alpha: 0.85, alphaEnd: 0, rot: 0.785, spin: 3 });
+  }
+
+  /** The clasp's glint at a big moment (lightStep.js `?claspGlint=`): a small white four-point star of letters on the
+   *  crystal, turning as it shrinks, and a faint ring, both gone in 0.3 s. `k` 0.5 .. 1.2 the moment's weight. */
+  claspGlint(x, y, z, k = 1, vx = 0, vz = 0) {
+    const fx = this.add;
+    if (!fx || !Number.isFinite(x + y + z + vx + vz)) return;
+    const s = Math.max(0.5, Math.min(2.2, k)), L = Math.max(1, Math.min(1.7, s));
+    fx.spawn({ x, y, z, vx, vy: 0, vz, life: 0.3 * L, size: 0.12 * s + 0.05, sizeEnd: 0.03, glyph: '+', color: COL.claspCore, colorEnd: COL.clasp, alpha: 1, alphaEnd: 0, rot: 0, spin: 4 });
+    fx.spawn({ x, y, z, vx, vy: 0, vz, life: 0.18 * L, size: 0.06 * s + 0.04, sizeEnd: 0.16 * s + 0.06, glyph: '°', color: COL.clasp, colorEnd: COL.claspEnd, alpha: 0.45, alphaEnd: 0 });
+  }
+
   /** The gem's steady glow: an always-on violet glow point (~0.24 m: a 3–4 px violet dot at the
    *  game camera) plus a few motes, kept alive at the hilt (k 0..1.5 = strength). */
   gemTick(dt, x, y, z, k, vx = 0, vz = 0, vy = 0) {
@@ -555,8 +669,10 @@ export class PlayerFx {
     this.gemGlowAcc += dt;
     if (this.gemGlowAcc >= 0.03) {
       this.gemGlowAcc = 0;
-      const s = 0.22 + 0.04 * Math.min(1, k);
-      fx.spawn({ x, y, z, vx, vy, vz, life: 0.06, size: s, sizeEnd: s, glyph: '•', color: COL.gemGlow, colorEnd: COL.gemGlow, alpha: 0.5, alphaEnd: 0.35 });
+      // (below k 0.35, the resting glow, the point smaller and fainter: an outfit's `gemK`, player.js; at or above it as
+      // before. At gemK 0.35 a 10 cm point on the gem, not a 23 cm disc over the whole fist: costume 11's `?swordHand=`)
+      const dim = Math.min(1, k / 0.35), s = (0.22 + 0.04 * Math.min(1, k)) * (0.15 + 0.85 * dim), a = 0.5 + 0.5 * dim;
+      fx.spawn({ x, y, z, vx, vy, vz, life: 0.06, size: s, sizeEnd: s, glyph: '•', color: COL.gemGlow, colorEnd: COL.gemGlow, alpha: 0.5 * a, alphaEnd: 0.35 * a });
     }
     this.gemAcc += dt * (8 + 30 * k);
     while (this.gemAcc >= 1) {

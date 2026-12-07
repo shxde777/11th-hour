@@ -6,6 +6,8 @@
     "dev": "node scripts/serve.mjs",
     "build": "node scripts/build.mjs",
     "hero-parts": "node scripts/blender/build-hero-parts.mjs",
+    "server": "node server/onlineServer.mjs",
+    "server:lan": "node server/onlineServer.mjs --lan",
     "test": "node tests/run.mjs .",
     "perf": "node scripts/perf.mjs"
   },

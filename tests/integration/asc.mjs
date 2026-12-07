@@ -22,6 +22,7 @@ const { GlyphParticles } = await imp('src/render/particles.js');
 const { FireField } = await imp('src/render/fireField.js');
 const { Colliders } = await imp('src/world/colliders.js');
 const { TELL, RESULT, POSTURE, DEFENSE: DEF } = await imp('src/combat/rules.js');
+const AIR = await imp('src/combat/air.js');
 const { LEVELS, getLevel, levelFromSearch, applyLevel } = await imp('src/levels/index.js');
 const { createSkybreakRing, RING } = await imp('src/world/skybreakRing.js');
 const { Destructibles } = await imp('src/world/destructibles.js');
@@ -434,7 +435,7 @@ async function scenarioData() {
   for (const [ph, mv] of Object.entries(TRANSITIONS)) assert(MOVES[mv]?.transition && MOVES[mv].phase === Number(ph) && Math.abs(realise(mv, Number(ph) - 1, () => 0.5).beats[0].impact - TUNING.transform.windup) < 1e-6, `form ${ph} begins with ${mv} (${TUNING.transform.windup} s, then the ring)`);
   assert(COUNTERS.length === FORMS && COUNTERS.every((n, i) => MOVES[n]?.counter && realise(n, i + 1, () => 0.5)) && STREAKS.every((n) => MOVES[n]?.streak), 'every form has its counter and its flurry');
   assert(COUNTER_LISTS.length === FORMS && COUNTER_LISTS.every((L, i) => L.includes(COUNTERS[i]) && L.every((n) => MOVES[n]?.counter && !MOVES[n].streak && realise(n, i + 1, () => 0.5))), `every counter in a form's list is a counter move realisable in that form (${COUNTER_LISTS.map((L) => L.join('+')).join(' / ')})`);
-  assert(TUNING.flashLead <= TUNING.minHitGap + 1e-9, `the glint (${TUNING.flashLead} s) fits inside the tightest gap (${TUNING.minHitGap} s)`);
+  assert(TUNING.flashLead <= TUNING.pace.gap - 0.05 + 1e-9, `the glint (${TUNING.flashLead} s) fits inside the readable pace's gap (${TUNING.pace.gap} s) after the blow before lands (0.05 s; ADR-combat-standard)`);
   const gap = (f) => { const A = realise(f === 1 ? 'gates' : f === 2 ? 'goldenGates' : 'thousand', f, () => 0.2); const h = A.beats.filter((b) => !b.feint); return h[1].impact - h[0].impact; };
   const gaps = [1, 2, 3].map(gap);
   if (!paceOn()) assert(gaps[0] > gaps[1] && gaps[1] > gaps[2] && gaps[2] >= TUNING.minHitGap, `a string's hits come faster form by form: ${gaps.map((g) => g.toFixed(3)).join(' > ')} s`);
@@ -1146,7 +1147,8 @@ async function scenarioShots() {
   const S0 = (G) => ({ ...G.game.dragon.ki.shots.stats });
   // ---- Spirit Shot: standing still is hit; a parry turns it; a PERFECT parry sends it back; a roll at the cue goes through it
   {
-    const G = shotStage(1, 9);
+    // (from 11 m: at 24 m/s its own glint comes in flight, the cue lead (0.35 s) before contact; from 9 m it comes at the launch)
+    const G = shotStage(1, 11);
     Math.random = () => 0.9; // (the second palm's 50 %: not this time)
     const hp0 = G.game.player.hp;
     const r = shotCast(G, 'spiritShot');
@@ -1154,7 +1156,8 @@ async function scenarioShots() {
     assert(r.ok && h.length === 1 && h[0].r === RESULT.HIT && G.game.player.hp < hp0, `Spirit Shot from 9 m, unanswered: it lands (${(hp0 - G.game.player.hp).toFixed(1)} damage)`);
   }
   {
-    const G = shotStage(1, 9);
+    // (from 11 m: at 24 m/s its own glint comes in flight, the cue lead (0.35 s) before contact; from 9 m it comes at the launch)
+    const G = shotStage(1, 11);
     Math.random = () => 0.9;
     G.defend = makeDefender(G, { early: PLAIN_LEAD }); // a plain parry (a perfect one sends it back)
     const d = G.game.dragon, hp0 = d.hp, php = G.game.player.hp;
@@ -1163,7 +1166,8 @@ async function scenarioShots() {
     assert(h.some((x) => x.r === RESULT.PARRIED) && G.game.player.hp === php && d.hp === hp0, `a parry turns it: no damage either way (${h.map((x) => x.r).join(', ')})`);
   }
   {
-    const G = shotStage(1, 9);
+    // (from 11 m: at 24 m/s its own glint comes in flight, the cue lead (0.35 s) before contact; from 9 m it comes at the launch)
+    const G = shotStage(1, 11);
     Math.random = () => 0.9;
     G.defend = makeDefender(G, { early: 0.05 });
     const d = G.game.dragon, hp0 = d.hp, p0 = d.posture;
@@ -1173,7 +1177,8 @@ async function scenarioShots() {
     assert(hitBy(r, 'spiritShot').some((x) => x.r === RESULT.PARRIED) && Math.abs(hp0 - d.hp - T.returnDamage * TUNING.damageScale) < 3 + T.returnDamage && hp0 - d.hp >= T.returnDamage * 0.9 && (G.counts['dragon:returned'] ?? 0) === ret0 + 1, `a PERFECT parry sends it back into him: ${(hp0 - d.hp).toFixed(0)} damage, posture ${p0.toFixed(0)} → ${d.posture.toFixed(0)}, dragon:returned`);
   }
   {
-    const G = shotStage(1, 9);
+    // (from 11 m: at 24 m/s its own glint comes in flight, the cue lead (0.35 s) before contact; from 9 m it comes at the launch)
+    const G = shotStage(1, 11);
     Math.random = () => 0.9;
     G.defend = makeDefender(G, { style: 'dodge' });
     const r = shotCast(G, 'spiritShot', { step: () => G.defend.act() });
@@ -1780,13 +1785,13 @@ async function scenarioBeamWorld() {
 
 
 /**
- * INSTANT (the fourth wave): Instant Wave. The sign (two fingers to the brow), gone, BESIDE the hero ~4 m
+ * INSTANT (the fourth wave): Thousand-Li Tide. The sign (two fingers to the brow), gone, BESIDE the hero ~4 m
  * off to a side (never behind), both hands cupped at the hip with the light between the palms, one red
  * cue >= 0.8 s after the arrival; standing it lands, a roll at the cue goes through it, a held guard pays
  * no health. And the cupped-hands option (`?ascBeamPose=cup`) gives every beam the cup.
  */
 async function scenarioInstant() {
-  out('\n== scenario INSTANT (Instant Wave: the sign, beside the hero, the cupped hands, a fair red cue; ?ascBeamPose=cup) ==');
+  out('\n== scenario INSTANT (Thousand-Li Tide: the sign, beside the hero, the cupped hands, a fair red cue; ?ascBeamPose=cup) ==');
   const { BEAM_TUNING: BT } = await imp('src/entities/enemies/ascendant/tuningBeam.js');
   const IN = BT.instant, lead = TUNING.flashLead;
   const G = build();
@@ -1794,7 +1799,7 @@ async function scenarioInstant() {
   const { game, input } = G;
   const d = game.dragon, p = game.player;
   const v = new THREE.Vector3(), w = new THREE.Vector3();
-  /** One Instant Wave on a hero `dist` m off; `answer(info)` every frame. Samples the body through it. */
+  /** One Thousand-Li Tide on a hero `dist` m off; `answer(info)` every frame. Samples the body through it. */
   const play = (dist = 9, answer = null, god = false) => {
     let snapT = null;
     const sg = d.fx.signSnap;
@@ -1803,10 +1808,10 @@ async function scenarioInstant() {
     d.fx.beamCharge = (...a) => { if (snapT === null) S.chargeBefore++; return bc?.apply(d.fx, a); };
     d.fx.cupCharge = (...a) => { if (snapT === null) S.chargeBefore++; else S.charge++; return cc?.apply(d.fx, a); };
     d.fx.signSnap = (...a) => { snapT = game.time; return sg?.apply(d.fx, a); };
-    const r = beamPlay(G, 'instantWave', { dist, form: 3, god, max: 8, step: (I) => {
+    const r = beamPlay(G, 'thousandTide', { dist, form: 3, god, max: 8, step: (I) => {
       const a = d.brain.act;
       if (S.x0 === null) S.x0 = { x: d.position.x, z: d.position.z };
-      if (a?.name === 'instantWave') {
+      if (a?.name === 'thousandTide') {
         const b = a.beats[0], u = (a.t - b.start) / (b.impact - b.start);
         if (u > 0.2 && u < IN.signAt - 0.02) {
           const h = d.tellPoint('fistR', v), hd = w.set(0, 0.16, 0.09).applyMatrix4(d.rig.head.matrixWorld);
@@ -1847,7 +1852,7 @@ async function scenarioInstant() {
   // 1. standing: the sign, gone, beside him; one red cue at the cupped palms, >= 0.8 s after the arrival
   const st = play(9);
   const S = st.S, f0 = st.flashes[0], c0 = st.hits.find((h) => h.r !== RESULT.IGNORED);
-  assert(st.started && S.arrive && S.browMin < 0.2 && S.chargeBefore === 0 && S.charge > 20, `Instant Wave: the sign (the hand ${S.browMin.toFixed(2)} m off his brow), gone at the snap; no light gathers before he arrives, then the cupped hands' charge (${S.chargeBefore} / ${S.charge} frames)`);
+  assert(st.started && S.arrive && S.browMin < 0.2 && S.chargeBefore === 0 && S.charge > 20, `Thousand-Li Tide: the sign (the hand ${S.browMin.toFixed(2)} m off his brow), gone at the snap; no light gathers before he arrives, then the cupped hands' charge (${S.chargeBefore} / ${S.charge} frames)`);
   assert(S.sep > IN.r - 0.8 && S.sep < IN.r + 0.8 && Math.abs(S.bearing) > 0.6 && Math.abs(S.bearing) < 2.0, `he arrives ${S.sep?.toFixed(2)} m from the hero, at his side (${S.bearing?.toFixed(2)} rad off his facing: not before, not behind)`);
   assert(st.flashes.length === 1 && f0.tell === TELL.RED && f0.t - S.arrive.t >= 0.8 - lead - 1e-6, `one red cue (${st.flashes.length}), ${tFmt(f0?.t - S.arrive.t)} after the arrival`);
   assert(c0 && c0.r === RESULT.HIT && c0.t - S.arrive.t >= 0.8 - 1e-6 && Math.abs(c0.t - f0.t - lead) < 0.09 && st.states.has('knockdown'), `standing, it lands ${tFmt(c0?.t - S.arrive.t)} after he arrived (>= 800), ${tFmt(c0?.t - f0?.t)} after its cue; knocked down`);
@@ -1880,12 +1885,12 @@ async function scenarioInstant() {
   assert(sides.size === 2 && bears.length === 6 && bears.every((b) => Math.abs(b) > 0.6 && Math.abs(b) < 2.0), `both of the hero's sides drawn, never behind or before him (${bears.map((b) => b.toFixed(2)).join(' ')})`);
   assert(!G.payload.size, `no non-finite payloads (${[...G.payload].join(', ')})`);
   // 5. the option: ?ascBeamPose=cup gives every beam the cupped hands (moves/kiBeam.js built under that
-  // URL); with no parameter today's palm thrust (Instant Wave alone cupped)
+  // URL); with no parameter today's palm thrust (Thousand-Li Tide alone cupped)
   const LS = await imp('src/entities/enemies/duelist/lookSwitch.js');
   const { X } = await imp('src/entities/enemies/ascendant/moves.js');
   const beamsOf = (M) => Object.values(M).flatMap((m) => m.beats.flatMap((b) => (Array.isArray(b.pick) ? b.pick : [b]))).filter((b) => b.beam);
   const today = beamsOf(MOVES ? Object.fromEntries(Object.entries(MOVES).filter(([, m]) => m.ki?.startsWith?.('beam'))) : {});
-  assert(today.length >= 6 && today.every((b) => !!b.beam.cup === (b.beam.kind === 'instant')), `no parameter: the beams as shipped (${today.filter((b) => b.beam.cup).length} cupped: Instant Wave's)`);
+  assert(today.length >= 6 && today.every((b) => !!b.beam.cup === (b.beam.kind === 'instant')), `no parameter: the beams as shipped (${today.filter((b) => b.beam.cup).length} cupped: Thousand-Li Tide's)`);
   LS.readLookUrl('?ascBeamPose=cup');
   try {
     const mod = await import(pathToFileURL(`${ROOT}/src/entities/enemies/ascendant/moves/kiBeam.js`).href + '?cup');
@@ -2411,9 +2416,10 @@ async function scenarioBody() {
     for (const f of [1, 2, 3]) {
       if (d.phase !== f) d.debug.setForm(f);
       run(G, 0.5);
-      const goldOn = D.at.filter((e) => (e.m.material === M.hair || e.m.material === M.hairTip) && e.m.visible).length;
+      // (the hair of forms 2 - 3: gold, or dark under ?ascHair=c, the owner's pick; ADR-asc-dark-hair)
+      const goldOn = D.at.filter((e) => e.from >= 2 && [M.hair, M.hairTip, M.shirt].includes(e.m.material) && e.m.visible).length;
       const eye = fillOf(M.eye);
-      rows.push(`f${f}: ${visibleMeshes(d.rig.root)} visible, gold hair ${goldOn}`);
+      rows.push(`f${f}: ${visibleMeshes(d.rig.root)} visible, risen hair ${goldOn}`);
       ok &&= D.phase === f && (f === 1 ? goldOn === 0 : goldOn > 0);
       ok &&= same(fillOf(M.hem), hem1); // the wristbands / gloves keep their colour
       ok &&= f === 1 ? same(eye, eye1) : eye[1] > 0.8 && eye[2] > 0.7; // teal from form 2
@@ -2447,7 +2453,7 @@ async function scenarioHeroLike() {
   const { Pipeline } = await imp('src/render/pipeline.js');
   const L = CONFIG.render.heroLetters;
   // the picks
-  assert(pickedOf('ascLetters') === 'a' && pickedOf('ascHair') === 'b' && pickedOf('ascLook') === 'e' && pickedOf('ascLift') === 'b', "the owner's picks (2026-11-23): letters a, hair b, outfit e, print b");
+  assert(pickedOf('ascLetters') === 'a' && pickedOf('ascHair') === 'c' && pickedOf('ascLook') === 'e' && pickedOf('ascLift') === 'b', "the owner's picks (2026-11-23): letters a, outfit e, print b; hair c, kept dark (2026-12-01)");
   const G = build();
   const d = G.game.dragon;
   const kit = d.kit, on = {};
@@ -2515,6 +2521,25 @@ async function scenarioHeroLike() {
   out(`   the gold above his dark hair: tall crown ${h0.f2.toFixed(2)} / ${h0.f3.toFixed(2)} m, short crown ${ha.f2.toFixed(2)} / ${ha.f3.toFixed(2)}, risen ${hb.f2.toFixed(2)} / ${hb.f3.toFixed(2)} (forms 2 / 3)`);
   assert(hb.f2 < h0.f2 - 0.08 && hb.f3 < h0.f3 - 0.15 && ha.f2 < h0.f2 - 0.08, 'the risen hair (and the short crown) stand well below the tall crown');
   assert(hb.f3 - hb.f2 < 0.05 && hb.f2 < 0.12, `form 3 no taller than form 2 by more than 5 cm, both near his own hair's height (${hb.f2.toFixed(2)} / ${hb.f3.toFixed(2)} m above it)`);
+  // the hair kept dark in forms 2 - 3 (c / d / e, options; LOOK.ASC_HAIR_DARK): c and e on form 1's dark
+  // material, d on the hair's own, dark with its edges lit; e one lock fewer in form 3 (no lock over the brow)
+  const darkHair = (opt) => {
+    setLook('ascHair', opt);
+    const g = build();
+    const dd = g.game.dragon, M = dd.rig.materials, D = dd.rig.root.userData.dress;
+    dd.dressPhase = 2;
+    LOOK.dressAscendant(dd, 0);
+    setLook('ascHair', null);
+    const n = (f, m) => D.at.filter((e) => e.from === f && e.to === f && e.m.material === m).length;
+    // (vertices of a form's hair: form 3 has one long lock where form 2 has two short bangs)
+    const verts = (f) => D.at.filter((e) => e.from === f && e.to === f && [M.shirt, M.hair, M.hairTip].includes(e.m.material)).reduce((s, e) => s + e.m.geometry.attributes.position.count, 0);
+    return { gold: n(2, M.hair) + n(3, M.hair), dark: n(2, M.shirt) + n(3, M.shirt), fill: M.hair.uniforms.uArtFill.value.r, f2: verts(2), f3: verts(3) };
+  };
+  const dc = darkHair('c'), dd2 = darkHair('d'), de = darkHair('e');
+  assert(LOOK.ASC_HAIR_DARK.includes(pickedOf('ascHair')), `no switch: the owner's pick, the hair of forms 2 - 3 kept dark (${pickedOf('ascHair')}; 2026-12-01)`);
+  assert(dc.gold === 0 && dc.dark >= 4 && de.gold === 0 && de.dark >= 4, `?ascHair=c / e: forms 2 - 3's risen hair on the dark material (${dc.dark} / ${de.dark} pieces, ${dc.gold} gold)`);
+  assert(dd2.gold >= 2 && dd2.fill < 0.1, `?ascHair=d: the hair's own material, its fill dark in form 2 (${dd2.fill.toFixed(3)})`);
+  assert(de.f3 === de.f2 && dc.f3 !== dc.f2, `?ascHair=e: form 3 keeps form 2's two short bangs, no lock over the brow (${de.f2} / ${de.f3} vertices; c ${dc.f2} / ${dc.f3})`);
   // the gi with wraps: e / r / w build, dress by form, no blue on the cloth; outfit a's wraps
   for (const o of LOOK.KUNG_LOOKS) {
     setLook('ascLook', o);
@@ -2530,12 +2555,12 @@ async function scenarioHeroLike() {
     for (const f of [1, 2, 3]) {
       if (dd.phase !== f) dd.debug.setForm(f);
       run(g, 0.4);
-      const gold = D.at.filter((e) => (e.m.material === M.hair || e.m.material === M.hairTip) && e.m.visible).length;
+      const gold = D.at.filter((e) => e.from >= 2 && [M.hair, M.hairTip, M.shirt].includes(e.m.material) && e.m.visible).length;
       ok &&= f === 1 ? gold === 0 : gold > 0;
     }
     dd.debug.setAI(true);
     run(g, 3);
-    assert(ok, `?ascLook=${o}: the gi with wraps (${wraps} wrapped pieces), no blue cloth (${blue.join(', ') || 'none'}), the gold hair from form 2`);
+    assert(ok, `?ascLook=${o}: the gi with wraps (${wraps} wrapped pieces), no blue cloth (${blue.join(', ') || 'none'}), the risen hair from form 2`);
   }
   setLook('ascLook', null);
 }
@@ -3358,8 +3383,12 @@ async function scenarioWhiff() {
  * closest the boss came in the `after` s that followed.
  */
 function chaseCase(name, { form = 1, dist = 2.4, at = [0, -2], hero = null, pursue = true, after = 1.5 } = {}) {
-  const PU = TUNING.pressure.pursue;
-  if (!pursue) delete TUNING.pressure.pursue;
+  const PU = TUNING.pressure.pursue, air0 = AIR.airMode();
+  // (without the pursuit, as before: the air watch off too, ADR-301; with it on every boss watches)
+  if (!pursue) {
+    delete TUNING.pressure.pursue;
+    AIR.setAirMode('0');
+  }
   try {
     const G = build(SEED, true);
     const { game } = G;
@@ -3397,7 +3426,10 @@ function chaseCase(name, { form = 1, dist = 2.4, at = [0, -2], hero = null, purs
     d.hitPlayer = hp;
     return { G, d, p, A, flashes, hits, follow, stops: (d.brain.stats.stops ?? 0) - s0, stopAt, stopDist, closest, air: airAt };
   } finally {
-    if (!pursue) TUNING.pressure.pursue = PU;
+    if (!pursue) {
+      TUNING.pressure.pursue = PU;
+      AIR.setAirMode(air0);
+    }
   }
 }
 
@@ -3973,7 +4005,9 @@ async function scenarioReadable() {
       if (!A || !A0) continue;
       // (off: the realiser's own cue; on: the same windups, only the holds longer)
       const lead0 = Array.isArray(TUNING.flashLead) ? TUNING.flashLead[f - 1] : TUNING.flashLead;
-      if (A0.beats.some((b) => Math.abs(b.impact - b.flash - lead0) > 1e-6)) same.push(`${name}/${f} cue`);
+      // (every cue through cueBeat: lead s before, never before its floor; ADR-combat-standard)
+      const cueAt = (b, lead) => Math.min(b.impact, Math.max(b.cueFloor ?? b.start, b.impact - lead));
+      if (A0.beats.some((b) => Math.abs(b.flash - cueAt(b, lead0)) > 1e-6)) same.push(`${name}/${f} cue`);
       if (A0.beats.length !== A.beats.length || A0.beats.some((b, i) => Math.abs(b.W - A.beats[i].W) > 1e-6 || A.beats[i].H < b.H - 1e-6)) same.push(`${name}/${f} windup`);
       if (PACED.exempt(def)) {
         // (an exempt move: as it shipped)
@@ -3986,7 +4020,7 @@ async function scenarioReadable() {
       const real = A.beats.filter((b) => !b.feint && (b.def.damage ?? 0) > 0);
       if (real.length && !PACED.spell(real[0].def) && !PACED.runIn(real[0].def) && real[0].impact - real[0].start < P.first * ws - 1e-6) bad.push(`${name}/${f} first ${(real[0].impact - real[0].start).toFixed(2)}`);
       for (let i = 1; i < real.length; i++) if (!PACED.spell(real[i].def) && !PACED.runIn(real[i].def) && real[i].impact - real[i - 1].impact < P.gap - 1e-6) bad.push(`${name}/${f} gap ${(real[i].impact - real[i - 1].impact).toFixed(2)}`);
-      for (const b of A.beats) if (Math.abs(b.flash - (PACED.spell(b.def) ? b.impact - lead0 : Math.max(b.tellAt, b.impact - P.flashLead))) > 1e-6) bad.push(`${name}/${f} cue`);
+      for (const b of A.beats) if (Math.abs(b.flash - cueAt(b, PACED.spell(b.def) ? lead0 : P.flashLead)) > 1e-6) bad.push(`${name}/${f} cue`);
     }
   }
   LS.setLook('ascPace', null);
@@ -4112,9 +4146,26 @@ const S = {
   }
 }
 // --- tune (opt-in: run only when named)
-const OPT_IN = { shotcost: scenarioShotCost, picks: scenarioPicks, probe: scenarioProbe, defend: scenarioDefend, audit: scenarioAudit, auditfight: scenarioAuditFight, whiff: scenarioWhiff,
-  // (the bench, tests/integration/bench.mjs: the same mortal bots as veil.mjs)
+// the reach audit (ADR-304, ?reach=): every move's landed blows, the drawn striker's gap to the hero (opt-in, printed)
+// the reach bar (ADR-304; tests/run.mjs runs it as a task of its own): no blow of his lands drawn short of the hero
+const scenarioReachBar = async () => {
+  out('\n== scenario REACHBAR (no blow lands more than 0.25 m short of the hero, the median under 0.1 m; ADR-304) ==');
+  const { reachBar } = await import('./contactCheck.mjs');
+  return reachBar({ THREE, imp, build, duel, place, run, settle, DT, out, RESULT, assert, boss: 'ascendant', level: 'ring' });
+};
+const scenarioReach = async () => {
+  out('\n== scenario REACH (every move: the drawn striker against the hero on the frame a blow lands; ADR-304) ==');
+  const { reachAudit, reachTable } = await import('./reachAudit.mjs');
+  const R = await reachAudit({ THREE, imp, build, duel, place, run, settle, DT, out, RESULT, boss: 'ascendant', reach: process.env.GCD_REACH ?? null });
+  reachTable(R.rows, out);
+  if (process.env.GCD_REACH_OUT) fs.writeFileSync(process.env.GCD_REACH_OUT, JSON.stringify(R.rows));
+  return R.G;
+};
+// (BOSSMOTION, opt-in; ADR-302: every move, the stand, the footwork, his reactions and the death on the rig, motionAudit.mjs)
+const OPT_IN = { bossmotion: async () => { const { bossMotion } = await import('./motionAudit.mjs'); await bossMotion({ THREE, imp, build, duel, place, run, DT, out, assert, boss: 'Tian Lei' }); }, shotcost: scenarioShotCost, picks: scenarioPicks, probe: scenarioProbe, defend: scenarioDefend, audit: scenarioAudit, auditfight: scenarioAuditFight, whiff: scenarioWhiff,  // (the bench, tests/integration/bench.mjs: the same mortal bots as veil.mjs)
   bench: async () => { const { benchScenario } = await import('./bench.mjs'); return benchScenario({ build, duel, run, TUNING, TELL, DT, THREE, out, mulberry32 }, 'asc'); } };
+OPT_IN.reach = scenarioReach;
+OPT_IN.reachbar = scenarioReachBar;
 // GCD_SKIP (a comma list) leaves scenarios out of `all` (tests/run.mjs runs the long ones as
 // processes of their own, so a new scenario lands in `all`)
 const SKIP = new Set((process.env.GCD_SKIP ?? '').split(',').map((s) => s.trim()).filter(Boolean));

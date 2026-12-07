@@ -9,6 +9,7 @@ import { ModelViewer, VIEW_ANGLES, VIEW_LOOKS } from './modelView.js';
 import { Training } from './training.js';
 import { WYRM_FACES, wyrmFace } from '../entities/dragon/heads.js';
 import { WYRM_TOPS, wyrmTop } from '../entities/dragon/faces.js';
+import { PHOENIX_LOOKS, phoenixLook, setPhoenixLook } from '../entities/dragon/phoenix.js';
 import { WYRM_LOOKS, wyrmLookId } from '../entities/dragon/looks.js';
 import { TrainingPanel } from './trainingPanel.js';
 import { setCutStyle, cutStyle } from '../combat/cutFx.js';
@@ -24,7 +25,6 @@ import { DB_MATRIX, getDbMatrix, setDbMatrix } from '../combat/deathblowMatrix.j
 import { BLACK, getBlack, setBlack } from '../combat/blackout.js';
 import { RED_TRAIL, getRedTrail, setRedTrail } from '../combat/redTrail.js';
 import { BLACK_IMPACT, getBlackImpact, setBlackImpact } from '../combat/blackImpact.js';
-import { PRESENCE_IDS, presenceMode, setPresence } from '../entities/player/presence.js';
 import { DB_SFX, getDbSfx, setDbSfx } from '../audio/deathblowSfx.js';
 import { PARRY_FX, parryFxMode, setParryFx, parryGrowMode, setParryGrow } from '../combat/parrySparks.js';
 import { RIPOSTE_CUT, riposteMode, setRiposteMode } from '../entities/player/riposteCut.js';
@@ -34,24 +34,40 @@ import { sfxMode, setSfxMode, chainMode, setChainMode, CHAIN_MODES } from '../au
 import { PARRY_CHAIN } from '../audio/parryChain.js';
 import { SWORD_PARAM } from '../entities/player/gear/index.js';
 import { MYSTIC_IDS, MYSTIC_NAMES, mysticMode, setMystic } from '../entities/player/swordMystic.js';
+import { BLADE_IDS, BLADE_NAMES, bladeId } from '../entities/player/bladeLook.js';
 import { SLASH_IDS, slashMode, setSlash } from '../entities/player/slashFx.js';
 import { OFFHAND_IDS, offHandMode, setOffHand } from '../entities/player/offHand.js';
 import { CLOTH_IDS, clothMode, setCloth } from '../entities/player/clothCalm.js';
 import { bearingOn, setBearing, flickOn, setFlick } from '../entities/player/bearing.js';
+import { PRESENCE_IDS, presenceMode, setPresence, FAIRY_IDS, fairyWays, setFairy } from '../entities/player/presence.js';
+import { ANTICS_IDS, ANTICS_LIST, anticsKey, setAntics } from '../entities/player/antics.js';
 import { FEEL_IDS, feelMode, setFeel } from '../entities/player/feel.js';
 import { COMBO_IDS, COMBOS, comboMode, setCombo } from '../entities/player/combos.js';
 import { COUNTER_IDS, counterMode, setCounterMode } from '../combat/flashChain.js';
 import { CONTACT_IDS, contactMode, setContactMode } from '../combat/contact.js';
+import { REACH_IDS, reachMode, setReachMode } from '../combat/reach.js';
+import { AIR_IDS, airMode, setAirMode } from '../combat/air.js';
 import { PLACE_IDS, placeMode, setPlace, BEAT_IDS, beatMode, setBeat } from '../entities/player/slashFx.js';
 import { IDLES_IDS, IDLES_NAMES, idlesMode, setIdles, EASE_RESTS, FIGHT_RESTS, EASE_HABITS, EASE_TRICKS, EASE_REF_EXTRA, FIGHT_ACTS, syncStandArm } from '../entities/player/idles.js';
 import { GUARD_IDS, GUARD_NAMES, guardMode, setGuard, HOLD_IDS, HOLD_NAMES, holdMode, setHold } from '../entities/player/refStance.js';
+import { GUARD_FEET_IDS, GUARD_FEET_NAMES, guardFeetMode, setGuardFeet, ROLL_RISE_IDS, ROLL_RISE_NAMES, rollRiseMode, setRollRise, ROLL_KNEE_IDS, ROLL_KNEE_NAMES, rollKneeMode, setRollKnee, ROLL_TURN_IDS, ROLL_TURN_NAMES, rollTurnMode, setRollTurn } from '../entities/player/settle.js';
+import { ROLL_RUN_IDS, ROLL_RUN_NAMES, rollRunMode, setRollRun } from '../entities/player/rollRun.js';
+import { PARRY_MOVE_IDS, PARRY_MOVE_NAMES, parryMove, setParryMove } from '../entities/player/parryMove.js';
 import { CLASH_IDS, clashMode, setClashMode } from '../combat/clashDance.js';
 import { RUN_ARM_IDS, RUN_ARM_NAMES, runArmMode, setRunArm } from '../entities/player/runArms.js';
 import { RUN_SWORD_IDS, RUN_SWORD_NAMES, runSwordMode, setRunSword } from '../entities/player/runSword.js';
 import { HAND_LOOK_IDS, HAND_LOOK_NAMES, handLook } from '../entities/player/gear/handLook.js';
 import { buildLooks } from './labLooks.js';
+import { filterLab, isTyping, keepKeys, shareUrl, copyText, showRequest, isLocalHost } from './labFind.js';
+import { ReviewBar } from './reviewBar.js';
 import { lookOf, setLook } from '../entities/enemies/duelist/lookSwitch.js';
 import { LIFE, setLife, setLifeK } from '../world/life/lifeSwitch.js';
+import { SHADOW_PCF_MODES, shadowPcfMode, shadowSingleMode } from '../render/shaderLib.js';
+import { WYRM_TAPS_MODES } from '../render/pipeline.js';
+import { REVERB_MODES } from '../audio/audio.js';
+import { reliefHalfMode } from '../world/ground.js';
+import { asyncBenchFromSearch } from '../render/autoQuality.js';
+import { buildLabStudio } from './labStudio.js';
 
 // The Lab — a debug panel to test the boss without playing the fight (contract: docs/ARCHITECTURE.md
 // → Lab; usage: src/dev/README.md). It talks only to the actors' `debug` APIs (dragon.debug,
@@ -130,6 +146,8 @@ export class Lab {
     // Training (training.js): the catalogue of situations, one click each; its panel (trainingPanel.js)
     this.training = new Training(game);
     this.trainingPanel = new TrainingPanel(game, this);
+    // the review bar (reviewBar.js, ADR-review-links): APPROVE / CHANGES on a local review link
+    this.reviewBar = new ReviewBar(game);
     // model-view buttons' selection: mode 'view' (one angle) | 'spin' (turntable) | 'sheet' (every
     // angle in tiles); look = the hero's look-dev render (VIEW_LOOKS)
     this.mvPick = { target: 'hero', angle: 'front', dark: false, mode: 'view', look: 'ascii' };
@@ -146,6 +164,11 @@ export class Lab {
     this._hadNext = false;
     this._postUpdated = false;
     this._errors = 0;
+    // the search, the pins and the recents (labFind.js, ADR-lab-find)
+    if (!Array.isArray(this.prefs.pins)) this.prefs.pins = [];
+    if (!Array.isArray(this.prefs.recent)) this.prefs.recent = [];
+    this._query = '';
+    this._show = showRequest(); // ?show=: a shared clip to play once a boss stands (_showFromUrl)
 
     this._onKey = (e) => {
       try {
@@ -315,6 +338,7 @@ export class Lab {
       this.trainer.dispose();
       this.overlay?.dispose();
       this.overlay = null;
+      this.reviewBar?.dispose();
       this.root?.remove?.();
       this.badge?.remove?.();
       this.root = null;
@@ -334,6 +358,7 @@ export class Lab {
       this.viewer.pinAim(); // before the player reads game.mouseGround
       this.trainer.trackInput();
       if (this.loop.on) this._tickLoop();
+      if (this._show) this._showFromUrl();
       this.training.update(rdt);
     } catch (err) {
       this._fail('tick', err);
@@ -688,12 +713,29 @@ export class Lab {
 
   _key(e) {
     const code = e?.code;
+    if (isTyping(e)) {
+      // a text box (the search) keeps its keys; only F1 still toggles
+      if (code === 'F1') {
+        e.preventDefault?.();
+        if (!e.repeat) this.toggle();
+      }
+      return;
+    }
     if (code === 'F1' || code === 'Backquote') {
       e.preventDefault?.();
       if (!e.repeat) this.toggle();
       return;
     }
     if (!this.open || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (code === 'Slash' && this.ui.find) {
+      // `/`: into the search
+      e.preventDefault?.();
+      e.stopPropagation?.();
+      this.root?.scrollTo?.(0, 0);
+      this.ui.find.focus?.();
+      this.ui.find.select?.();
+      return;
+    }
     const m = LAB_KEY.exec(code ?? '');
     if (!m) return;
     e.stopPropagation?.(); // a Lab key while open: not a game key (repeats included)
@@ -750,27 +792,184 @@ export class Lab {
       const head = el('div', 'lab-head', null, root);
       el('span', 'lab-title', 'LAB', head);
       button(head, 'TRAINING', () => this.trainingPanel.toggle(), 'lab-trn').title = 'every situation, one click each (F4)';
-      el('span', 'lab-hint', 'F1 / ` toggle · 1-9 abilities · [ ] time', head);
+      el('span', 'lab-hint', 'F1 · / find', head);
       button(head, '×', () => this.setOpen(false), 'lab-close').title = 'close the Lab (F1)';
       this.ui.status = el('div', 'lab-status', 'ready', root);
+      this._buildFind(root);
 
       this._buildLevel(root);
       this._buildOutfit(root);
+      this._buildStudio(root);
       this._buildLooks(root);
       this._buildFight(root);
       this._buildAbilities(root);
       this._buildPlayer(root);
       this._buildWorld(root);
+      this._buildPerf(root);
       this._buildTime(root);
       this._buildStates(root);
       this._buildView(root);
       this._buildReadout(root);
+      this._syncStrips(); // (the pins and recents point at buttons built just now)
     } catch (err) {
       console.error('[lab] build failed', err);
       this.root?.remove?.();
       this.root = null;
       this.ui = {};
     }
+  }
+
+  // ---------------------------------------------------------------- find, pins, recents (labFind.js)
+  /** The search row, then the pinned and recent strips; the panel's clicks feed the recents. */
+  _buildFind(root) {
+    const row = el('div', 'lab-find', null, root);
+    const q = el('input', 'lab-find-q', null, row);
+    q.type = 'search';
+    q.placeholder = 'find a move, a switch, a section…  ( / )';
+    q.spellcheck = false;
+    q.autocomplete = 'off';
+    keepKeys(q);
+    this.ui.find = q;
+    q.addEventListener('input', () => this.find(q.value));
+    q.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault?.();
+        const b = this.root?.querySelector?.('.lab-find-first');
+        if (b) {
+          const name = b.textContent;
+          b.click();
+          this._status(`ran: ${name}`, 'ok');
+        }
+        else this._status(`nothing matches "${q.value}"`, 'warn');
+      } else if (e.key === 'Escape') {
+        e.preventDefault?.();
+        if (q.value) {
+          q.value = '';
+          this.find('');
+        } else q.blur?.();
+      }
+    });
+    const all = (closed) => {
+      for (const sec of this.root?.querySelectorAll?.('.lab-sec') ?? []) {
+        sec._labSet?.(closed);
+        if (sec.dataset?.key) this.prefs.collapsed[sec.dataset.key] = closed;
+      }
+      this._savePrefs();
+    };
+    button(row, '−', () => all(true), 'lab-find-b').title = 'close every section';
+    button(row, '+', () => all(false), 'lab-find-b').title = 'open every section';
+    this.ui.pinRow = el('div', 'lab-strip lab-hidden', null, root);
+    this.ui.recentRow = el('div', 'lab-strip lab-hidden', null, root);
+    // every Lab button pressed (not the strips' own, not the header's) goes to the recents; a right
+    // click (a long press on a phone) pins it
+    root.addEventListener('click', (e) => this._remember(e.target, false));
+    root.addEventListener('contextmenu', (e) => this._remember(e.target, true));
+  }
+
+  /** Filter the panel (labFind.js filterLab); the empty query puts it back. Returns the first match's label. */
+  find(query) {
+    this._query = String(query ?? '');
+    if (!this.root) return null;
+    if (this.ui.find && this.ui.find.value !== this._query) this.ui.find.value = this._query;
+    const first = filterLab(this.root, this._query);
+    setClass(this.root, 'lab-finding', !!this._query.trim());
+    if (this._query.trim()) this._status(first ? `Enter: ${first.textContent}` : `nothing matches "${this._query}"`, first ? 'ok' : 'warn');
+    else this._status('ready');
+    return first?.textContent ?? null;
+  }
+
+  /** A button's address in the panel: its section and its tooltip (stable when its text changes). */
+  _addr(b) {
+    const sec = b?.closest?.('.lab-sec');
+    const key = sec?.dataset?.key;
+    if (!key) return null;
+    return { sec: key, id: b.title || b.textContent, label: b.textContent };
+  }
+
+  _remember(target, pin) {
+    const b = target?.closest?.('.lab-btn');
+    if (!b || b.closest('.lab-strip') || b.closest('.lab-find')) return;
+    const a = this._addr(b);
+    if (!a) return;
+    const same = (x) => x.sec === a.sec && x.id === a.id;
+    if (pin) {
+      const i = this.prefs.pins.findIndex(same);
+      if (i >= 0) this.prefs.pins.splice(i, 1);
+      else this.prefs.pins.push(a);
+      this.prefs.pins = this.prefs.pins.slice(-12);
+      this._status(i >= 0 ? `unpinned ${a.label}` : `pinned ${a.label} (right-click it again to unpin)`, 'ok');
+    } else {
+      this.prefs.recent = [a, ...this.prefs.recent.filter((x) => !same(x))].slice(0, 6);
+    }
+    this._savePrefs();
+    this._syncStrips();
+  }
+
+  /** The live button an address points at (null: not on this level). */
+  _resolve(a) {
+    for (const sec of this.root?.querySelectorAll?.('.lab-sec') ?? []) {
+      if (sec.dataset?.key !== a?.sec) continue;
+      for (const b of sec.querySelectorAll('.lab-btn')) if ((b.title || b.textContent) === a.id) return b;
+    }
+    return null;
+  }
+
+  _syncStrips() {
+    const fill = (host, label, list, cls) => {
+      if (!host) return;
+      host.textContent = '';
+      const live = list.map((a) => ({ a, b: this._resolve(a) })).filter((x) => x.b);
+      setClass(host, 'lab-hidden', !live.length);
+      if (!live.length) return;
+      el('span', 'lab-lbl', label, host);
+      for (const { a, b } of live) {
+        const s = button(host, b.textContent || a.label, () => {
+          b.click();
+          this._syncStrips(); // (a toggle's text changed)
+        }, `lab-strip-b ${cls}`.trim());
+        s.title = `${a.sec.toUpperCase()} · ${a.id}`;
+      }
+    };
+    fill(this.ui.pinRow, '★', this.prefs.pins, 'pin');
+    fill(this.ui.recentRow, 'recent', this.prefs.recent, '');
+  }
+
+  /** A link that shows ability `name` (BOSS MOVES' situation `move-<name>`), copied. */
+  async share(name = this.selected) {
+    if (!name) {
+      this._status('share: pick an ability first (click it)', 'warn');
+      return null;
+    }
+    const url = shareUrl({ level: this.game.level?.id, show: `move-${name}`, answer: this.training.moveAnswer, speed: finite(this.game.debugTimeScale, 1) || 1 });
+    if (this.ui.shareOut) {
+      this.ui.shareOut.value = url;
+      setClass(this.ui.shareOut, 'lab-hidden', false);
+    }
+    const ok = await copyText(url);
+    const live = isLocalHost(globalThis.location?.hostname) ? ' (the live site: the move must be on main)' : '';
+    this._status(ok ? `link copied: ${name}${live}` : 'copy the link below', ok ? 'ok' : 'warn');
+    return url;
+  }
+
+  /** `?show=<situation>`: once a boss stands, the situation plays (looped), every panel closed. */
+  _showFromUrl() {
+    const want = this._show;
+    if (!want || !this.target?.debug) return;
+    this._show = null;
+    const T = this.training;
+    // (resolved first: a stale id, or another boss's, must not leave the speed or the loop changed)
+    const sit = T.find(want.show);
+    if (!sit) {
+      this._status(`?show=${want.show}: no such situation for this boss`, 'warn'); // (not console.warn: the suites count those)
+      return;
+    }
+    if (typeof want.answer === 'string' && want.answer) T.moveAnswer = want.answer;
+    T.loop = want.loop;
+    if (want.speed !== 1) this.setTimeScale(want.speed);
+    T.run(sit);
+    this.trainingPanel.watching = true; // the banner tells the watcher how to open the menu
+    this.trainingPanel.ensureBuilt?.();
+    this.trainingPanel.refresh?.();
   }
 
   _section(root, key, title) {
@@ -837,7 +1036,18 @@ export class Lab {
   _syncIdleBtns() {
     for (const { m, el: b } of this.ui.idleBtns ?? []) setClass(b, 'on', idlesMode() === m);
     for (const { m, el: b } of this.ui.guardBtns ?? []) setClass(b, 'on', guardMode() === m);
+    for (const { m, el: b } of this.ui.parryMoveBtns ?? []) setClass(b, 'on', parryMove() === m);
     for (const { m, el: b } of this.ui.holdBtns ?? []) setClass(b, 'on', holdMode() === m);
+    for (const { m, el: b } of this.ui.guardFeetBtns ?? []) setClass(b, 'on', guardFeetMode() === m);
+    for (const { m, el: b } of this.ui.rollRiseBtns ?? []) setClass(b, 'on', rollRiseMode() === m);
+    for (const { m, el: b } of this.ui.rollKneeBtns ?? []) setClass(b, 'on', rollKneeMode() === m);
+    for (const { m, el: b } of this.ui.rollTurnBtns ?? []) setClass(b, 'on', rollTurnMode() === m);
+    // (the antics and the fairy's ways: a set; 0 lit when none, all when every one, else each one on)
+    const ak = anticsKey(), on = ak ? ak.split(',') : [];
+    for (const { m, el: b } of this.ui.anticBtns ?? []) setClass(b, 'on', m === '0' ? !on.length : m === 'all' ? on.length === ANTICS_LIST.length : on.includes(m));
+    const fw = fairyWays();
+    for (const { m, el: b } of this.ui.fairyBtns ?? []) setClass(b, 'on', m === '0' ? !fw.length : m === 'all' ? fw.length === FAIRY_IDS.length - 2 : fw.includes(m));
+    for (const { m, el: b } of this.ui.rollRunBtns ?? []) setClass(b, 'on', rollRunMode() === m);
   }
 
   _syncStanceBtns() {
@@ -847,6 +1057,16 @@ export class Lab {
 
   _syncOutfit() {
     for (const B of this.ui.lookBtns ?? []) B.el.classList?.toggle?.('on', B.id === this.game.player?.look);
+    this.syncStudio?.();
+  }
+
+  _buildStudio(root) {
+    try {
+      this.syncStudio = buildLabStudio(this, root);
+    } catch (err) {
+      console.warn('[lab] studio section skipped', err);
+      this.syncStudio = null;
+    }
   }
 
   _buildFight(root) {
@@ -910,7 +1130,7 @@ export class Lab {
       });
       m.title = 'the Fox-Fire Mantle on / off (phase 3 wears it by itself)';
     }
-    // Xin Yi, the One Who Woke (ADR-156): the Bend, the fall and the rising, the stop, the scenes, deja vu
+    // Xin Yi, the Keeper of the Page (ADR-156): the Bend, the fall and the rising, the stop, the scenes, deja vu
     if (typeof this.game.dragon?.debug?.bendNow === 'function') {
       const W = this.game.dragon.debug;
       button(grid, 'Bend now', () => W.bendNow('shot')).title = 'THE BEND now (phase 2: a returned shot\'s; open 1 s, the first cut crits)';
@@ -947,10 +1167,10 @@ export class Lab {
       button(grid, 'Domain escape', () => D().domain('escape')).title = 'the Measureless: the hero dodged through the wall (into the void, the barrier open)';
       button(grid, 'Domain caught', () => D().domain('caught')).title = 'the Measureless: the hero is caught (held, one blow, never lethal), into the void';
       button(grid, 'Void break', () => D().domain('break')).title = 'the void breaks: the crossing returns';
-      button(grid, 'Pull', () => D().pull()).title = 'an Azure Draw knot where the hero stands (it drags him)';
+      button(grid, 'Pull', () => D().pull()).title = 'a Draw knot where the hero stands (it drags him)';
       button(grid, 'Blink', () => D().blink('behind')).title = 'he is behind the hero now';
     }
-    // the False Saint: his shell, a molten pool, his phases through their changes, every effect alone
+    // the False Saint (ADR-285): his shell, a molten pool, his phases through their changes, every effect alone
     if (typeof this.game.dragon?.debug?.fx === 'function' && Array.isArray(this.game.dragon?.debug?.fxNames)) {
       const D = () => this.game.dragon.debug;
       button(grid, 'Pool here', () => D().pool()).title = 'a molten pool at the hero\'s feet (cued red, then it burns)';
@@ -993,6 +1213,10 @@ export class Lab {
       this._abSig = '';
       this._syncAbilities();
     }).title = 're-read dragon.debug.abilities()';
+    button(row2, 'share', () => this.share(), 'lab-share').title = 'copy a link that plays the selected ability (looped, answered with the Training answer, at this speed)';
+    this.ui.shareOut = keepKeys(el('input', 'lab-share-out lab-hidden', null, body));
+    this.ui.shareOut.readOnly = true;
+    this.ui.shareOut.addEventListener('focus', () => this.ui.shareOut.select?.());
     el('div', 'lab-note', 'click = trigger + select for Loop · chip = tell (white / blue parry / red dodge)', body);
   }
 
@@ -1053,6 +1277,19 @@ export class Lab {
         this._status(stops() ? 'the blade stops on what it does not fell (?cutStop=1, as before)' : 'the blade goes clean through (the default)', 'ok');
       });
       b.title = 'the hero\'s blade on a rock or a tree it does not fell: clean through, the piece chipped along the cut (default), or it stops there and bounces back (?cutStop=1, the old feel)';
+      // opt-in lazy 3D grass (`?lazyGrass=1`, default off, ADR-317): skips building 260k hidden 3D blades on dragon-print ground
+      const lg = lookOf('lazyGrass', '0') === '1';
+      button(grid, `Lazy grass ${lg ? 'on' : 'off'}`, () => {
+        try {
+          const u = new URL(globalThis.location.href);
+          if (lg) u.searchParams.delete('lazyGrass');
+          else u.searchParams.set('lazyGrass', '1');
+          u.searchParams.set('lab', '');
+          globalThis.location.assign(u.toString());
+        } catch (err) {
+          console.error('[lab] lazyGrass reload failed', err);
+        }
+      }).title = 'skip building 260k hidden 3D grass blades when the ground prints the meadow itself (?lazyGrass=1, default off; reloads)';
     }
     // (2026-11-16: the tree wall wears down in stages; the landmarks break in pieces)
     const nearestWall = (at) => {
@@ -1177,6 +1414,171 @@ export class Lab {
     for (const { k, el: b } of this.ui.lifeKBtns ?? []) setClass(b, 'on', Math.abs(LIFE.k - k) < 0.01);
   }
 
+  /** PERF (ADR-adaptive-shadows): A/B switches for adaptive shadows, async bench, lite world, PCF, relief precision, wyrm taps, reverb and Cinderwood shadow cull. */
+  _buildPerf(root) {
+    const { body } = this._section(root, 'perf', 'PERF');
+    this.ui.perfInfo = el('div', 'lab-note', '', body);
+    const reloadParam = (key, val, def) => {
+      try {
+        const u = new URL(globalThis.location.href);
+        if (val === def) u.searchParams.delete(key);
+        else u.searchParams.set(key, val);
+        u.searchParams.set('lab', '');
+        globalThis.location.assign(u.toString());
+      } catch (err) {
+        this._status(`error: ${err?.message ?? err}`, 'err');
+      }
+    };
+    const makeRow = (lbl, tip) => {
+      const r = el('div', 'lab-row', null, body);
+      el('span', 'lab-lbl', lbl, r).title = tip;
+      const g = el('div', 'lab-grid', null, r);
+      g.style.flex = '1';
+      return g;
+    };
+
+    // ?asyncBench=1 (reload): non-blocking startup AUTO benchmark via gpuTimer / WebGL2 fenceSync
+    const abg = makeRow('asyncBench', 'startup AUTO benchmark (?asyncBench=1; reloads): off = blocking gl.readPixels (default), on = async gpuTimer / WebGL2 fenceSync (avoids boot readPixels stall)');
+    const curAsyncBench = asyncBenchFromSearch(globalThis.location?.search ?? '');
+    for (const [label, v] of [['off', false], ['on', true]]) {
+      const b = button(abg, label, () => reloadParam('asyncBench', v ? '1' : '0', '0'));
+      b.title = `?asyncBench=${v ? '1' : '0'}`;
+      setClass(b, 'on', curAsyncBench === v);
+    }
+
+    // ?autoShadow=1 (live): 1024 shadow step at <=1.5x and at the 1x floor
+    const asg = makeRow('autoShadow', 'adaptive 1024 shadow map step on step-down and at the 1x floor (?autoShadow=1; off = today)');
+    this.ui.autoShadowBtns = [['off', false], ['on', true]].map(([label, v]) => {
+      const b = button(asg, label, () => {
+        if (this.game.settings) this.game.settings.autoShadow = v;
+        this.game.autoQ?.setAutoShadow?.(v);
+        this.game.applyQuality?.();
+        this._syncPerfBtns();
+        this._status(`autoShadow ${label} (shadow ${this.game.pipeline?.shadowSize ?? '?'})`, 'ok');
+      });
+      b.title = `?autoShadow=${v ? '1' : '0'}`;
+      return { v, el: b };
+    });
+
+    // ?liteAuto=1 (live): allow liteWorld on non-touch GPUs pinned at the floor
+    const lag = makeRow('liteAuto', 'allow lite world (ADR-216) when AUTO is pinned at the floor on any device, not touch-only (?liteAuto=1)');
+    this.ui.liteAutoBtns = [['touch', false], ['all', true]].map(([label, v]) => {
+      const b = button(lag, label, () => {
+        if (this.game.settings) this.game.settings.liteAuto = v;
+        this._syncPerfBtns();
+        this._status(`liteAuto: ${label}`, 'ok');
+      });
+      b.title = `?liteAuto=${v ? '1' : '0'}`;
+      return { v, el: b };
+    });
+
+    // ?lite=0|1 (live): force liteWorld auto / on / off
+    const lwg = makeRow('liteWorld', 'lite world (ADR-216): turns off ground upgrades and simplifies floor relief (?lite=0|1)');
+    this.ui.liteWorldBtns = [['auto', null], ['on', true], ['off', false]].map(([label, v]) => {
+      const b = button(lwg, label, () => {
+        this.game.liteForce = v;
+        if (v !== null) this.game.liteWorld = v;
+        this._syncPerfBtns();
+        this._status(`liteWorld: ${label}`, 'ok');
+      });
+      b.title = v === null ? 'automatic' : `?lite=${v ? '1' : '0'}`;
+      return { v, el: b };
+    });
+
+    // ?shadowPcf=9|4|hw (reload: shader + DepthTexture compareFunction)
+    const pcfg = makeRow('shadowPcf', 'moon shadow filter (?shadowPcf=; reloads): 9 = 3x3 software (default), 4 = 4-tap RGSS (-55% fetches), hw = WebGL2 sampler2DShadow 4-tap bilinear');
+    const curPcf = shadowPcfMode();
+    for (const m of SHADOW_PCF_MODES) {
+      const b = button(pcfg, m, () => reloadParam('shadowPcf', m, '9'));
+      b.title = `?shadowPcf=${m}`;
+      setClass(b, 'on', curPcf === m);
+    }
+
+    // ?shadowSingle=1 (reload: compile-time per-fragment shadowAt reuse)
+    const ssg = makeRow('shadowSingle', 'reuse the first shadowAt lookup per fragment across cell-center and per-pixel reads (?shadowSingle=1; reloads; halves shadow fetches on ground/floors/carved stones at the cost of cell-blockier shadow edges)');
+    const curSingle = shadowSingleMode();
+    for (const [label, v] of [['off', false], ['on', true]]) {
+      const b = button(ssg, label, () => reloadParam('shadowSingle', v ? '1' : '0', '0'));
+      b.title = `?shadowSingle=${v ? '1' : '0'}`;
+      setClass(b, 'on', curSingle === v);
+    }
+
+    // ?reliefHalf=1 (live re-bake): RGBA32F vs RGBA16F ground relief textures
+    const rhg = makeRow('reliefHalf', 'ground relief bake format (?reliefHalf=1; live): 32f = RGBA32F (54 MB, default), 16f = RGBA16F half-float (27 MB)');
+    this.ui.reliefHalfBtns = [['32f', false], ['16f', true]].map(([label, half]) => {
+      const b = button(rhg, label, () => {
+        const gnd = this.game.world?.ground;
+        if (typeof gnd?.userData?.bakeRelief === 'function') {
+          gnd.userData.bakeRelief(this.game.renderer, { half });
+          this._syncPerfBtns();
+          this._status(`relief bake: ${gnd.userData.reliefType ?? label}`, 'ok');
+        } else reloadParam('reliefHalf', half ? '1' : '0', '0');
+      });
+      b.title = `?reliefHalf=${half ? '1' : '0'}`;
+      return { half, el: b };
+    });
+
+    // ?wyrmTaps=16|9|4 (live): wyrm ASCII cell extra source taps
+    const wtg = makeRow('wyrmTaps', 'wyrm ASCII source taps per cell (?wyrmTaps=; live): 16 = 4x4 (default), 9 = 3x3, 4 = 2x2 reuse');
+    this.ui.wyrmTapsBtns = WYRM_TAPS_MODES.map((m) => {
+      const b = button(wtg, m, () => {
+        this.game.pipeline?.setWyrmTaps?.(m);
+        this._syncPerfBtns();
+        this._status(`wyrmTaps: ${m}`, 'ok');
+      });
+      b.title = `?wyrmTaps=${m}`;
+      return { m, el: b };
+    });
+
+    // ?reverb=full|lite|off (live): audio convolution reverb
+    const rvg = makeRow('reverb', 'audio convolution reverb (?reverb=; live): full = 2.8 s stereo (default), lite = 1.1 s mono, off = bypassed');
+    this.ui.reverbBtns = REVERB_MODES.map((m) => {
+      const b = button(rvg, m, () => {
+        this.game.audio?.setReverb?.(m);
+        this._syncPerfBtns();
+        this._status(`reverb: ${m}`, 'ok');
+      });
+      b.title = `?reverb=${m}`;
+      return { m, el: b };
+    });
+
+    // ?shadowCull=1 (live on Cinderwood): exclude outer deepForest / low undergrowth / flat slabs from LAYER_CASTER
+    if (typeof this.game.world?.forest?.setShadowCull === 'function') {
+      const scg = makeRow('shadowCull', 'Cinderwood shadow cull (?shadowCull=1; live): excludes beyond-ridge deepForest (107k tris), low brush (29k), flagstones and rubble from shadows');
+      this.ui.shadowCullBtns = [['off', false], ['on', true]].map(([label, v]) => {
+        const b = button(scg, label, () => {
+          this.game.world.forest.setShadowCull(v);
+          this.game.pipeline?.shadowCache?.reset?.();
+          this._syncPerfBtns();
+          this._status(`shadowCull: ${label}`, 'ok');
+        });
+        b.title = `?shadowCull=${v ? '1' : '0'}`;
+        return { v, el: b };
+      });
+    }
+    this._syncPerfBtns();
+  }
+
+  _syncPerfBtns() {
+    const g = this.game, aq = g.autoQ, P = g.pipeline;
+    if (this.ui.perfInfo) {
+      const mode = g.settings?.autoQuality && aq ? `AUTO ${+aq.scale.toFixed(2)}x` : CONFIG.quality[g.settings?.quality]?.name ?? '-';
+      setText(this.ui.perfInfo, `${mode} · shadow ${P?.shadowSize ?? '-'} (${shadowPcfMode()}${shadowSingleMode() ? ' single' : ''}) · lite ${g.liteWorld ? 'ON' : 'off'}`);
+    }
+    for (const { v, el: b } of this.ui.autoShadowBtns ?? []) setClass(b, 'on', !!g.settings?.autoShadow === v);
+    for (const { v, el: b } of this.ui.liteAutoBtns ?? []) setClass(b, 'on', !!g.settings?.liteAuto === v);
+    const lf = g.liteForce ?? null;
+    for (const { v, el: b } of this.ui.liteWorldBtns ?? []) setClass(b, 'on', lf === v);
+    const rh = g.world?.ground?.userData?.reliefHalf ?? reliefHalfMode();
+    for (const { half, el: b } of this.ui.reliefHalfBtns ?? []) setClass(b, 'on', !!rh === half);
+    const wt = P?.wyrmTaps ?? '16';
+    for (const { m, el: b } of this.ui.wyrmTapsBtns ?? []) setClass(b, 'on', wt === m);
+    const rv = g.audio?.reverbMode ?? 'full';
+    for (const { m, el: b } of this.ui.reverbBtns ?? []) setClass(b, 'on', rv === m);
+    const sc = !!g.world?.forest?.shadowCull;
+    for (const { v, el: b } of this.ui.shadowCullBtns ?? []) setClass(b, 'on', sc === v);
+  }
+
   _buildPlayer(root) {
     const { body } = this._section(root, 'player', 'PLAYER');
     const grid = el('div', 'lab-grid', null, body);
@@ -1205,7 +1607,7 @@ export class Lab {
     el('span', 'lab-lbl', 'stance', stc).title = 'the stance he stands in: at ease, or the guard he takes in a fight';
     const stGrid = el('div', 'lab-grid', null, stc);
     stGrid.style.flex = '1';
-    this.ui.stanceBtns = [['auto', null, 'the game decides: the fight stance while locked on or in a boss fight'], ['at ease', false, 'hold the at-ease stance'], ['fight', true, 'hold the fight stance']].map(([name, v, tip]) => {
+    this.ui.stanceBtns = [['auto', null, 'the game decides: at ease (?stance=fight: the fight stance while locked on or in a boss fight)'], ['at ease', false, 'hold the at-ease stance'], ['fight', true, 'hold the fight stance']].map(([name, v, tip]) => {
       const btn = button(stGrid, name, () => {
         const pd = this.game.player?.debug;
         if (pd) pd.fightStance = v;
@@ -1259,6 +1661,66 @@ export class Lab {
       b.title = `?guard=${m}: ${GUARD_NAMES[m]}`;
       return { m, el: b };
     });
+    // the guard's feet and the roll's get-up (player/settle.js, ADR-308; ?guardFeet= / ?rollRise=, the owner's picks
+    // a and b the defaults)
+    const settleRow = (lbl, tip, ids, names, param, set) => {
+      const r = el('div', 'lab-row', null, body);
+      el('span', 'lab-lbl', lbl, r).title = tip;
+      const g = el('div', 'lab-grid', null, r);
+      g.style.flex = '1';
+      return ids.map((m) => {
+        const b = button(g, m, () => {
+          set(m);
+          this._syncIdleBtns();
+        });
+        b.title = `?${param}=${m}: ${names[m]}`;
+        return { m, el: b };
+      });
+    };
+    this.ui.guardFeetBtns = settleRow('gFeet', "the guard's feet: a they stay where he stands (the default), b they stay and the rear foot braces back, today the swap into the braced guard before (?guardFeet=)", GUARD_FEET_IDS, GUARD_FEET_NAMES, 'guardFeet', setGuardFeet);
+    this.ui.rollRiseBtns = settleRow('rise', "the roll's get-up: b the point out at his side, rising with the hand (the default), a the point ahead, today the blade flipping back before (?rollRise=)", ROLL_RISE_IDS, ROLL_RISE_NAMES, 'rollRise', setRollRise);
+    // the roll's knee (player/settle.js, ADR-roll-knee; ?rollKnee=)
+    this.ui.rollKneeBtns = settleRow('rKnee', "the roll's knees as he comes up out of the turn: a the kneel spots turn over with him, the knee comes down in front (the default), 0 the right knee flipping round its leg (before) (?rollKnee=)", ROLL_KNEE_IDS, ROLL_KNEE_NAMES, 'rollKnee', setRollKnee);
+    this.ui.rollTurnBtns = settleRow('rTurn', "the end of the roll's turn: a eased, it slows into upright (the default), b carried, he rolls on a little past upright over the kneel and settles back, 0 it stops dead (before) (?rollTurn=)", ROLL_TURN_IDS, ROLL_TURN_NAMES, 'rollTurn', setRollTurn);
+    // the roll's hand-over to the run (player/rollRun.js, ADR-roll-run; ?rollRun=)
+    this.ui.rollRunBtns = settleRow('rRun', "the roll into a run, the stick held: b from the end of the turn, the kneel skipped (the default), a the run blends in over the kneel, 0 the kneel then the run after the lock (before) (?rollRun=)", ROLL_RUN_IDS, ROLL_RUN_NAMES, 'rollRun', setRollRun);
+    // the hero's parry motion (player/parryMove.js; ?parryMove=): the beat (b, the owner's pick, the default), the small knock (a) or the parry before (old)
+    const pmr = el('div', 'lab-row', null, body);
+    el('span', 'lab-lbl', 'parry', pmr).title = "the hero's parry motion: b (the default: met in front, a step in and a wide beat down and away), a (met in front, a small knock up and out to its side) or old (the parry before: met beside him, rocks back)";
+    const pmg = el('div', 'lab-grid', null, pmr);
+    pmg.style.flex = '1';
+    this.ui.parryMoveBtns = PARRY_MOVE_IDS.map((m) => {
+      const b = button(pmg, m, () => {
+        setParryMove(m);
+        this._syncIdleBtns();
+      });
+      b.title = `?parryMove=${m}: ${PARRY_MOVE_NAMES[m]}`;
+      return { m, el: b };
+    });
+    // the hero's antics (player/antics.js; ?antics=) and the fairy's ways (player/presence.js; ?fairy=): 0 none, all,
+    // or a name toggled in and out of the set
+    const setRow = (lbl, tip, ids, cur, set, param) => {
+      const r = el('div', 'lab-row', null, body);
+      el('span', 'lab-lbl', lbl, r).title = tip;
+      const g = el('div', 'lab-grid', null, r);
+      g.style.flex = '1';
+      return ids.map((m) => {
+        const b = button(g, m, () => {
+          if (m === '0' || m === 'all') set(m);
+          else {
+            const s = new Set(cur());
+            if (s.has(m)) s.delete(m);
+            else s.add(m);
+            set(s.size ? [...s].join(',') : '0');
+          }
+          this._syncIdleBtns();
+        });
+        b.title = `?${param}=${m}`;
+        return { m, el: b };
+      });
+    };
+    this.ui.anticBtns = setRow('antics', "the hero's new idle actions at ease (antics.js): toss (the sword tossed and caught), kata (three cuts and a held thrust), shoulder (the blade on the shoulder), stretch (a yawn and a stretch), glance (a look back over the shoulder), perch / palm / shoo (with the fairy: it lands on the blade, on his palm, or buzzes his face). 0 none, all every one, a name toggles it (?antics=)", ANTICS_IDS, () => (anticsKey() ? anticsKey().split(',') : []), setAntics, 'antics');
+    this.ui.fairyBtns = setRow('fairy', "the fairy's own ways (presence.js, costume 11): loops (loops, eights, darts), perch (lands on his shoulder or head when he stands still), explore (looks round the grass a few metres off), burst (sparkles when it lands, leaves, ends a loop), startle (zips behind him when he strikes or is hit). 0 none, all every one, a name toggles it (?fairy=)", FAIRY_IDS, () => fairyWays(), setFairy, 'fairy');
     const idp = el('div', 'lab-row', null, body);
     el('span', 'lab-lbl', 'idle ▸', idp).title = 'play one now (stand still; at ease or in the fight stance: the stance row holds either; a rest or a moment of another idles mode says so)';
     const idpg = el('div', 'lab-grid', null, idp);
@@ -1268,7 +1730,7 @@ export class Lab {
       const ok = rest ? A?.setRest?.(name) : A?.playIdle?.(name);
       this._status(`${rest ? 'rest' : 'idle'} ${name}${ok ? '' : ': not in this stance (or he is moving)'}`, ok ? 'ok' : 'warn');
     };
-    for (const [list, rest, tip] of [[EASE_RESTS, true, 'at ease (new): move to this rest'], [EASE_HABITS, false, 'at ease: a habit'], [EASE_TRICKS, false, 'at ease: a trick'], [EASE_REF_EXTRA, false, 'at ease (ref): the put-away and the draw'], [FIGHT_RESTS, true, 'in the fight (new): this guard hand'], [FIGHT_ACTS, false, 'in the fight: a habit (ref: grip, shift, loosen)']]) {
+    for (const [list, rest, tip] of [[EASE_RESTS, true, 'at ease (new): move to this rest'], [EASE_HABITS, false, 'at ease: a habit'], [EASE_TRICKS, false, 'at ease: a trick'], [EASE_REF_EXTRA, false, 'at ease (ref): the put-away and the draw'], [FIGHT_RESTS, true, 'in the fight (new): this guard hand'], [FIGHT_ACTS, false, 'in the fight: a habit (ref: grip, shift, loosen)'], [ANTICS_LIST, false, 'at ease: an antic (on in the antics row; the fairy ones call the fairy)']]) {
       for (const D of list) button(idpg, D.name, () => playIdle(D.name, rest)).title = tip;
     }
     this._syncIdleBtns();
@@ -1386,13 +1848,25 @@ export class Lab {
       setDbFx(M[(M.indexOf(getDbFx()) + 1) % M.length]);
       this._syncCutBtns();
     });
-    this.ui.dbfxBtn.title = "the deathblow's hit effect (?dbfx=): e Weight (the default: short steel bite, exit out of his back, blood, slow heavy finisher), a Steel Bloom, b Shatter Web, c Storm Crack, d Gold Crescent";
+    this.ui.dbfxBtn.title = "the deathblow's hit effect (?dbfx=): a Steel Bloom (orange heat bloom, sparks, embers), b Shatter Web (long cut-lines through him that snap on the finisher), c Storm Crack (lightning crawling over him, a bolt on the finisher), d Gold Crescent (gold arcs along each swing)";
     this.ui.dbreadBtn = button(stkGrid, `dbread ${dbReadMode()}`, () => {
       const M = DB_READ.opts;
       setDbRead(M[(M.indexOf(dbReadMode()) + 1) % M.length]);
       this._syncCutBtns();
     });
     this.ui.dbreadBtn.title = "the parry -> deathblow exchange made readable (?dbread=; ADR-264): a the break (he is thrown open, reeling, and the hero holds a beat before he steps in), b space (the hero strikes from 1.3 m and every blow drives him back), c a clean contact (the contact's flash smaller and off the wound, the exit burst thinner, his white hurt flash dim), all the three, 0 as before. Read at the parry";
+    this.ui.parryKindBtn = button(stkGrid, `parry ${PARRY_KIND.mode}`, () => {
+      const M = PARRY_KIND.opts;
+      setParryKind(M[(M.indexOf(PARRY_KIND.mode) + 1) % M.length]);
+      this._syncCutBtns();
+    });
+    this.ui.parryKindBtn.title = "the parry (?parry=; ADR-279): one, every parry is a perfect parry (its look, freeze and rewards) anywhere in the 0.22 s window; two, as before: a press 0.20 - 0.22 s early is a plain parry";
+    this.ui.dbLockBtn = button(stkGrid, `dbLock ${dbLockMode()}`, () => {
+      const M = DB_LOCK.opts;
+      setDbLock(M[(M.indexOf(dbLockMode()) + 1) % M.length]);
+      this._syncCutBtns();
+    });
+    this.ui.dbLockBtn.title = "a perfect parry of a blue blow that would cross the blades (?dbLock=; ADR-280): combo, the deathblow combo takes it (he recoils, the combo follows); lock, the blade lock as before. Read at the parry";
     this.ui.strikeGapBtn = button(stkGrid, `strikeGap ${strikeGapMode()}`, () => {
       const M = STRIKE_GAP.opts;
       setStrikeGap(M[(M.indexOf(strikeGapMode()) + 1) % M.length]);
@@ -1411,25 +1885,13 @@ export class Lab {
       this._syncCutBtns();
     });
     this.ui.blueTellBtn.title = "a duelist's blue (parry) tell (?blueTell=; ADR-264): a = a small cross on his blade dyed blue (no rays, no ring), 0 = the big white star with its ring";
-    this.ui.parryKindBtn = button(stkGrid, `parry ${PARRY_KIND.mode}`, () => {
-      const M = PARRY_KIND.opts;
-      setParryKind(M[(M.indexOf(PARRY_KIND.mode) + 1) % M.length]);
-      this._syncCutBtns();
-    });
-    this.ui.parryKindBtn.title = "one parry or two (?parry=; ADR-279): one (the default) = every parry is a perfect parry anywhere in the window; two = a press 0.20 - 0.22 s early is a plain parry";
-    this.ui.dbLockBtn = button(stkGrid, `dbLock ${dbLockMode()}`, () => {
-      const M = DB_LOCK.opts;
-      setDbLock(M[(M.indexOf(dbLockMode()) + 1) % M.length]);
-      this._syncCutBtns();
-    });
-    this.ui.dbLockBtn.title = "a perfect parry of a blue blow that would cross the blades (?dbLock=; ADR-280): combo, the deathblow combo takes it (he recoils, the combo follows); lock, the blade lock as before. Read at the parry";
     this.ui.blackBtn = button(stkGrid, `black ${getBlack()}`, () => {
       const M = BLACK.opts;
       setBlack(M[(M.indexOf(getBlack()) + 1) % M.length]);
       this.game.blackout?.clear();
       this._syncCutBtns();
     });
-    this.ui.blackBtn.title = "a black (charged) blow's look (?black=; ADR-271): 0 = the violet eclipse, body and flare as before; a = the blackout: the picture drains to dark grey over the last 0.3 s before the cue, the boss stays lit with a white point on the striking part, colour snaps back on the strike; b = as a, the dark builds through the whole charge; c = as a, darker. Default b (the owner's pick)";
+    this.ui.blackBtn.title = "a black (charged) blow's look (?black=; ADR-271): 0 = the violet eclipse, body and flare as before; a = the blackout: the picture drains to dark grey over the last 0.3 s before the cue, the boss stays lit with a white point on the striking part, colour snaps back on the strike; b = as a, the dark builds through the whole charge; c = as a, darker; d = the cut (ADR-black-blow-d): nothing through the charge, the dark drops in at once on the cue, holds through the strike, fades back over 0.3 s; e = as d, the dark drops in at once when the charge begins. Default d (the owner's pick 2026-12-02; b before)";
     this.ui.blackImpactBtn = button(stkGrid, `blackImpact ${getBlackImpact()}`, () => {
       const M = BLACK_IMPACT.opts;
       setBlackImpact(M[(M.indexOf(getBlackImpact()) + 1) % M.length]);
@@ -1513,6 +1975,21 @@ export class Lab {
       b.title = `equip ${SWORD_PARAM[k]}`;
       return { k, el: b };
     });
+    // the crystal blade (player/bladeLook.js; the owner's pick, ?blade=): its length is build time, so a
+    // button reloads the page with the switch
+    const blr = el('div', 'lab-row', null, body);
+    el('span', 'lab-lbl', 'blade', blr).title = "the crystal blade for the owner's pick (?blade=; reloads the page): glacier = the owner's pick (the default), steel = the dark steel before, moon ice / frost / faceted = the other three crystal looks; each crystal a little longer";
+    const blGrid = el('div', 'lab-grid', null, blr);
+    blGrid.style.flex = '1';
+    for (const id of BLADE_IDS) {
+      const b = button(blGrid, BLADE_NAMES[id], () => {
+        const u = new URL(location.href);
+        u.searchParams.set('blade', id);
+        location.href = u.toString();
+      });
+      setClass(b, 'on', bladeId() === id);
+      b.title = `?blade=${id}`;
+    }
     // the free arm on the run (player/runArms.js, ADR-187, ADR-204, ADR-229; ?runArm=a|b|c|d|e|f|old), live
     const rar = el('div', 'lab-row', null, body);
     el('span', 'lab-lbl', 'run arm', rar).title = "the free (left) arm on the run (?runArm=): natural = a runner's swing, pumping at a sprint; full pump = a runner's pump, the fist before the belly and the elbow high behind him; dash = swept back behind him; by speed = natural, the dash at a sprint; open (the default, the owner's pick) / wider = the full pump opened out from his side, so from behind the arm shows past the coat; before = the swing before";
@@ -1588,6 +2065,8 @@ export class Lab {
       ['presence', PRESENCE_IDS, (m) => setPresence(m), 'presenceBtns', 'the outfit presence (costume 11 only, ADR-291): look = its own (the sway and one wisp, the default); wisp = one wisp circling him; wisps = faint letters drifting off the cloak hem; sway = a heavy cloak on the wind; aura = a violet pulse on heavy hits and the finisher; off = none (?presence=)', (m) => m],
       ['clash', CLASH_IDS, setClashMode, 'clashBtns', "the clash dance against the duelists (?clash=): dance = parries in a row inside one of his moves pay more posture each (x1, x1.25, x1.5, x1.75), their ring rises a little, and his posture recovers more slowly as his health drops; dance is the default; old = the numbers before (?clash=0). Read at each parry", (m) => (m === '0' ? 'old' : m)],
       ['contact', CONTACT_IDS, setContactMode, 'contactBtns', "where blows meet (?contact=, ADR-259): a = every hit, block and guard is drawn ON what it strikes (the edge bites in, a fist lands on the body; held through the freeze, a heavy longer, then the swing carries on), the sparks at the meeting, and the body hit answers by where it was struck; b = a, and a boss's blow that would fall short is reached into (his drawn body eases into it, feet planted): the default, the owner's pick; c = b, and past the reach his whole drawn body steps in; old = as before. Read at each contact", (m) => (m === '0' ? 'old' : m === 'b' ? 'b reach' : m === 'c' ? 'c step' : m)],
+      ['reach', REACH_IDS, setReachMode, 'reachBtns', "no blow lands short (?reach=, ADR-304): a = every boss blow meets the hero where it is drawn: the blade, fist, foot or knee that strikes is the one posed on him (the Lord's off-hand and staff blades, a swordsman's kicks), a string's later blows follow a hero the last one threw back, and hit zones that reached past the drawn limb are trimmed to it; the default; b = a, and the wyrm's jaws, claws and tail hit where they are drawn, its rakes aimed (opt-in: its AI still throws some where they cannot reach); old = as before. Read at the next move", (m) => (m === '0' ? 'old' : m === 'b' ? 'b +wyrm' : m)],
+      ['air', AIR_IDS, setAirMode, 'airBtns', "blows at empty air (?air=, ADR-301): a = every boss watches the hero through each blow's windup, up to its glint, and a blow that could no longer reach where he is going is not thrown: the string stops and he links into a move that reaches, sprints or dashes after a hero who runs, or resets (the default); old = as before (only four duelists watched, from 0.06 s into a windup; the wyrm played its strings out). Read live", (m) => (m === '0' ? 'old' : 'a watch')],
     ]) {
       const r = el('div', 'lab-row', null, body);
       el('span', 'lab-lbl', lbl, r).title = tip;
@@ -1638,6 +2117,23 @@ export class Lab {
       b.title = `the drake wears top ${t} (?wyrmTop=${t})`;
       if (t === wyrmTop()) b.classList?.add('on');
     }
+    // the fire phoenixes its drakelings' move calls up (entities/dragon/phoenix.js, ?phoenix=; ADR-phoenix):
+    // live, for the next summon (the look of live ones changes at once); off = the drakelings
+    const phr = el('div', 'lab-row', null, body);
+    el('span', 'lab-lbl', 'phoenix', phr).title = 'the brood the drakelings move calls up (?phoenix=): a the orange-gold firebird (default), b the crimson (smoke body, white-hot heart, torn wings), c the comet (swept blade wings, long twin tail), off the drakelings before. Then trigger drakelings (phase 2)';
+    const phg = el('div', 'lab-grid', null, phr);
+    phg.style.flex = '1';
+    const phB = [];
+    for (const k of PHOENIX_LOOKS) {
+      const b = button(phg, k, () => {
+        setPhoenixLook(k);
+        for (const x of phB) x.classList?.toggle?.('on', x === b);
+        this._status(`phoenix ${k}: ${k === 'off' ? 'drakelings' : 'phoenixes'} from the next summon`, 'ok');
+      });
+      b.title = `?phoenix=${k}`;
+      if (k === phoenixLook()) b.classList?.add('on');
+      phB.push(b);
+    }
     // the builds of the wyrm (entities/dragon/looks.js, ?wyrmLook=): a build-time choice too
     const wlr = el('div', 'lab-row', null, body);
     el('span', 'lab-lbl', 'build', wlr).title = 'the build of the Cinder Wyrm (?wyrmLook=; reloads the page): c as it ships (lean + ragged), 0 the wyrm before, a lean, b lean + fierce head';
@@ -1680,6 +2176,14 @@ export class Lab {
     const fg = el('div', 'lab-grid c6', null, fr);
     fg.style.flex = '1';
     for (const n of [1, 2, 3, 4, 5, 7]) button(fg, `x${n}`, () => this._flurry(n)).title = `${n} blow${n > 1 ? 's' : ''}: ${n - 1} flash cut${n === 2 ? '' : 's'} and the art`;
+    this.ui.flurryAnyBtn = button(fg, 'any dodge', () => {
+      const pd = this.game.player?.debug;
+      if (!pd) return;
+      pd.flurryAny = !pd.flurryAny;
+      this._syncCutBtns();
+      this._status(`flurryAny: ${pd.flurryAny ? 'every perfect dodge triggers flurry' : 'red tells only'}`, 'ok');
+    });
+    this.ui.flurryAnyBtn.title = 'allow flurry on any perfect dodge (player.debug.flurryAny)';
     const ar = el('div', 'lab-row', null, body);
     el('span', 'lab-lbl', 'art', ar).title = 'the last blow of the next flurries (player.debug.flurryArt); "any" = one at random, never the same twice';
     const ag = el('div', 'lab-grid', null, ar);
@@ -1696,6 +2200,7 @@ export class Lab {
     for (const { s, el: b } of this.ui.cutBtns ?? []) setClass(b, 'on', cutStyle() === s);
     const d = this.game.dragon;
     setClass(this.ui.shudBtn, 'on', !!d && 'shudderK' in d && d.shudderK > 0);
+    if (this.ui.flurryAnyBtn) setClass(this.ui.flurryAnyBtn, 'on', !!this.game.player?.debug?.flurryAny);
     for (const { s, el: b } of this.ui.impactBtns ?? []) setClass(b, 'on', IMPACT.on[s] === true);
     for (const { s, el: b } of this.ui.streakBtns ?? []) setClass(b, 'on', STREAK_FX.on[s] === true);
     for (const { m, el: b } of this.ui.runArmBtns ?? []) setClass(b, 'on', runArmMode() === m);
@@ -1725,6 +2230,8 @@ export class Lab {
     for (const { m, el: b } of this.ui.beatBtns ?? []) setClass(b, 'on', beatMode() === m);
     for (const { m, el: b } of this.ui.clashBtns ?? []) setClass(b, 'on', clashMode() === m);
     for (const { m, el: b } of this.ui.contactBtns ?? []) setClass(b, 'on', contactMode() === m);
+    for (const { m, el: b } of this.ui.reachBtns ?? []) setClass(b, 'on', reachMode() === m);
+    for (const { m, el: b } of this.ui.airBtns ?? []) setClass(b, 'on', airMode() === m);
     if (this.ui.perfectBtn) this.ui.perfectBtn.textContent = `perfect: ${perfectMode()}`;
     if (this.ui.parryFxBtn) this.ui.parryFxBtn.textContent = `parryFx ${parryFxMode()}`;
     if (this.ui.parryGrowBtn) this.ui.parryGrowBtn.textContent = `parryGrow ${parryGrowMode()}`;
@@ -1943,6 +2450,8 @@ export class Lab {
       this._abButtons.push({ name: a.name, el: b });
     });
     this._markSelected();
+    if (this._query.trim()) this.find(this._query);
+    this._syncStrips();
   }
 
   _markSelected() {
@@ -2022,7 +2531,9 @@ export class Lab {
     }
     const c = this.overlay?.count;
     setText(u.hitInfo, this.hitboxes ? (c ? `${c.hurt} hurt · ${c.attack} attack · ${c.source}` : '') : 'off');
+    this._syncPerfBtns();
     this._mvSync();
+    this.syncStudio?.();
 
     this._refreshTrainer();
   }

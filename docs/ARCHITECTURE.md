@@ -894,9 +894,10 @@ light chain of five (a cut from the right → a backhand → a whirl → a lunge
 each with other looks; ADR-041, ADR-071),
 LMB while sprinting = the sprint slash, LMB out of a forward roll = the roll cut (`SPRINT_ATK`,
 `ROLL_ATK`; both count as hit 1), LMB hold ≥ 0.3 s then release = the charged dashing cleave (`CLEAVE`, ADR-072) · LMB tap with a posture-broken wyrm's head within 9 m = the execution
-(a broken **duelist** within its `execRange`: the execution thrust, `_startExecuteThrust`: a full
-thrust that lunges to him; its first active frame calls `onExecute({ damage: DEFENSE.plunge.execDamage })`
-instead of the sweep test and emits `player:plunge` / `player:plungeHit {execution: true}` and
+(a broken **duelist** within its `execRange`: press Attack for the execution thrust (`Head Cut`,
+`onExecute({ damage: DEFENSE.plunge.execDamage, part: 'head', choice: 'head' })`) or Heavy for the low sweep (`Leg Cut`,
+`onExecute({ damage: DEFENSE.plunge.legDamage, part: 'legs', choice: 'legs' })`, restoring `DEFENSE.plunge.legGuardRestore` Guard),
+instead of the sweep test and emits `player:plunge` / `player:plungeHit {execution, choice}` and
 `player:hitDragon {kind: 'execute'}`) ·
 RMB hold = block, RMB tap before impact = parry · Space = dodge roll · Shift = sprint · F = flask ·
 Tab / MMB = lock-on. (E is flow's.)
@@ -6469,19 +6470,26 @@ Player → hud/audio/fx/flow:
   `player:flurryArt {art, air, dur}` (the art's coil starts; not for the plunge), `player:flurryEnd {strikes, damage, art, label}`
   (the last blow landed and the hanging cuts burst: the damage of all of them, the art's display name; a parried last blow's
   riposte emits these too, with art 'riposte', and no perfect-dodge events),
-  `player:plunge {execution}` (the dive starts; also an execution), `player:plungeHit {damage, execution}` (the blade
-  meets the head, once per plunge; damage = what onPlunge returned; also a `player:hitDragon` with kind 'plunge' when
-  it dealt damage), `player:roll {backstep}`, `player:heal {amount, flasks}`, `player:noFlask`, `player:died`,
+  `player:plunge {execution, choice}` (the dive starts; also an execution, optional choice `'head'` or `'legs'`), `player:plungeHit {damage, execution, choice}` (the blade
+  meets the target, once per plunge/execution; damage = what onPlunge / onExecute returned; `'legs'` trades damage for Guard restore; also a `player:hitDragon` with kind 'plunge' / 'execute'), `player:roll {backstep}`, `player:heal {amount, flasks}`, `player:noFlask`, `player:died`,
   `player:spirit {spirit, max}`, `player:technique {id, phase, name}`,
+  `player:subweapon {id, name, sigil, phase, uses, maxUses, guardRestore}`,
   `player:exp {gained, exp, next, level, source}` (EXP awarded from mob/boss kills or sandbox),
   `player:levelUp {level, levelsGained, statPoints, skillPoints}` (level threshold crossed; grants +1 Stat Point and +1 Skill Point),
+  `player:echoes {gained, echoes, source}` (Echoes resonance currency awarded or spent at Forge/Merchant),
+  `player:weaponUpgrade {weaponLevel, spent, echoes}` (Blacksmith weapon forging upgrade +1..+10),
   `player:mount {mounted}` (Spectral Warhorse summon/dismount toggle `[G]`),
+  `player:mountUnlock {mountUnlocked}` (Warhorse bridle unlocked by completing Fallen Knight quest),
+  `player:mountHurt {damage, hp, maxHp}` (mounted damage applied to Warhorse health),
+  `player:mountDowned {hp, maxHp}` (Warhorse reduced to 0 HP; forced to walk until Campfire rest),
+  `player:mountRevive {hp, maxHp}` (Warhorse restored at a Campfire or respawn),
   `player:footstep {x, z, sprint}` (a planted foot's touchdown while moving, and a dash's
   two bounding steps; also the plunge's and the flurry's touchdowns. With the living world's steps piece on
   the payload carries surface too (string, optional: grass, earth, stone, ash, obsidian, sand or leaf, what
   the ground is under the foot); sfx plays that ground's sound by it), `player:lockOn {on}`,
   `player:lock {phase}` (the blade lock with a duelist: phase start / push / won / lost),
   `player:mikiri {attack}` (a roll into a perilous thrust stepped on the blade),
+  `player:jumpKick {damage, posture, sweep}` (an aerial vault kick off a jumped target, dealing heavy posture damage when countering a low sweep),
   `player:counter {attack, damage, draw, link, links, last}` (the flash counter, ADR-102: a trade clash in the instant the hero's cut became
   a cut; it went through the blow and through the attacker; HUD "FLASH COUNTER"; draw = One Breath's draw counter, ADR-146;
   link / links: the flash chain's link and length (the game's default; 0 / 0 under `?counter=0`), last = no strike-back follows
@@ -6515,7 +6523,7 @@ Dragon (any attacker; the BOSS SLOT: the wyrm or the level's boss, e.g. the Ash 
   audio two steels ringing, a flicker of the frame),
   `combat:deflectChain {count}` (the attacker's count: the 2nd, 3rd ... parry in a row within one string;
   a hit that lands or is blocked resets it, dodges keep it; contract 1; the HUD shows "DEFLECT ×N")
-- `dragon:wake`, `dragon:roar {strength}`, `dragon:introDone`, `dragon:windup {name}`,
+- `dragon:wake`, `dragon:roar {strength}`, `dragon:introDone`, `dragon:windup {name, fire, dur}`,
   `dragon:attack {name, weapon, weight, shape, tell, impactIn, x, z}` (the wyrm: {name} alone, as an attack's active
   phase begins: audio its swipe, a claw or a tail; a duelist, duelist/brain.js: once per real
   blow, ATTACK_SOUND.lead s before its impact and never before its glint; a body of Wen Yao's packs, clones.js: at its glint, a fist, heavy for a dive / up-kick or a red blow, not for a feint, a cast, a pure throw, a
@@ -6548,7 +6556,7 @@ Dragon (any attacker; the BOSS SLOT: the wyrm or the level's boss, e.g. the Ash 
   the banner is the level's text.gear2), `dragon:wallKick {x, z, wall, blow}` (Borrowed Wall's spring: off an
   upright, or the floor; audio a landing thump),
   `dragon:posture {posture, max}`, `dragon:postureBreak`, `dragon:stagger` (ordinary stagger only), `dragon:phase2`,
-  `dragon:phase3`, `dragon:phase4` (a duelist's later phases: the Starless Lord's blade forms), `dragon:phase {n}` (the wyrm: with phase 2 and 3, on the transition roar), `dragon:plunged {execution}`
+  `dragon:phase3`, `dragon:phase4` (a duelist's later phases: the Starless Lord's blade forms), `dragon:phase {n}` (the wyrm: with phase 2 and 3, on the transition roar), `dragon:plunged {execution, choice}`
   (contract 2: every plunge that lands, even during a transition or the killing one),
   `dragon:death`, `dragon:dead`,
   `dragon:guard {heavy, deflect, caught}` (a duelist's guard turned the hero's strike: no damage, guard posture; HUD
@@ -6613,7 +6621,7 @@ Dragon (any attacker; the BOSS SLOT: the wyrm or the level's boss, e.g. the Ash 
   = the hand sign, escape = the hero dodged through the closing wall, caught = he is held, void = the scene is
   the void, break = his death broke it). His set's scenes emit `world:scene` as the Hall's do.
 Flow → hud/audio:
-- `state {from, to}`, `bonfire:rest`, `game:retry`, `game:victory`, `area {name}`,
+- `state {from, to}`, `bonfire:rest`, `game:retry`, `game:victory`, `area {name}`, `subtitle {text, speaker, dur}`,
   `game:record {kind, record, newBestTime, newBestGrade}` (a run record was stored: an eligible won fight, or a finished boss rush, ADR-179; record = the run record of "Records" below; HUD: the title's bests; the seam a future uploader subscribes to),
   `game:cinematic {kind}` (flow.cinematic: slow motion and a close camera on a duel's big moment; kind
   fullDeflect / bladeLock / mikiri / execution / perfectParry (the hero's perfect parry of a blade: a short

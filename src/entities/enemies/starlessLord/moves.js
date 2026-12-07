@@ -1,6 +1,7 @@
 import { TELL } from '../../../combat/rules.js';
 import { DIM } from '../../player/model.js';
 import { makeRealise } from '../duelist/realise.js';
+import { registerReach } from '../../../combat/reach.js';
 import { GUARD_CLIPS } from '../duelist/guard.js';
 import { lookOf } from '../duelist/lookSwitch.js';
 import { motionize } from '../duelist/tellPose.js';
@@ -293,24 +294,22 @@ const lungeF = (k, u, deep = false) => {
     ...((k.two ?? 0) > 0.5 ? {} : { lH: [0.24, 0.08, -0.3], lP: [0.7, -0.2, -0.6] }),
   };
 };
-/** The low sweep: the same crouch, but the feet go round with him (the right leg sweeps the floor, the
- *  left turns on its ball), each just off the floor so the clip carries them. */
-const sweepFeet = (ph) => {
-  const r = rotXZ(CROUCH.rF[0], CROUCH.rF[1], ph), l = rotXZ(CROUCH.lF[0], CROUCH.lF[1], ph);
-  return { rF: [r[0], ANK + 0.04, r[1]], lF: [l[0], ANK + 0.04, l[1]], rFy: CROUCH.rFy + ph, lFy: 0.9 + ph };
+/** The low sweep: the same crouch, but the feet go round with him on an 8-point arc (the right leg sweeps the floor, the
+ *  left pivots under the hip), lifted cleanly clear of the floor so the clip carries them. */
+const sweepFeet = (ph, y = ANK + 0.06) => {
+  const r = rotXZ(-0.38, 0.2, ph), l = rotXZ(0.16, -0.18, ph);
+  return { rF: [r[0], y, r[1]], lF: [l[0], y, l[1]], rFy: -0.6 + ph, lFy: 0.7 + ph };
 };
 function sweepKeysF(cock, o) {
   const k = spinKeys0(cock, o);
-  const at = (u, ph) => [u, { e: 'l', yaw: 0.9 + ph, ...sweepFeet(ph) }];
-  return [
-    k[0],
-    [1.0, { ...k[1][1], ...sweepFeet(0) }],
-    at(1.25, -TAU * 0.25),
-    at(1.5, -TAU * 0.5),
-    at(1.75, -TAU * 0.75),
-    [2.0, { ...k[2][1], yaw: 0.9 - TAU, ...sweepFeet(-TAU) }],
-    [2.001, { e: 'h', yaw: 0.9, ...sweepFeet(0), rF: CROUCH.rF, lF: CROUCH.lF }],
-  ];
+  const keys = [k[0], [1.0, { ...k[1][1], ...sweepFeet(0) }]];
+  for (let i = 1; i < 8; i++) {
+    const f = i / 8, ph = -TAU * f;
+    keys.push([1.0 + f, { e: 'l', yaw: 0.9 + ph, ...sweepFeet(ph, i === 7 ? ANK + 0.03 : ANK + 0.06) }]);
+  }
+  keys.push([2.0, { ...k[2][1], yaw: 0.9 - TAU, ...sweepFeet(-TAU, ANK) }]);
+  keys.push([2.001, { e: 'h', yaw: 0.9, ...sweepFeet(0, ANK), rF: [-0.38, 0.2], lF: [0.16, -0.18] }]);
+  return keys;
 }
 /** The two-handed chop (the overheads', the somersault's landing) as a diagonal: raised over his sword
  *  shoulder, it comes down through the opponent to low at his left (world [az, el] through a body yaw).
@@ -363,8 +362,8 @@ const gripKeys = () => [
 ];
 /** The Rift: the staff raised upright in both hands, then driven point-down into the floor. */
 const riftKeys = () => [
-  [0.45, { two: 1, yaw: 0.1, bY: -0.05, pitch: -0.08, rH: [0.1, 0.22, 0.2], rP: [-0.8, 0.3, -0.3], sw: [0.0, 1.5], hdX: -0.08, ...SET }],
-  [0.82, { two: 1, yaw: 0.08, bY: 0.0, pitch: -0.14, rH: [0.1, 0.3, 0.16], sw: [0.0, 1.62], hdX: -0.14 }],
+  [0.45, { two: 1, yaw: 0.1, bY: -0.05, pitch: -0.08, rH: [0.1, 0.22, 0.2], rP: [-0.85, -0.15, -0.45], sw: [0.0, 1.5], hdX: -0.08, ...SET }],
+  [0.82, { two: 1, yaw: 0.08, bY: 0.0, pitch: -0.14, rH: [0.1, 0.3, 0.16], rP: [-0.85, -0.15, -0.45], sw: [0.0, 1.62], hdX: -0.14 }],
   [1.0, { e: 'i', two: 1, yaw: 0.05, bY: -0.42, pitch: 0.3, spX: 0.16, rH: [0.1, -0.22, 0.36], rP: [-0.8, -0.3, 0], sw: [0.0, -1.3], hdX: 0.3, rF: [-0.14, 0.42], lF: [0.2, -0.38], rK: [-0.2, 0, 1], lK: [0.4, -0.4, 0.8] }],
   [2.0, { two: 1, yaw: 0.05, bY: -0.4, pitch: 0.28, rH: [0.1, -0.22, 0.36], sw: [0.0, -1.3], hdX: 0.26, rF: [-0.14, 0.42], lF: [0.2, -0.38] }],
 ];
@@ -416,7 +415,7 @@ const spin = (tell, windup, damage, o = {}) => {
   const r = REACH[form] + (low ? 0.6 : 0);
   return {
     tell, windup, active: low ? 0.22 : 0.2, damage, knockback: low ? 2.6 : 0.9, zone: { kind: 'ring', r }, track: 0.65,
-    ...(low ? { knockdown: true, ring: r, part: 'feet', close: 1.2 } : {}),
+    ...(low ? { knockdown: true, ring: r, part: 'feet', close: 1.2, sweep: true } : {}),
     keys: spinKeys(cock, { low, twin: form === 2, two: form >= 3 ? 1 : 0 }), ...extra,
   };
 };
@@ -620,7 +619,7 @@ export const MOVES = {
   /** Grasp and Sever: the Void drags you to him (red: roll), and a two-handed chop is waiting. */
   grasp: {
     label: 'Grasp and Sever', phase: 1, weight: [1.4, 1.0, 1.2, 1.0], cooldown: 8, band: [4.5, 10.5], recovery: 0.6, gapCloser: true,
-    beats: [pull(0.8, { fixed: true }), cut('over', B, 0.62, 24, { lock: true, fixed: true, cock: 0.7, flare: true })],
+    beats: [pull(0.8, { fixed: true }), { ...cut('over', B, 0.62, 24, { lock: true, fixed: true, cock: 0.7, flare: true }), dash: { from: 0.45, to: 0.96, stop: 1.2, max: 7.5 }, close: 0, track: 0.55 }],
   },
   /** Crushing Dark: his open hand lifts, and the Void closes on whoever stands before it (red: roll
    *  through it or get out of its line). Caught, the hero is thrown to the floor and crushed. */
@@ -1149,10 +1148,13 @@ export const MOVES = {
   starlessNight: {
     label: 'Starless Night', phase: 4, weight: [0, 0, 0, 1.3], cooldown: 32, band: [0, 16], recovery: 2.0, cat: 'hazard',
     beats: [
-      { tell: R, windup: 1.2, fixed: true, active: 0.15, damage: 24, knockback: 4, knockdown: true, zone: { kind: 'ring', r: 3.0 }, ring: 3.0, part: 'feet', close: 0, track: 0.3, keys: riftKeys() },
-      { tell: R, windup: 0.42, fixed: true, active: 0.1, damage: 22, knockback: 3.5, cast: { kind: 'night', selfCue: true }, part: 'feet', close: 0, track: 0, keys: [[1.0, { ...riftKeys()[3][1] }], [2.0, { ...riftKeys()[3][1] }]] },
+      { tell: R, windup: 1.2, fixed: true, active: 0.15, damage: 24, knockback: 4, knockdown: true, zone: { kind: 'ring', r: 3.0 }, ring: 3.0, part: 'feet', close: 0, track: 0.3, noTellPose: true, keys: riftKeys() },
+      { tell: R, windup: 0.42, fixed: true, active: 0.1, damage: 22, knockback: 3.5, cast: { kind: 'night', selfCue: true }, part: 'feet', close: 0, track: 0, keys: [[1.0, { ...riftKeys()[3][1], bY: -0.44, pitch: 0.34, hdX: 0.32 }], [2.0, { ...riftKeys()[3][1], bY: -0.38, pitch: 0.26, hdX: 0.24 }]] },
     ],
-    recoveryKeys: [[0.6, { ...riftKeys()[3][1] }]],
+    recoveryKeys: [
+      [0.38, { ...riftKeys()[3][1], bY: -0.3, pitch: 0.16, hdX: 0.16 }],
+      [0.8, { two: 1, yaw: 0.08, bY: -0.14, pitch: 0.05, rH: [0.12, -0.22, 0.32], sw: [0.0, 0.4], hdX: 0.1 }],
+    ],
   },
 
   // ============================================================== the forms' ignitions (transitions)
@@ -1591,3 +1593,6 @@ export function realise(name, phase = 1, rnd = Math.random, opts = null) {
   if (A && paceOn()) paceCue(A, TUNING);
   return A;
 }
+
+// THE REACH (combat/reach.js, ADR-304): the beats its move data mends (reachTuning.js), every table built above
+registerReach('starless', MOVES);

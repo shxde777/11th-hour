@@ -8,12 +8,41 @@ export const MAX_PL = 8; // dynamic point lights visible at once
 export const MAX_PUSH = 10; // grass pushers (feet, bodies)
 export const HERO_PARTS = 20; // hero ink-line part ids (HERO_ART in materials.js, HERO_INK in player/model.js)
 
+/** Shadow PCF modes (`?shadowPcf=9|4|hw`, ADR-adaptive-shadows): '9' (3x3 software loop, default), '4' (4-tap RGSS),
+ *  'hw' (4-tap WebGL2 hardware sampler2DShadow bilinear PCF = 16-sample smoothness in 4 fetches). */
+export const SHADOW_PCF_MODES = Object.freeze(['9', '4', 'hw']);
+
+const queryParam = (search, ...names) => {
+  try {
+    const q = new URLSearchParams(search ?? '');
+    for (const n of names) if (q.has(n)) return (q.get(n) ?? '').toLowerCase();
+    return null;
+  } catch {
+    return null;
+  }
+};
+
+/** `?shadowPcf=9|4|hw`: default `'9'` (today's 9-tap 3x3 PCF). */
+export function shadowPcfMode(search = globalThis.location?.search ?? '') {
+  const v = queryParam(search, 'shadowPcf', 'shadowpcf');
+  return v === '4' || v === 'hw' ? v : '9';
+}
+
+/** `?shadowSingle=1`: reuse the first `shadowAt` lookup per fragment across cell-center and per-pixel reads
+ *  (halving shadow fetches on ground/floors/carved stones at the cost of cell-blockier shadow edges; default false). */
+export function shadowSingleMode(search = globalThis.location?.search ?? '') {
+  const v = queryParam(search, 'shadowSingle', 'shadowsingle');
+  return v !== null && v !== '0' && v !== 'off' && v !== 'false' && v !== 'no';
+}
+
 // Render layers of the moon shadow pass (pipeline.js re-exports them). Objects on LAYER_CASTER are
 // drawn into the shadow map with a plain depth material; the shadow meshes of rigid-batched actors
 // (rigidBatch.js) sit on LAYER_CASTER_RIGID and are drawn with a depth material that reads the
 // bone texture.
 export const LAYER_CASTER = 1;
 export const LAYER_CASTER_RIGID = 2;
+export const LAYER_WATER = 3;
+export const WATER_RIPPLE_SLOTS = 12;
 
 // The bone texture of the rigid batches (rigidBatch.js): RIGID_TEX wide and RIGID_TEX rows tall
 // RGBA32F texels, one world matrix per 4 texels (a texel = a matrix column), RIGID_TEX / 4 matrices
@@ -37,6 +66,16 @@ mat4 rigidMatrix() {
     texelFetch(uBoneTex, t + ivec2(2, 0), 0), texelFetch(uBoneTex, t + ivec2(3, 0), 0));
 }
 `;
+
+let glassBlank = null;
+/** A 1 x 1 black texture: the windows' light where no set has windows (the sampler is never empty). */
+function emptyGlass() {
+  if (!glassBlank) {
+    glassBlank = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat);
+    glassBlank.needsUpdate = true;
+  }
+  return glassBlank;
+}
 
 export function createSharedUniforms() {
   return {
@@ -64,6 +103,15 @@ export function createSharedUniforms() {
     uGlyphAtlas: { value: null },
     uScorch: { value: null },
     uScorchBounds: { value: new THREE.Vector4(-80, -80, 160, 0) },
+    // THE WINDOWS' LIGHT (ADR-saint-cathedral; only a set that has stained glass in the sun sets it: the False Saint's
+    // cathedral, world/glassLight.js): the art of one wall's windows as a texture in the wall's own plane (u along
+    // world z, v up), and the sun the moon's light stands for. A surface is lit by the colour where the ray from it
+    // back toward the sun crosses the wall (`glassAt`, added in lightAt, under the moon's shadow).
+    // uGlassWall = (the wall's x, the texture's first z, its length in z, its height); uGlassTint = (rgb, strength:
+    // 0 = no window light, the frame exactly as without it)
+    uGlass: { value: emptyGlass() },
+    uGlassWall: { value: new THREE.Vector4(0, 0, 1, 1) },
+    uGlassTint: { value: new THREE.Vector4(1, 1, 1, 0) },
     // THE SCRIPT WAVE (ADR-157; the Hall of Falling Script only: no other level sets it): inside every
     // prop's own letters (prop art) and the floor's, digits brighten in waves falling down the screen's
     // columns, the hue eased toward green. x = strength 0..1 (0: the frame is exactly as without it),
@@ -100,6 +148,21 @@ export function createSharedUniforms() {
     // with and without the ASCII art to tell geometry problems from renderer problems. 0 in play
     uHeroSolid: { value: 0 },
     uArmoryStudio: { value: 0 },
+    // Phase 1A/1B Visual Profile, Phase 3 Character Fidelity & Planar Water Reflection controls (inactive defaults on campaign worlds)
+    uSurfaceHero: { value: 0 },
+    uCinemaHero: { value: 0 },
+    uCinemaPhysics: { value: 0 },
+    uCinemaVfx: { value: 0 },
+    uHeroEnchant: { value: new THREE.Vector4(0, 0, 0, 0) },
+    uCinemaMat: { value: 0 },
+    uDgSuppressGrass: { value: 0 },
+    uCinemaGrass: { value: 0 },
+    uClipPlane: { value: new THREE.Vector4(0, 1, 0, 1e6) },
+    uWaterLevel: { value: -999 },
+    uWaterRipples: { value: Array.from({ length: WATER_RIPPLE_SLOTS }, () => new THREE.Vector4(0, 0, -99, 0)) },
+    // Phase 1E Controlled Height Fog (inactive on campaign worlds where uHeightFog.x == 0)
+    uHeightFog: { value: new THREE.Vector4(0, 0.2, 0.85, 0) },
+    uHeightFogColor: { value: new THREE.Color(0.024, 0.048, 0.068) },
     // the art pass's ink lines per hero part (filled from HERO_INK by player/model.js): rgb tint × a
     // gain (> 1 glows under bloom: the cyan blade edges, the violet gem)
     uHeroPartInk: { value: Array.from({ length: HERO_PARTS }, () => new THREE.Vector4(1, 1, 1, 1)) },
@@ -210,7 +273,51 @@ float windFronts(vec2 xz, out vec2 fdir, out float edge) {
 }
 `;
 
-export const COMMON_GLSL = /* glsl */ `
+/** Build the shared world GLSL for a shadow PCF mode (`9` | `4` | `hw`) and `single` per-fragment reuse flag. */
+export function buildCommonGlsl({ pcf = shadowPcfMode(), single = shadowSingleMode() } = {}) {
+  const hw = pcf === 'hw';
+  const samplerDecl = hw ? 'uniform sampler2DShadow uShadowMap;' : 'uniform sampler2D uShadowMap;';
+  const cacheDecl = single ? 'float _shVal = -1.0;\n' : '';
+  const cacheHit = single ? '  if (_shVal >= 0.0) return _shVal;\n' : '';
+  const earlyOut = single
+    ? '  if (p.x <= 0.0 || p.x >= 1.0 || p.y <= 0.0 || p.y >= 1.0 || p.z >= 1.0) { _shVal = 1.0; return 1.0; }'
+    : '  if (p.x <= 0.0 || p.x >= 1.0 || p.y <= 0.0 || p.y >= 1.0 || p.z >= 1.0) return 1.0;';
+  let pcfBody;
+  if (hw) {
+    pcfBody = /* glsl */ `  float bias = 0.0011;
+  float z = p.z - bias;
+  float s = 0.0;
+  s += texture(uShadowMap, vec3(p.xy + vec2(-0.35, -0.95) * uShadowTexel, z));
+  s += texture(uShadowMap, vec3(p.xy + vec2(0.95, -0.35) * uShadowTexel, z));
+  s += texture(uShadowMap, vec3(p.xy + vec2(-0.95, 0.35) * uShadowTexel, z));
+  s += texture(uShadowMap, vec3(p.xy + vec2(0.35, 0.95) * uShadowTexel, z));
+  float res = s * 0.25;`;
+  } else if (pcf === '4') {
+    pcfBody = /* glsl */ `  float bias = 0.0009;
+  float z = p.z - bias;
+  float s = 0.0;
+  s += (z > textureLod(uShadowMap, p.xy + vec2(-0.4, -1.15) * uShadowTexel, 0.0).r) ? 0.0 : 1.0;
+  s += (z > textureLod(uShadowMap, p.xy + vec2(1.15, -0.4) * uShadowTexel, 0.0).r) ? 0.0 : 1.0;
+  s += (z > textureLod(uShadowMap, p.xy + vec2(-1.15, 0.4) * uShadowTexel, 0.0).r) ? 0.0 : 1.0;
+  s += (z > textureLod(uShadowMap, p.xy + vec2(0.4, 1.15) * uShadowTexel, 0.0).r) ? 0.0 : 1.0;
+  float res = s * 0.25;`;
+  } else {
+    pcfBody = /* glsl */ `  float bias = 0.0009;
+  float s = 0.0;
+  for (int i = -1; i <= 1; i++) {
+    for (int j = -1; j <= 1; j++) {
+      float d = textureLod(uShadowMap, p.xy + vec2(float(i), float(j)) * uShadowTexel * 1.25, 0.0).r;
+      s += (p.z - bias > d) ? 0.0 : 1.0;
+    }
+  }
+  float res = s / 9.0;`;
+  }
+  const shadowReturn = single ? '  _shVal = res;\n  return res;' : '  return res;';
+  const fastSample = hw
+    ? '  return texture(uShadowMap, vec3(p.xy, p.z - 0.0013));'
+    : '  return (p.z - 0.0012 > textureLod(uShadowMap, p.xy, 0.0).r) ? 0.0 : 1.0;';
+
+  return /* glsl */ `
 #define MAX_PL ${MAX_PL}
 #define MAX_PUSH ${MAX_PUSH}
 uniform float uTime;
@@ -225,12 +332,19 @@ uniform vec3 uCamPos;
 uniform vec3 uPLPos[MAX_PL];
 uniform vec3 uPLCol[MAX_PL];
 uniform float uPLRad[MAX_PL];
-uniform sampler2D uShadowMap;
+${samplerDecl}
 uniform mat4 uShadowMatrix;
 uniform float uShadowTexel;
 uniform sampler2D uGlyphAtlas;
 uniform sampler2D uScorch;
 uniform vec4 uScorchBounds;
+uniform sampler2D uGlass;
+uniform vec4 uGlassWall;
+uniform vec4 uGlassTint;
+uniform vec4 uClipPlane;
+uniform float uWaterLevel;
+uniform vec4 uHeightFog;
+uniform vec3 uHeightFogColor;
 
 float hash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -265,25 +379,18 @@ float glyphGrad(float idx, vec2 uv, vec2 dx, vec2 dy) {
 }
 
 // --- moon shadow map (orthographic, linear depth)
-float shadowAt(vec3 wp) {
-  vec4 sc = uShadowMatrix * vec4(wp, 1.0);
+${cacheDecl}float shadowAt(vec3 wp) {
+${cacheHit}  vec4 sc = uShadowMatrix * vec4(wp, 1.0);
   vec3 p = sc.xyz / sc.w;
-  if (p.x <= 0.0 || p.x >= 1.0 || p.y <= 0.0 || p.y >= 1.0 || p.z >= 1.0) return 1.0;
-  float bias = 0.0009;
-  float s = 0.0;
-  for (int i = -1; i <= 1; i++) {
-    for (int j = -1; j <= 1; j++) {
-      float d = textureLod(uShadowMap, p.xy + vec2(float(i), float(j)) * uShadowTexel * 1.25, 0.0).r;
-      s += (p.z - bias > d) ? 0.0 : 1.0;
-    }
-  }
-  return s / 9.0;
+${earlyOut}
+${pcfBody}
+${shadowReturn}
 }
 float shadowAtFast(vec3 wp) {
   vec4 sc = uShadowMatrix * vec4(wp, 1.0);
   vec3 p = sc.xyz / sc.w;
   if (p.x <= 0.0 || p.x >= 1.0 || p.y <= 0.0 || p.y >= 1.0 || p.z >= 1.0) return 1.0;
-  return (p.z - 0.0012 > textureLod(uShadowMap, p.xy, 0.0).r) ? 0.0 : 1.0;
+${fastSample}
 }
 
 // --- lighting
@@ -291,7 +398,7 @@ vec3 pointLights(vec3 wp, vec3 n, float wrap) {
   vec3 acc = vec3(0.0);
   for (int i = 0; i < MAX_PL; i++) {
     float r = uPLRad[i];
-    if (r <= 0.0) continue;
+    if (r <= 0.0) break;
     vec3 d = uPLPos[i] - wp;
     float dist = length(d);
     if (dist >= r) continue;
@@ -305,16 +412,39 @@ vec3 pointLights(vec3 wp, vec3 n, float wrap) {
 vec3 ambientAt(vec3 n) {
   return uAmbient * mix(0.45, 1.25, n.y * 0.5 + 0.5);
 }
+// --- the windows' light (uGlass: one wall's stained glass, lit from behind by the sun along uMoonDir): the colour
+// where the ray from wp toward the sun crosses the wall's plane x = uGlassWall.x (none past its texture)
+vec3 glassAt(vec3 wp, vec3 n) {
+  if (uGlassTint.w <= 0.0) return vec3(0.0);
+  float sx = uMoonDir.x;
+  if (abs(sx) < 0.05) return vec3(0.0);
+  float s = (uGlassWall.x - wp.x) / sx;
+  if (s <= 0.0) return vec3(0.0);
+  vec2 uv = vec2((wp.z + uMoonDir.z * s - uGlassWall.y) / uGlassWall.z, (wp.y + uMoonDir.y * s) / uGlassWall.w);
+  if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) return vec3(0.0);
+  return textureLod(uGlass, uv, 0.0).rgb * uGlassTint.rgb * (uGlassTint.w * max(dot(n, uMoonDir), 0.0));
+}
 vec3 lightAt(vec3 wp, vec3 n, float wrap, float shadow) {
   float ndl = (dot(n, uMoonDir) + wrap) / (1.0 + wrap);
-  return ambientAt(n) + uMoonColor * max(ndl, 0.0) * shadow + pointLights(wp, n, wrap);
+  // (the windows' light is not under the sun's shadow: the wall and the vault that hold the glass cast it)
+  return ambientAt(n) + uMoonColor * max(ndl, 0.0) * shadow + glassAt(wp, n) + pointLights(wp, n, wrap);
 }
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
-// --- fog: radial darkness around the focus so the play space stays readable
+// --- fog: radial darkness around the focus so the play space stays readable (+ optional low valley mist)
 vec3 applyFog(vec3 col, vec3 wp) {
   float d = length(wp.xz - uFocus.xz);
-  return mix(col, uFogColor, smoothstep(uFogNear, uFogFar, d));
+  float distK = smoothstep(uFogNear, uFogFar, d);
+  vec3 c = col;
+  if (uHeightFog.x > 0.001) {
+    float h = max(wp.y - uHeightFog.y, 0.0);
+    float band = exp(-h * uHeightFog.z);
+    float drift = 0.78 + 0.22 * sin(wp.x * 0.21 + uTime * 0.24) * cos(wp.z * 0.19 - uTime * 0.18);
+    float basin = 0.72 + 0.28 * smoothstep(2.0, 14.0, d);
+    float hK = clamp(band * uHeightFog.x * drift * basin, 0.0, uHeightFog.w) * (1.0 - distK * 0.65);
+    c = mix(c, uHeightFogColor, hK);
+  }
+  return mix(c, uFogColor, distK);
 }
 
 // --- scorch map: r = burn (persistent char), g = heat (glowing embers, decays)
@@ -338,6 +468,9 @@ vec4 scorch4At(vec2 xz) {
 }
 float tornAt(vec2 xz) { return scorch4At(xz).w; }
 `;
+}
+
+export const COMMON_GLSL = buildCommonGlsl();
 
 /** Standard vertex shader for meshes (world position + normal varyings). */
 export const BASIC_VERT = /* glsl */ `

@@ -6,6 +6,7 @@ import { DIM } from '../../player/model.js';
 import { Duelist } from '../duelist/duelist.js';
 import { DuelBrain } from '../duelist/brain.js';
 import { perPhase } from '../duelist/realise.js';
+import { freeWristMode } from '../duelist/freeWrist.js';
 import { LORD_LOADOUT, SABER, buildOffSaber } from './gear.js';
 import { formPoses, glidePose } from './poses.js';
 import { MOVES, MOVE_NAMES, CLIP, CLIPS_BY_FORM, clipsOf, TRANSITIONS, COUNTERS, STREAKS, realise, formOn } from './moves.js';
@@ -106,7 +107,8 @@ export const LORD_KIT = Object.freeze({
   motion: () => (lookOf('lordMotion', '0') === '0' ? null : formOn() ? TUNING.formMotion : TUNING.motion),
   // (ADR-251's form: a planted foot its clip lifts eases off its spot, as Shen Hui's does (ADR-250), so the
   // step keyed into a cut leaves where the foot stood instead of jumping to the key)
-  animOpts: Object.freeze({ liftEase: () => (formOn() ? TUNING.formMotion.liftEase : 0) }),
+  // (his free hand on a wrist: duelist/freeWrist.js, ADR-311, `?freeWrist=`)
+  animOpts: Object.freeze({ liftEase: () => (formOn() ? TUNING.formMotion.liftEase : 0), freeWrist: freeWristMode }),
 });
 
 /** His mind: the duelist's, with each form's own reaction clips. */
@@ -314,10 +316,11 @@ export class StarlessLord extends Duelist {
   onExecute(o = {}) {
     if (!this.broken || this.mode === 'dying' || this.mode === 'dead') return 0;
     const dmg = Math.max(1, Math.round(fin(o.damage, TUNING.execution.damage)));
+    const part = o.part === 'legs' ? 'legs' : 'body';
     this.hp = 0;
     this.flash = 1;
-    this.emit('dragon:hurt', { damage: dmg, part: 'body', hp: 0, crit: true });
-    this.emit('dragon:plunged', { execution: true, deathblow: true, form: this.phase });
+    this.emit('dragon:hurt', { damage: dmg, part, hp: 0, crit: true });
+    this.emit('dragon:plunged', { execution: true, deathblow: true, form: this.phase, ...(o.choice ? { choice: o.choice } : {}) });
     this.broken = false;
     this.posture = 0;
     this.emitPosture(true);
@@ -375,15 +378,25 @@ export class StarlessLord extends Duelist {
       p.x *= B / r;
       p.z *= B / r;
     }
-    const zN = CONFIG.world.bossFloor?.zN;
-    if (Number.isFinite(zN) && p.z < zN - pad) p.z = zN - pad;
+    const F = CONFIG.world.bossFloor, zN = F?.zN;
+    if (!Number.isFinite(zN) || !(p.z < zN - pad)) return p;
+    // (the whole map his, ADR-roam-whole-map: the dais is a block he goes round, `x` m either side of the throne's
+    // line, and he leaves it by its nearest side; on his old floor, everything north of its front)
+    const X = this.game.world?.edge?.walk ? F.x : undefined, zS = Number.isFinite(F.zS) ? F.zS : -Infinity;
+    if (!Number.isFinite(X)) p.z = zN - pad;
+    else if (Math.abs(p.x) < X + pad && p.z > zS - pad) {
+      const side = X + pad - Math.abs(p.x), front = zN - pad - p.z, back = p.z - (zS - pad);
+      if (side <= front && side <= back) p.x = Math.sign(p.x || 1) * (X + pad);
+      else if (front <= back) p.z = zN - pad;
+      else p.z = zS - pad;
+    }
     return p;
   }
 
   /** Whether (x, z) is on that floor. */
   onFloor(x, z) {
-    const zN = CONFIG.world.bossFloor?.zN;
-    return Math.hypot(x, z) <= this.bound && !(Number.isFinite(zN) && z < zN);
+    const F = CONFIG.world.bossFloor, zN = F?.zN, X = this.game.world?.edge?.walk ? F?.x : undefined;
+    return Math.hypot(x, z) <= this.bound && !(Number.isFinite(zN) && z < zN && (!Number.isFinite(X) || (Math.abs(x) < X && z > (Number.isFinite(F.zS) ? F.zS : -Infinity))));
   }
 
   standable(x, z) {
@@ -495,6 +508,37 @@ export class StarlessLord extends Duelist {
     this.pilot.form = this.phase;
     this._dt = dt;
     super._animate(dt);
+  }
+
+  /** THE REACH (combat/reach.js, ADR-304; duelist.strikeSeg): the blade that strikes beat `b`, as posed now: the
+   *  off-hand saber for a `left` cut (form 2), the nearer of the staff's two blades (form 3), else the engine's. */
+  strikeSeg(b, a, e, limbSeg = false) {
+    const D = b?.def, S = SABER, s = this.rig?.sword;
+    if (D && !(typeof D.part === 'string' && /foot|feet|knee|calf|shin/i.test(D.part)) && s) {
+      const off = this.blades?.off;
+      if (D.left && off && this.phase === 2) {
+        a.set(0, 0, S.guard).applyMatrix4(off.matrixWorld);
+        e.set(0, 0, S.tip).applyMatrix4(off.matrixWorld);
+        return 'edge';
+      }
+      const p = this.game.player?.position;
+      if (this.phase === 3 && p) {
+        // (the staff: the main blade or the one out of the pommel, whichever end is nearer him)
+        a.set(0, 0, S.guard).applyMatrix4(s.matrixWorld);
+        e.set(0, 0, S.tip).applyMatrix4(s.matrixWorld);
+        const T = (this._sgBack ??= [new THREE.Vector3(), new THREE.Vector3()]);
+        T[0].set(0, 0, -S.hiltB).applyMatrix4(s.matrixWorld);
+        T[1].set(0, 0, -S.tipB).applyMatrix4(s.matrixWorld);
+        const dm = Math.min(Math.hypot(e.x - p.x, e.z - p.z), Math.hypot((a.x + e.x) / 2 - p.x, (a.z + e.z) / 2 - p.z));
+        const db = Math.min(Math.hypot(T[1].x - p.x, T[1].z - p.z), Math.hypot((T[0].x + T[1].x) / 2 - p.x, (T[0].z + T[1].z) / 2 - p.z));
+        if (db < dm) {
+          a.copy(T[0]);
+          e.copy(T[1]);
+        }
+        return 'edge';
+      }
+    }
+    return super.strikeSeg(b, a, e, limbSeg);
   }
 
   /** Drawn points for FX: every lit blade's ends and the casting hand (leaned, HERO_SCALE). */
@@ -946,7 +990,7 @@ export class StarlessLord extends Duelist {
     this.position.z = tz;
     this.moveBy(0, 0);
     this.yaw = Math.atan2(s.p.x - this.position.x, s.p.z - this.position.z);
-    this.anim.teleported?.();
+    if (Math.hypot(this.position.x - x0, this.position.z - z0) > 0.45) this.anim.teleported?.();
     this.fx.blinkTrail(x0, z0, this.position.x, this.position.z);
   }
 

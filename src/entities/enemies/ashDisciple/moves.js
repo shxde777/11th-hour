@@ -3,6 +3,7 @@ import { DIM } from '../../player/model.js';
 import { compileClip, completeBeat, GUARD } from './poses.js';
 import { TUNING } from './tuning.js';
 import { makeRealise } from '../duelist/realise.js';
+import { registerReach } from '../../../combat/reach.js';
 import { GUARD_CLIPS } from '../duelist/guard.js';
 import { lookOf } from '../duelist/lookSwitch.js';
 import { motionize } from '../duelist/tellPose.js';
@@ -223,25 +224,23 @@ const lungeF = (k, u, deep = false) => {
     lH: [0.24, 0.08, -0.3], lP: [0.7, -0.2, -0.6],
   };
 };
-/** The low sweep: the same crouch, but the feet go round with him (the right leg sweeps the stones, the
- *  left turns on its ball), each just off the floor so the clip carries them. */
-const sweepFeet = (ph) => {
-  const r = rotXZ(-0.46, 0.22, ph), l = rotXZ(0.12, -0.04, ph);
-  return { rF: [r[0], ANK + 0.04, r[1]], lF: [l[0], ANK + 0.04, l[1]], rFy: -0.7 + ph, lFy: 0.9 + ph };
+/** The low sweep: the same crouch, but the feet go round with him on an 8-point arc (the right leg sweeps the stones, the
+ *  left pivots tightly under the hip), lifted cleanly clear of the floor so the clip carries them. */
+const sweepFeet = (ph, y = ANK + 0.06) => {
+  const r = rotXZ(-0.38, 0.22, ph), l = rotXZ(0.14, -0.18, ph);
+  return { rF: [r[0], y, r[1]], lF: [l[0], y, l[1]], rFy: -0.6 + ph, lFy: 0.7 + ph };
 };
 const sweepKeysF = (cock = 0.62) => {
   const k = spinKeys0(cock, true);
-  const B = { ...CROUCH };
-  const at = (u, ph) => [u, { e: 'l', yaw: 0.9 + ph, ...sweepFeet(ph) }];
-  return [
-    k[0],
-    [1.0, { ...k[1][1], ...sweepFeet(0) }],
-    at(1.25, -TAU * 0.25),
-    at(1.5, -TAU * 0.5),
-    at(1.75, -TAU * 0.75),
-    [2.0, { ...k[2][1], ...B, yaw: 0.9 - TAU, ...sweepFeet(-TAU) }],
-    [2.001, { e: 'h', yaw: 0.9, ...sweepFeet(0), rF: [-0.46, 0.22], lF: [0.12, -0.04] }],
-  ];
+  const B = { ...CROUCH, rF: [-0.38, 0.22], lF: [0.14, -0.18] };
+  const keys = [k[0], [1.0, { ...k[1][1], ...sweepFeet(0) }]];
+  for (let i = 1; i < 8; i++) {
+    const f = i / 8, ph = -TAU * f;
+    keys.push([1.0 + f, { e: 'l', yaw: 0.9 + ph, ...sweepFeet(ph, i === 7 ? ANK + 0.03 : ANK + 0.06) }]);
+  }
+  keys.push([2.0, { ...k[2][1], ...B, yaw: 0.9 - TAU, ...sweepFeet(-TAU, ANK) }]);
+  keys.push([2.001, { e: 'h', yaw: 0.9, ...sweepFeet(0, ANK), rF: B.rF, lF: B.lF }]);
+  return keys;
 };
 /** The two-handed chop (the leaps' and the Fall's) as a diagonal: raised over his sword shoulder, it comes
  *  down through the opponent to low at his left (world [az, el] through a body yaw). */
@@ -294,7 +293,7 @@ function spin(tell, windup, damage, go = 0, extra = {}) {
   return {
     tell, windup, active: low ? 0.22 : 0.18, damage, knockback: low ? 2.5 : 0.9, zone: { kind: 'ring', r: low ? 3.0 : 2.2 }, track: 0.6,
     ...(go ? { travel: [[0.62, 0], [1.0, go * 0.55], [2.0, go]], close: 0.6 } : {}),
-    ...(low ? { knockdown: true, ring: 3.0, part: 'feet' } : {}),
+    ...(low ? { knockdown: true, ring: 3.0, part: 'feet', sweep: true } : {}),
     keys: spinKeys(0.62, low), ...rest,
   };
 }
@@ -1365,7 +1364,7 @@ for (const [k, c] of Object.entries(CLIP)) c.name = k;
  * = a 0..1 source (the game's Math.random, so the seeded sims replay).
  */
 export const realise = makeRealise({
-  TUNING, MOVES, compileClip: (keys, dur) => compileClip(keys, dur), completeBeat,
+  TUNING, pace: TUNING.pace, MOVES, compileClip: (keys, dur) => compileClip(keys, dur), completeBeat,
   // ADR-226's held tell poses (`?ashMotion`) and ADR-250's form (`?ashForm`), either or both
   keysOf: (b) => {
     const m = motionOn();
@@ -1377,3 +1376,6 @@ export const realise = makeRealise({
 
 /** The guard pose (for tools). */
 export { GUARD };
+
+// THE REACH (combat/reach.js, ADR-304): the beats its move data mends (reachTuning.js), every table built above
+registerReach('ash', MOVES);

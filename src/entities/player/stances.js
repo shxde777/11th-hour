@@ -339,5 +339,77 @@ export function applyWeaponCategoryStance(p, P, A, style) {
     set3(p, P.lP, 0.5, -0.65, -0.3);
     dir(p, P.lD, -8, 42);
     p[P.lk] = 0.84;
+    return;
+  }
+  if (style === 'purpleGreatsword' || style === 'greataxe') {
+    // Heavy Monarch Greatsword / Runecrest Battleaxe rest: wide two-handed poise, massive blade rested across shoulder
+    p[P.pelvY] = -0.14;
+    p[P.spY] = 0.10;
+    if (fighting) {
+      set3(p, P.rH, -0.14, 0.02 + 0.012 * m.br, 0.24);
+      set3(p, P.rP, -0.5, -0.65, -0.4);
+      dir(p, P.swD, -14 + 1.5 * m.tipA, 32 + 1.4 * m.tipB);
+      p[P.twoHand] = 0.90;
+    } else {
+      set3(p, P.rH, -0.16, 0.14 + 0.012 * m.br, 0.06);
+      set3(p, P.rP, -0.6, -0.5, -0.5);
+      dir(p, P.swD, -98 + 1.8 * m.tipA, 48 + 1.5 * m.tipB);
+      set3(p, P.lH, 0.18, -0.20 + 0.012 * m.brL, 0.22);
+      set3(p, P.lP, 0.5, -0.65, -0.4);
+      p[P.lk] = 0.55;
+    }
+    return;
+  }
+  if (style === 'scythe') {
+    // Reaper Scythe ominous low-right two-handed diagonal sweep readiness, crescent sweeping high behind shoulder
+    p[P.pelvY] = -0.20;
+    p[P.spY] = 0.18;
+    if (fighting) {
+      set3(p, P.rH, -0.18, -0.14 + 0.01 * m.br, 0.22);
+      set3(p, P.rP, -0.5, -0.55, -0.45);
+      dir(p, P.swD, -34 + 1.5 * m.tipA, 36 + 1.5 * m.tipB);
+      p[P.twoHand] = 0.88;
+    } else {
+      set3(p, P.rH, -0.22, -0.18 + 0.01 * m.br, 0.08);
+      set3(p, P.rP, -0.6, -0.5, -0.5);
+      dir(p, P.swD, -68 + 1.6 * m.tipA, 44 + 1.6 * m.tipB);
+      p[P.twoHand] = 0.72;
+    }
+    return;
+  }
+  if (style === 'glaive') {
+    // Emerald Crescent Glaive proud upright halberd guard
+    p[P.pelvY] = -0.18;
+    p[P.spY] = 0.16;
+    set3(p, P.rH, -0.16, -0.06 + 0.01 * m.br, 0.28);
+    set3(p, P.rP, -0.45, -0.6, -0.4);
+    dir(p, P.swD, 8 + 1.5 * m.tipA, fighting ? 28 : 48);
+    p[P.twoHand] = fighting ? 0.86 : 0.65;
+    return;
+  }
+  if (style === 'tridentStaff') {
+    // Cosmic Hourglass Trident Staff upright caster-lancer poise
+    p[P.pelvY] = -0.12;
+    p[P.spY] = 0.08;
+    set3(p, P.rH, -0.12, 0.02 + 0.01 * m.br, 0.30);
+    set3(p, P.rP, -0.5, -0.55, -0.4);
+    dir(p, P.swD, 6 + 1.2 * m.tipA, fighting ? 38 : 62);
+    set3(p, P.lH, 0.20, -0.08 + 0.01 * m.brL, 0.30);
+    set3(p, P.lP, 0.55, -0.55, -0.35);
+    p[P.twoHand] = fighting ? 0.68 : 0.45;
+    return;
+  }
+  if (style === 'bow') {
+    // Celestial Ranger Bow Stance: left arm extended carrying the winged bow, right draw hand resting along arrow nock
+    p[P.pelvY] = -0.26;
+    p[P.spY] = 0.22;
+    set3(p, P.lH, 0.22, -0.04 + 0.01 * m.brL, fighting ? 0.40 : 0.34);
+    set3(p, P.lP, 0.55, -0.55, -0.25);
+    dir(p, P.lD, -8, 12);
+    set3(p, P.rH, -0.14, 0.02 + 0.01 * m.br, fighting ? 0.14 : 0.20);
+    set3(p, P.rP, -0.55, -0.45, -0.45);
+    dir(p, P.swD, 4 + 1.2 * m.tipA, fighting ? 4 : -6);
+    p[P.twoHand] = 0;
+    p[P.lk] = 0.78;
   }
 }

@@ -10,6 +10,7 @@ import { breakableFloor } from './floor.js';
 import { addSlabRims } from '../render/dragonFloor.js';
 import { LetterBatch } from './life/letterBatch.js';
 import { lookOf } from '../entities/enemies/duelist/lookSwitch.js';
+import { addSkyline } from './skyline.js';
 
 // The Veiled Crossing (levels/veil.js): a great city crossing AFTER the fight has already levelled it, at
 // night, under a black veil (no sky: a hard dark past the last ruins). Read from above at the game
@@ -1011,6 +1012,7 @@ function build(U, colliders) {
   const slabMesh = add(slabGeos, slabMat, 'asphalt');
   group.add(...meshes);
   markCaster(group);
+  const skyline = addSkyline(group, 'veil', stoneMat);
   // (the fallen tower's ruins: hidden until a section shows in them)
   const fr2 = group.getObjectByName('fallenTowerRuin');
   if (fr2) fr2.userData.foldAway = true;
@@ -1018,7 +1020,7 @@ function build(U, colliders) {
   addSlabRims(group, slabMat);
 
   const light = makeLight(U, L, VOIDS[vopt]);
-  const scenes = makeScenes(light);
+  const scenes = makeScenes(light, skyline);
   const air = makeAir(scenes, VOIDS[vopt], floats);
   const ambience = makeAmbience({ scenes, light, air, floats, screens, L, opt });
   const S = CONFIG.world.dragonSleep ?? C.wait, L1 = L.light[1];
@@ -1121,7 +1123,7 @@ function makeLight(U, L, V) {
 const INTACT = 0, BROKEN = 2, HELD = 3, FLYING = 4;
 const DIGITS = '0123456789';
 
-function makeScenes(light) {
+function makeScenes(light, skyline = null) {
   let game = null;
   const home = SCENES[0];
   const pool = [], q = [];
@@ -1201,6 +1203,7 @@ function makeScenes(light) {
       if (!b.stub) return;
       for (const c of b.colliders) C?.remove?.(c);
       b.state = BROKEN;
+      if (typeof D.stateVersion === 'number') D.stateVersion++;
       b.hp = 0;
       b.body.visible = false;
       if (b.ranged) b.touched = true;
@@ -1255,8 +1258,8 @@ function makeScenes(light) {
           moved = true;
         }
         if (moved) {
-          const bound = a === game.player ? CONFIG.world.playerBound : CONFIG.world.dragonBound;
-          W?.resolve?.(pos, rad, fin(bound, Infinity));
+          const hero = a === game.player, bound = hero ? CONFIG.world.playerBound : (a.bound ?? CONFIG.world.dragonBound);
+          W?.resolve?.(pos, rad, fin(bound, Infinity), false, hero ? 'hero' : 'boss');
         }
       }
     },
@@ -1268,6 +1271,7 @@ function makeScenes(light) {
       this.k = 1;
       this._marks(Infinity);
       light.endBlend();
+      if (skyline) skyline.visible = this.now === home;
     },
     /** What each city piece is as the void comes (the way back brings it back so). */
     _record() {
@@ -1293,6 +1297,7 @@ function makeScenes(light) {
       if (from === home) this._record();
       this.now = id;
       D.sceneNow = id;
+      if (skyline && id === home) skyline.visible = true;
       const m = this.m;
       m.x = fin(o?.x);
       m.z = fin(o?.z);
@@ -1335,6 +1340,7 @@ function makeScenes(light) {
       this._marks(Infinity);
       light.scene(id);
       light.snap();
+      if (skyline) skyline.visible = id === home;
       if (!this._index()) return true;
       if (from === home && id !== home) this._record();
       const D = this._des();
@@ -1366,6 +1372,7 @@ function makeScenes(light) {
       }
       light.endBlend();
       light.scene(home);
+      if (skyline) skyline.visible = true;
     },
     hold() {},
     stutter() {},
@@ -1391,6 +1398,7 @@ function makeScenes(light) {
         this.k = 1;
         this._marks(Infinity);
         light.endBlend();
+        if (skyline) skyline.visible = this.now === home;
       }
     },
   };

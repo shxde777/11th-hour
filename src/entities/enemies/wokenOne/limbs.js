@@ -186,17 +186,64 @@ function fitZone(b) {
   return o;
 }
 
-/** Iron Rain's aim (`iron: 'rain'`; Iron in the Air's leap keeps its own) reached by `aimBy` of its windup and held to
- *  the impact: its first slugs leave a flight early, while the arms were still coming up (the barrel 46 - 55
- *  degrees off, the elbow at 79 - 119). */
+/**
+ * Sweep after `longLeg` (moves.js beatB runs sweepOn -> longLeg -> limbsB): `longLeg` uses a stale
+ * hip height (`pivot 1.04`, omitting `pelvis[1]`) and clamps low keys back to `DIM.ankle`, pulling
+ * `u = 1..2` onto the floor where `_feetClip` locks the foot through contact (`knee 119-125°`).
+ * Re-extend with the true `DIM` hip and keep `sweepLift` off the floor across the whole turn.
+ */
+function sweepFix(b) {
+  if (b.blow !== 'sweep' || !Array.isArray(b.keys)) return b;
+  const f = b.part === 'footL' ? 'lF' : 'rF';
+  const cock = b.cock ?? 0.62, M = TUNING.motion, minY = ANK + M.sweepLift;
+  return {
+    ...b,
+    keys: b.keys.map(([u, p]) => {
+      if (!(u > cock + 1e-6 && u <= 2.002) || !Array.isArray(p[f]) || p[f].length !== 3) return [u, p];
+      const ext = longFoot({ ...p, [f]: [p[f][0], minY, p[f][2]] }, f, TUNING.legReach * L_LEG);
+      return [u, { ...p, [f]: [ext[0], Math.max(ext[1], minY), ext[2]] }];
+    }),
+  };
+}
+
+/**
+ * Hooks (`b.blow === 'hook'`) swung past the chest far offside (`x +0.42 m`, `0.22 m` short of hero):
+ * meet the hero from the side on his centre line (`aim.hookZ`), elbow kept in a hook bend (~105°).
+ */
+function hookOn(b) {
+  if (b.blow !== 'hook' || !Array.isArray(b.keys)) return b;
+  const M = TUNING.motion, hit = b.keys.find(([u]) => isHit(u))?.[1];
+  if (!hit) return b;
+  const left = b.part === 'fistL' || !!b.mo?.left;
+  const h = left ? 'lH' : 'rH', s = left ? 1 : -1, pKey = left ? 'lP' : 'rP', o = hit[h];
+  if (!Array.isArray(o)) return b;
+  const d = sub(aimHand(hit, s, o, -s * M.aim.hookX, M.aim.hookZ, M.hookReach * L_ARM), o);
+  const pole = [s * 0.85, 0.25, 0.45];
+  const out = b.keys.map(([u, k]) => (u >= 1 - 1e-6 && Array.isArray(k[h]) ? [u, { ...k, [h]: add(k[h], d), ...(Math.abs(u - 1) < 1e-6 ? { [pKey]: pole } : {}) }] : [u, k]));
+  return { ...b, keys: out };
+}
+
+/**
+ * Iron Rain's aim (`iron: 'rain'`; Iron in the Air's leap keeps its own) reached by `aimBy` of its
+ * windup and held cleanly with staggered, active gunslinger arms (not frozen mirror twins between shots).
+ */
 function aimEarly(b) {
   if (b.iron !== 'rain' || b.bursts || !Array.isArray(b.keys)) return b;
   const by = TUNING.motion.aimBy, hit = b.keys.find(([u]) => isHit(u))?.[1];
   if (!hit) return b;
-  const { e, ...aim } = hit;
-  const keys = b.keys.filter(([u]) => !(u > by - 1e-6 && u < 1 - 1e-6) && !(u < by && u > by * 0.75));
-  keys.push([by, { ...aim, e: 'o' }]);
-  keys.sort((x, y) => x[0] - y[0]);
+  // Asymmetric gunslinger stagger: both guns stay aligned on the hero's chest (arm <= 15 deg,
+  // barrel <= 15 deg, elbow >= 165 deg) while alternating high/chest vs low/hip aim across bursts.
+  const leadA = { yaw: -0.14, spY: 0.04, hdY: 0.12, rH: [0.08, 0.15, 0.62], lH: [-0.08, 0.0, 0.6] };
+  const leadB = { yaw: -0.06, spY: -0.04, hdY: 0.08, rH: [0.1, 0.01, 0.6], lH: [-0.1, 0.15, 0.62] };
+  const mid = { yaw: -0.1, spY: 0.0, hdY: 0.1, rH: [0.06, -0.06, 0.44], lH: [-0.08, -0.14, 0.38] };
+  const keys = [
+    [by * 0.5, { ...hit, ...mid }],
+    [by, { ...hit, ...leadA, e: 'o' }],
+    [1.0, { ...hit, ...leadA, e: 'l' }],
+    [1.35, { ...hit, ...leadB, e: 's' }],
+    [1.65, { ...hit, ...leadA, e: 's' }],
+    [2.0, { ...hit, ...leadB }],
+  ];
   return { ...b, keys, cock: Math.min(b.cock ?? 0.7, by) };
 }
 
@@ -204,7 +251,7 @@ function aimEarly(b) {
  *  (they carry the sweep's foot out along the floor through its turn), the rest after them. */
 export { sweepOn };
 export function limbsB(b) {
-  return aimEarly(fitZone(holdKick(onLine(b))));
+  return aimEarly(fitZone(holdKick(onLine(hookOn(sweepFix(b))))));
 }
 
 /** The passes' sets (tests: woke LINE). */

@@ -55,6 +55,7 @@ import { StreakSound, perfectSound } from './streakSound.js';
 //   dragon   roar{strength,pitch} wake dragonStep{heavy} wingFlap{strength} takeoff land bite
 //            windup{name} dragonSwipe (recorded beast-claw / beast-tail by name) dragonPain dragonRecoil{tell} postureBreak{roar}
 //            fireball explosion{radius} stagger phase2{roar} dragonDeath emberHiss paperTear{soft}
+//            screech{dive} (a fire phoenix: its cry as it rears, a shorter shriek as it dives; ADR-phoenix)
 //   world/ui bonfire victory area retry blip{kind: select|start|pause|resume|error}
 //   aliases  ui click select confirm start pause resume back cancel error → blip variants
 //
@@ -66,6 +67,18 @@ import { StreakSound, perfectSound } from './streakSound.js';
 // events; an explicit setMusic() in the same frame always wins over the automatic choice.
 
 const MODES = new Set(['none', 'ambient', 'boss', 'boss2', 'victory', 'death']);
+/** Convolution reverb modes (`?reverb=full|lite|off`, ADR-adaptive-shadows): 'full' (2.8 s stereo IR, default),
+ *  'lite' (1.1 s mono IR, ~5x lighter FFT), 'off' (bypassed, zero convolution CPU). */
+export const REVERB_MODES = Object.freeze(['full', 'lite', 'off']);
+export function reverbFromSearch(search = globalThis.location?.search ?? '') {
+  try {
+    const q = new URLSearchParams(search ?? '');
+    const v = (q.get('reverb') ?? '').toLowerCase();
+    return v === 'lite' || v === 'off' ? v : 'full';
+  } catch {
+    return 'full';
+  }
+}
 const XFADE = 1.5;
 const MASTER = 0.9;
 const BUS = { sfx: 1, music: 0.42, ambient: 0.55, reverb: 0.6, ui: 0.8, cue: 1 };
@@ -107,11 +120,15 @@ export class AudioEngine {
     this.ctx = null;
     this.muted = false;
     this.volume = 0.8;
-    this.musicVol = 1;
-    this.sfxVol = 1;
-    this._stilled = false;
+    this.mixLevels = { music: 1, sfx: 1 }; // the player's music / effects levels (SETTINGS; game/prefs.js)
+    this.reverbMode = reverbFromSearch(globalThis.location?.search ?? '');
+    this.reverb = null;
+    this.reverbOut = null;
+    this._irCache = null;
     this.musicMode = 'none';
     this.music = null; // active music layer
+    this.inGameMusic = game?.settings?.inGameMusic !== undefined ? !!game.settings.inGameMusic : true;
+    this.menuMusic = game?.settings?.menuMusic !== undefined ? game.settings.menuMusic : true;
     this.ambience = null;
     this.breath = null;
     this.charge = null; // heavy-attack charge hum (built with the graph)
@@ -199,8 +216,9 @@ export class AudioEngine {
       this.ctx = null;
       this._failed = true;
       this.master = this.duck = this.sfxBus = this.musicBus = this.ambientBus = this.uiBus = null;
+      this.sfxPref = this.cuePref = this.musicPref = null;
       this.cueBus = this.slowLp = this.slowGain = this.musicDip = this.thumpDip = null;
-      this.reverbIn = this.ambience = this.breath = this.charge = this.music = this.tracks = this.samples = null;
+      this.reverbIn = this.reverb = this.reverbOut = this._irCache = this.ambience = this.breath = this.charge = this.music = this.tracks = this.samples = null;
       this._fading.length = 0;
       for (const l of this._poolLists) l.length = 0;
       return;
@@ -210,9 +228,13 @@ export class AudioEngine {
 
   update(realDt) {
     try {
+      this._syncIntro();
       const st = this.game.state;
       if (st !== this._seenState) this._trackState(this._seenState, st);
       if (this.ctx && this.ctx.state !== 'closed') this._tick(realDt);
+      if (!this.inGameMusic && this.music && !(st === 'title' && !this.game?.lab?.on)) {
+        this._stopActiveMusic();
+      }
       if (this._auto !== null) {
         if (this._explicitFrame !== this._autoFrame) this._setMusic(this._auto);
         this._auto = null;
@@ -443,45 +465,124 @@ export class AudioEngine {
     }
   }
 
+  setInGameMusic(on) {
+    this.inGameMusic = !!on;
+    const inMenu = this.game?.state === 'title' && !this.game?.lab?.on;
+    if (!inMenu && !this.inGameMusic) {
+      this._stopActiveMusic();
+    } else if (!inMenu && this.inGameMusic) {
+      this.tracks?.load?.();
+      if (this.ctx) {
+        const prev = this.musicMode && this.musicMode !== 'none' ? this.musicMode : 'ambient';
+        this.musicMode = 'none';
+        this._setMusic(prev);
+      }
+    }
+    return this.inGameMusic;
+  }
+
+  setMenuMusic(on) {
+    this.menuMusic = on !== false;
+    this._syncIntro();
+    return this.menuMusic;
+  }
+
+  _syncIntro() {
+    const onMenu = this.game?.state === 'title' && !this.game?.lab?.on;
+    const want = onMenu && !this.muted && this.menuMusic !== false;
+    const vol = this.mixLevels.music * this.volume;
+    globalThis.__gcdIntroCtrl?.setActive?.(want, vol, !!this.muted);
+    return want;
+  }
+
+  _stopActiveMusic() {
+    const cur = this.music;
+    if (!cur) return;
+    const now = this.ctx?.currentTime ?? 0;
+    try {
+      cur.fadeOut?.(now, 0.35);
+      this._fading.push(cur);
+    } catch {
+      cur.dispose?.();
+    }
+    this.music = null;
+  }
+
   toggleMute() {
     this.muted = !this.muted;
     this._applyMaster(0.08);
+    this._syncIntro();
     return this.muted;
   }
 
   setVolume(v) {
     this.volume = clamp(num(v, this.volume), 0, 1);
     this._applyMaster(0.05);
+    this._syncIntro();
     return this.volume;
   }
 
+  /** The player's music and effects levels, 0..1 (SETTINGS; game/prefs.js): their own gains after the
+   *  buses, so the pause duck and the dips on the buses keep working under them. */
+  setMix(music, sfx) {
+    const M = this.mixLevels;
+    M.music = clamp(num(music, M.music), 0, 1);
+    M.sfx = clamp(num(sfx, M.sfx), 0, 1);
+    this._syncIntro();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.musicPref?.gain.setTargetAtTime(M.music, now, 0.05);
+    this.sfxPref?.gain.setTargetAtTime(M.sfx, now, 0.05);
+    this.cuePref?.gain.setTargetAtTime(M.sfx, now, 0.05);
+  }
+
+  get musicVol() {
+    return this.mixLevels.music;
+  }
+
+  get sfxVol() {
+    return this.mixLevels.sfx;
+  }
+
   setMusicVolume(v) {
-    this.musicVol = clamp(num(v, this.musicVol), 0, 1);
-    this._applyVolumes(0.04);
-    return this.musicVol;
+    this.setMix(clamp(num(v, this.mixLevels.music), 0, 1), this.mixLevels.sfx);
+    return this.mixLevels.music;
   }
 
   setSfxVolume(v) {
-    this.sfxVol = clamp(num(v, this.sfxVol), 0, 1);
-    this._applyVolumes(0.04);
-    return this.sfxVol;
+    this.setMix(this.mixLevels.music, clamp(num(v, this.mixLevels.sfx), 0, 1));
+    return this.mixLevels.sfx;
   }
 
-  _musicGain(mult = 1) {
-    return BUS.music * this.musicVol * mult;
+  /** Switch convolution reverb live: 'full' (2.8 s stereo, default) | 'lite' (1.1 s mono) | 'off' (?reverb=, ADR-adaptive-shadows). */
+  setReverb(mode) {
+    const m = mode === 'lite' || mode === 'off' ? mode : 'full';
+    this.reverbMode = m;
+    if (this.ctx && this.ctx.state !== 'closed') {
+      try {
+        this._applyReverb();
+      } catch (err) {
+        this._warn('reverb', err);
+      }
+    }
+    return m;
   }
 
-  _applyVolumes(tau = 0.04) {
-    if (!this.ctx) return;
-    const now = this.ctx.currentTime ?? 0;
-    const duckMult = this._ducked ? 0.6 : this._stilled ? 0.3 : 1;
-    const set = (node, level) => node?.gain?.setTargetAtTime?.(level, now, tau);
-    set(this.musicBus, this._musicGain(duckMult));
-    set(this.sfxBus, BUS.sfx * this.sfxVol);
-    set(this.ambientBus, BUS.ambient * this.sfxVol);
-    set(this.cueBus, BUS.cue * this.sfxVol);
-    set(this.uiBus, BUS.ui * this.sfxVol);
-    set(this.reverbOut, BUS.reverb * this.sfxVol);
+  _applyReverb() {
+    const ctx = this.ctx;
+    if (!ctx || !this.reverbIn || !this.reverbOut) return;
+    try { this.reverbIn.disconnect(); } catch { /* ignore */ }
+    try { this.reverb?.disconnect(); } catch { /* ignore */ }
+    if (this.reverbMode === 'off') {
+      this.reverb = null;
+      return;
+    }
+    const m = this.reverbMode === 'lite' ? 'lite' : 'full';
+    this._irCache ??= {};
+    this._irCache[m] ??= m === 'lite' ? createImpulse(ctx, 1.1, 1) : createImpulse(ctx, 2.8, 2);
+    this.reverb = ctx.createConvolver();
+    this.reverb.buffer = this._irCache[m];
+    this.reverbIn.connect(this.reverb).connect(this.reverbOut);
   }
 
   // --- graph --------------------------------------------------------------------------------
@@ -524,26 +625,30 @@ export class AudioEngine {
       g.connect(dest);
       return g;
     };
-    this.sfxBus = bus(BUS.sfx * this.sfxVol, this.mix);
-    this.musicDip = bus(1, this.mix);
+    // the player's levels (setMix): one gain for the effects (sfx, ambience, reverb), one for the
+    // timing cues (they skip the mix), one for the music
+    this.sfxPref = bus(this.mixLevels.sfx, this.mix);
+    this.cuePref = bus(this.mixLevels.sfx, this.duck);
+    this.sfxBus = bus(BUS.sfx, this.sfxPref);
+    this.musicPref = bus(this.mixLevels.music, this.mix); // (after the dips: musicBus -> thumpDip -> musicDip -> musicPref)
+    this.musicDip = bus(1, this.musicPref);
     this.thumpDip = bus(1, this.musicDip); // a heavy blow's short dip (thump.js); multiplies with the rest
-    this.musicBus = bus(this._musicGain(1), this.thumpDip);
-    this.ambientBus = bus(BUS.ambient * this.sfxVol, this.mix);
-    this.cueBus = bus(BUS.cue * this.sfxVol, this.duck);
-    this.uiBus = bus(BUS.ui * this.sfxVol, this.master);
+    this.musicBus = bus(BUS.music, this.thumpDip);
+    this.ambientBus = bus(BUS.ambient, this.sfxPref);
+    this.cueBus = bus(BUS.cue, this.cuePref);
+    this.uiBus = bus(BUS.ui, this.master);
 
-    this.reverb = ctx.createConvolver();
-    this.reverb.buffer = createImpulse(ctx, 2.8);
     this.reverbIn = ctx.createGain();
-    this.reverbOut = bus(BUS.reverb * this.sfxVol, this.mix);
-    this.reverbIn.connect(this.reverb).connect(this.reverbOut);
+    this.reverbOut = bus(BUS.reverb, this.sfxPref);
+    this._irCache = {};
+    this._applyReverb();
 
     this.ambience = new ForestAmbience(this);
     this.air = new Air(this); // the sound of the air (?life=air): no node until the piece is on
     this.breath = new BreathLoop(this);
     this.charge = new ChargeHum(this);
     this.tracks = new TrackBank(this);
-    this.tracks.load();
+    if (this.inGameMusic) this.tracks.load();
     this.samples = new SampleBank(this);
     this.samples.load();
 
@@ -567,14 +672,13 @@ export class AudioEngine {
     if (!this.ctx || !this.duck) return;
     const now = this.ctx.currentTime;
     this.duck.frequency.setTargetAtTime(on ? DUCK_HZ : this._openHz, now, on ? 0.05 : 0.12);
-    this.musicBus?.gain?.setTargetAtTime?.(this._musicGain(on ? 0.6 : this._stilled ? 0.3 : 1), now, 0.1);
+    this.musicBus.gain.setTargetAtTime(BUS.music * (on ? 0.6 : 1), now, 0.1);
   }
 
   /** The stillness before a draw (the Sheathed): the music drops low while his hand is on the hilt. */
   _stillDuck(on) {
-    this._stilled = !!on;
     if (!this.ctx || !this.musicBus || this._ducked) return;
-    this.musicBus.gain.setTargetAtTime(this._musicGain(on ? 0.3 : 1), this.ctx.currentTime, on ? 0.12 : 0.3);
+    this.musicBus.gain.setTargetAtTime(BUS.music * (on ? 0.3 : 1), this.ctx.currentTime, on ? 0.12 : 0.3);
   }
 
   /** THE FALL (Xin Yi): the music drops to silence while he lies, and comes back `lie` s later (on its
@@ -583,8 +687,8 @@ export class AudioEngine {
     if (!this.ctx || !this.musicBus || this._ducked) return;
     const now = this.ctx.currentTime, g = this.musicBus.gain;
     holdAt(g, now);
-    g.setTargetAtTime(this._musicGain(0.02), now, 0.08);
-    g.setTargetAtTime(this._musicGain(1), now + clamp(num(lie, 2.2), 0.3, 5), 0.6);
+    g.setTargetAtTime(BUS.music * 0.02, now, 0.08);
+    g.setTargetAtTime(BUS.music, now + clamp(num(lie, 2.2), 0.3, 5), 0.6);
   }
 
   /** Ghostep: low-pass + duck the world mix for `hold` real seconds, then release. */
@@ -823,9 +927,22 @@ export class AudioEngine {
     if (mode !== this.musicMode) this._musicSince = ctx ? ctx.currentTime : 0;
     this.musicMode = mode;
     this._musicPhase = phase;
+    this._syncIntro();
     if (!ctx) return;
     const now = ctx.currentTime;
     const cur = this.music;
+    const inMenu = this.game?.state === 'title' && !this.game?.lab?.on;
+    // On Title screen, custom Intro Song plays cleanly instead of level music; once inside Open World / Testing / Lab,
+    // background music stays off by default until enabled in Settings (inGameMusic).
+    const suppressed = (inMenu && !!globalThis.__gcdIntroCtrl) || (!inMenu && !this.inGameMusic);
+    if (suppressed) {
+      if (cur) {
+        cur.fadeOut(now, 0.35);
+        this._fading.push(cur);
+        this.music = null;
+      }
+      return;
+    }
     const spec = this.tracks?.track(mode, phase) ?? null;
     // the same recorded track (a phase past the level's last listed one): it plays on
     if (spec && cur && cur.kind === 'track' && cur.spec.file === spec.file) return;
@@ -1058,6 +1175,10 @@ export class AudioEngine {
       this._parryAlso({ tell: 'blue', chain: 5 });
       this.streakSound?.onDefence('mikiri');
     });
+    on('player:jumpKick', (d) => {
+      this._parryAlso({ tell: d?.sweep ? 'blue' : 'normal', chain: d?.sweep ? 5 : 3 });
+      if (d?.sweep) this.streakSound?.onDefence('mikiri');
+    });
     on('player:counter', (e) => {
       // the flash chain's links (?counter=chain, ADR-246): each link's steel rings higher and louder
       const L = e?.links > 1 ? e.link | 0 : 0;
@@ -1093,6 +1214,7 @@ export class AudioEngine {
       this.streakSound?.onTell(); // (the streak's climb dips under every tell)
       const o = this._atEvent(d);
       const old = sfxMode() === 'old';
+      if (d.phoenix) this.play('screech', o); // a fire phoenix rears: its cry (ADR-phoenix)
       if (d.hazard) this.play('hazardTell', o); // a fire hazard's own tell (meteors, pillars): no brass sting
       else if (d.tell === 'blue') {
         if (old || !this._sample('cue-blue', o)) this.play('tellBlue', o);
@@ -1105,6 +1227,7 @@ export class AudioEngine {
     on('combat:flash', (d) => {
       const o = this._atEvent(d);
       if (!d.bullet) this.streakSound?.onTell();
+      if (d.phoenix) this.play('screech', { ...o, dive: true }); // a phoenix dives: its shriek
       // (the black flare cracks like the red one; a blue flare is the crystal ping, louder: a moment)
       o.tell = d.tell === 'black' ? 'red' : d.tell === 'blue' || d.tell === 'red' ? d.tell : 'normal';
       if (sfxMode() === 'old' || d.bullet || d.hazard) {
@@ -1133,7 +1256,7 @@ export class AudioEngine {
     const beast = () => this.game.dragon?.kind !== 'duelist';
     on('dragon:wake', () => beast() && this.play('wake', this._atDragon()));
     on('dragon:roar', (d) => beast() && this.play('roar', this._atDragon({ strength: d.strength })));
-    on('dragon:windup', (d) => beast() && this.play('windup', this._atDragon({ name: d.name })));
+    on('dragon:windup', (d) => beast() && this.play('windup', this._atDragon({ name: d.name, fire: !!d.fire, dur: d.dur })));
     on('dragon:attack', (d) => {
       // a duelist's blow (duelist/brain.js; a fox's paper self): its weapon through the air
       // (told by its weapon: the wyrm's carries none; `?sfx=old`: a duelist's blade had no sound)
@@ -1174,7 +1297,7 @@ export class AudioEngine {
     // the fox's paper selves (ADR-147): a dry, quiet paper tear as one pops, a softer one as one tears
     // free (or burns into him at his change)
     on('dragon:clone', (d) => this.play('paperTear', { x: d?.x, z: d?.z, soft: d?.kind === 'spawn' || d?.by === 'mantle' }));
-    // Xin Yi, the One Who Woke (ADR-156): the guns, the Bend, the stop, deja vu, the hall rewriting
+    // Xin Yi, the Keeper of the Page (ADR-156): the guns, the Bend, the stop, deja vu, the hall rewriting
     // itself, the fall (the music drops to silence while he lies)
     on('dragon:shot', (d) => this.play('ironShot', this._atDragon({ heavy: !!d.heavy })));
     on('dragon:bend', () => this.play('bendWhoosh', this._atDragon()));
@@ -1219,6 +1342,7 @@ export class AudioEngine {
     });
     on('dragon:spell', (d) => {
       const n = d?.name;
+      // (and the False Saint's: `fs...`, falseSaint/fx.js _say; recipes in sfx.js's fs block)
       if (typeof n !== 'string' || !(n.startsWith('wj') || n.startsWith('fs')) || !SFX[n]) return;
       this.play(n, { x: num(d.x, 0), z: num(d.z, 0), dur: num(d.dur, 0) });
     });
@@ -1227,10 +1351,13 @@ export class AudioEngine {
       const o = { x: d.x, z: d.z, mat: d.mat, power: num(d.power, 0.5) };
       if (d.kind === 'chip') this.play('chip', o);
       else if (d.kind === 'wear') this.play('wear', o); // (a stage reached: quiet, not a crash)
-      else if (d.kind === 'burn') this.play('sizzle', o);
+      else if (d.kind === 'burn') this.play(d.mat === 'wood' ? 'treeCatch' : 'sizzle', o);
+      else if (d.kind === 'throw') this.play(d.mat === 'stone' ? 'stoneThrow' : 'crash', o);
       else if (d.kind === 'burnout') this.play('emberHiss', o);
       else this.play('crash', o);
     });
+    on('world:bell', (d) => this.play('cathedralBell', { x: d?.x, z: d?.z, power: num(d?.power, 1) }));
+    on('dragon:bell', (d) => this.play('cathedralBell', this._atDragon({ power: num(d?.power, 1) })));
     on('world:fire', (d) => this.play('sizzle', { x: d.x, z: d.z }));
     on('dragon:bite', () => this.play('bite', this._atDragon()));
     on('dragon:hurt', (d) => {

@@ -46,7 +46,7 @@ export function wjMotionNow() {
 //     the hero by most of a metre). Polished: the contact hand moved back onto that line (AIM, below).
 // (The Yank's fist is the spells file's: moves/spells.js `wjKeysP`, the same rule.)
 export const POLISH_OPTS = Object.freeze(['0', 'a']);
-/** THE CASTING HAND (`?wjCastHand=0|a|b`; moves/melee.js WjMelee._motionFrame): phase 1's Azure Draw and
+/** THE CASTING HAND (`?wjCastHand=0|a|b`; moves/melee.js WjMelee._motionFrame): phase 1's Draw and
  *  the Yank, cast with the right hand ('0' in its pocket, round 3's pin; 'a' out for the whole cast; 'b'
  *  out only for the pull / the flick, the last part of the windup). */
 export const CASTHAND_OPTS = Object.freeze(['0', 'a', 'b']);
@@ -133,7 +133,12 @@ function kicks(style) {
   // AXE: the leg swung up straight over his head (the red cue: held up there), the heel down through the road
   K.axe = {
     load: { yaw: 0.2, bY: -0.04, ...STAND_L(0.3), rF: [-0.4, 0.55, 0.3], rK: [-0.6, 0.2, 0.6] },
-    held: { yaw: -0.08, bY: -0.04, pitch: -0.2, spX: -0.06, ...STAND_L(0.2), rF: legOut(-0.08, -0.04, [-0.02, 0.86, 0.5]), rK: [0, 0, 1], rFy: -0.1 },
+    // (the knee faces up and back along the raised leg, the way a straight leg's knee turns as it swings up; it
+    //  said [0, 0, 1], which on a leg pointing up and forward bends it toward the ground: the owner, 2026-12-04, "it looks like
+    //  the leg broke and the feet is upside down"; and `flat` 0.2: at 1, his stance's, the rig kept the raised foot's sole level
+    //  with the ground, wrenched flat across the top of the leg, the toes pointing away; now it stays with the shin, the toes
+    //  up and back, and comes level again as the heel comes down)
+    held: { yaw: -0.08, bY: -0.04, pitch: -0.2, spX: -0.06, ...STAND_L(0.2), rF: legOut(-0.08, -0.04, [-0.02, 0.86, 0.5]), rK: [0, 0.5, -0.86], rFy: -0.1, flat: 0.2 },
     hit: { yaw: -0.04, bY: -0.26, pitch: 0.2, hdX: 0.12, lF: [0.15, ANK, -0.18], lK: [0.25, 0, 1], lFy: 0.2, rF: [-0.1, ANK + 0.02, 0.8], rK: [0, 0, 1], rFy: -0.1 },
   };
   // KNEE: the knee driven up into the belly, the body upright, the hands where the phase keeps them

@@ -46,6 +46,8 @@ export function defaultSettings() {
     muted: false,
     musicVol: 1,
     sfxVol: 1,
+    inGameMusic: false,
+    menuMusic: true,
     shakeScale: 1,
     showFps: false,
   };
@@ -76,6 +78,8 @@ export function sanitizeSettings(raw, base = defaultSettings()) {
     muted: typeof raw.muted === 'boolean' ? raw.muted : d.muted,
     musicVol: clamp01(musicRaw, d.musicVol),
     sfxVol: clamp01(sfxRaw, d.sfxVol),
+    inGameMusic: typeof raw.inGameMusic === 'boolean' ? raw.inGameMusic : d.inGameMusic,
+    menuMusic: typeof raw.menuMusic === 'boolean' ? raw.menuMusic : d.menuMusic,
     shakeScale: clamp01(shakeRaw, d.shakeScale),
     showFps: typeof raw.showFps === 'boolean' ? raw.showFps : d.showFps,
   };

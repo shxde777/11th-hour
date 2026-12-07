@@ -2,6 +2,7 @@ import { TELL } from '../../../combat/rules.js';
 import { compileClip, completeBeat, GUARD, FOLDED } from './poses.js';
 import { TUNING } from './tuning.js';
 import { makeRealise } from '../duelist/realise.js';
+import { registerReach } from '../../../combat/reach.js';
 import { X as ASC, CLIPS as ASC_CLIPS } from '../ascendant/moves.js';
 import { halKeys, halRefMoveOn, HOVER_REACT, flyReactKeys } from './motion.js';
 import { buildPace, paceCue, paceOn } from './pace.js';
@@ -128,9 +129,9 @@ export const MOVES = {
     label: 'The Stare', phase: 1, weight: [1.5, 1.0, 0.45], cooldown: 7, band: [2.5, 14], recovery: 0.6, cat: 'ranged',
     beats: [glareBeat('stare', B)],
   },
-  /** Red Glare: lit at the cue, swept level at the waist across the plaza (red: roll, cover, or be close). */
+  /** White Glare: lit at the cue, swept level at the waist across the plaza (red: roll, cover, or be close). */
   redGlare: {
-    label: 'Red Glare', phase: 1, weight: [1.2, 1.1, 0.5], cooldown: 8, band: [2.4, 16], recovery: 0.65, cat: 'ranged',
+    label: 'White Glare', phase: 1, weight: [1.2, 1.1, 0.5], cooldown: 8, band: [2.4, 16], recovery: 0.65, cat: 'ranged',
     beats: [glareBeat('sweep', R)],
   },
   /** Fly-By: he backs off down the street and comes through at chest height (a parry: the crash). */
@@ -358,3 +359,6 @@ export function realise(name, phase = 1, rnd = Math.random, opts = null) {
 
 /** The guard pose (for tools). */
 export { GUARD };
+
+// THE REACH (combat/reach.js, ADR-304): the beats its move data mends (reachTuning.js), every table built above
+registerReach('city', MOVES);

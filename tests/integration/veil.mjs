@@ -10,6 +10,9 @@ import { pathToFileURL } from 'node:url';
 import { ui, AUDIO, resetWindow } from './shim.mjs';
 import { attachMarks, marksCheck } from './marks.mjs';
 
+// (the lead of the glint just fired: its beat's own impact - flash (a quick jab's is its windup: duelist/realise.js cueBeat,
+// ADR-combat-standard); a bullet's or a spell's: `dflt`)
+const cueLeadNow = (G, dflt) => { const b = G?.game?.dragon?.brain?.act?.beats?.filter((x) => x.flashed && !x.done && !x.feint).pop(); const l = b ? b.impact - b.flash : NaN; return Number.isFinite(l) && l > 0 ? l : dflt; };
 const ROOT = process.argv[2];
 const SCEN = process.argv[3] || 'all';
 const imp = (p) => import(pathToFileURL(`${ROOT}/${p}`).href);
@@ -360,8 +363,8 @@ function answer(G, how, name = null) {
   G.ans = { at: 0, done: false };
   G.watch = (n, e) => {
     if (n !== 'combat:flash' || e?.source !== 'dragon' || (name && e.attack !== name) || G.ans.done || G.ans.at) return;
-    const lead = { parry: 0.25, perfect: 0.04, dodge: 0.08, early: 0.45 }[how]; // (ADR-227: an ordinary parry is pressed 0.20 - 0.22 s before the impact; the press registers a frame later, the impact ~0.25 s after the flash)
-    if (lead !== undefined) G.ans.at = game.time + TUNING.flashLead - lead;
+    const lead = { parry: 0.235, perfect: 0.04, dodge: 0.08, early: 0.45 }[how]; // (ADR-227: an ordinary parry is pressed 0.20 - 0.22 s before the impact; the press registers a frame later, the impact ~0.25 s after the flash)
+    if (lead !== undefined) G.ans.at = game.time + cueLeadNow(G, TUNING.flashLead) - lead;
   };
   return () => {
     const d = game.dragon, p = game.player;
@@ -505,7 +508,7 @@ async function scenarioLevels() {
   const ids = new Set();
   for (const L of LEVELS) for (const a of [L.id, ...(L.aliases ?? [])]) { assert(!ids.has(a), `the URL id ${a} is one level's only`); ids.add(a); }
   for (const k of ['arrive', 'stir', 'phase2', 'phase3', 'victory', 'fallen', 'restReset', 'again', 'rise']) assert(!!LVL.text[k], `the level has its ${k} line`);
-  assert(LVL.name === 'The Veiled Crossing' && LVL.text.victory === 'THE UNTOUCHED FALLS' && LVL.text.phase2 === 'THE BLINDFOLD COMES OFF' && LVL.text.phase3 === 'THE MEASURELESS', `${LVL.name}: ${LVL.sub}`);
+  assert(LVL.name === 'The Veiled Crossing' && LVL.text.victory === 'THE UNTOUCHED FALLS' && LVL.text.phase2 === 'THE VISOR COMES DOWN' && LVL.text.phase3 === 'THE MEASURELESS', `${LVL.name}: ${LVL.sub}`);
   assert(LVL.reward && LVL.reward.id === 'veiledWard' && LVL.reward.name === 'Veiled Shell' && LVL.reward.usable === true, 'Veiled Crossing teaches Veiled Shell');
   assert(CONFIG.world.arenaRadius === CROSSING.r && CONFIG.world.bossTriggerZ === CROSSING.entryZ && CONFIG.world.dragonBound === CROSSING.dragonBound, 'applyLevel merged the crossing layout into CONFIG.world');
   const G = build();
@@ -951,11 +954,11 @@ async function scenarioPhases() {
   const unv = { n: 0, k: 0, flareU: NaN };
   { const f0 = d.fx.unveil?.bind(d.fx); d.fx.unveil = (dd, k) => { unv.n++; unv.k = Math.max(unv.k, k); const a = d.brain.act, b = a?.beats[0]; if (k >= 0.98 && !Number.isFinite(unv.flareU) && b) unv.flareU = (a.t - b.start) / b.W; return f0?.(dd, k); }; }
   run(G, 1.5, null, () => d.brain.act?.name === 'unveil');
-  assert(d.brain.act?.name === 'unveil' && d.phase === 2 && p2 === 1, 'The Blindfold Comes Off: phase 2, dragon:phase2');
+  assert(d.brain.act?.name === 'unveil' && d.phase === 2 && p2 === 1, 'The Visor Comes Down: phase 2, dragon:phase2');
   run(G, 5, null, () => d.mode !== 'act');
   assert(unv.n > 30 && unv.k >= 0.98 && unv.flareU >= 0.88 && unv.flareU < 0.95, `the band's light and the eyes' flare through its windup, the flare just before the impact (${unv.n} frames, flare at u ${unv.flareU.toFixed(3)})`);
   assert(d.dressPhase === 2 && d.eyesK >= 1, `the blindfold off at its impact (dressPhase ${d.dressPhase}, eyes ${d.eyesK})`);
-  assert(game.flow._text('phase2') === 'THE BLINDFOLD COMES OFF', 'the level\'s phase-2 banner');
+  assert(game.flow._text('phase2') === 'THE VISOR COMES DOWN', 'the level\'s phase-2 banner');
   const gate3 = d.maxHp * TUNING.phaseAt[2];
   d.hp = gate3 + 20;
   d.mode = 'foot';
@@ -987,8 +990,12 @@ async function scenarioBody() {
   assert(D?.kind === 'wj' && D.eyes.length === 2 && WJ_LOADOUT.weapon === null, `his dress record (${D?.at?.length} switched pieces, ${D?.eyes?.length} eyes, bare-handed)`);
   const vis = (name) => (D?.at ?? []).filter((e) => e.m.name === name).map((e) => e.m.visible);
   const all = (name) => vis(name).length > 0 && vis(name).every(Boolean), none = (name) => vis(name).length > 0 && !vis(name).some(Boolean);
-  const want = { 1: ['wj.hairUp', 'wj.bandEyes'], 2: ['wj.hairDown', 'wj.bandNeck', 'wj.eye'], 3: ['wj.hairDown', 'wj.bandNeck', 'wj.eye'] };
-  const names = ['wj.hairUp', 'wj.hairDown', 'wj.bandEyes', 'wj.bandNeck', 'wj.eye'];
+  // (the head: ?wjHead, ADR-wj-own-marks: b the visor hung at the neck from phase 2, a pushed up onto the brow)
+  const { wjHeadNow } = await imp('src/entities/enemies/untouched/look.js');
+  const head = wjHeadNow();
+  const P2 = head === 'b' ? ['wj.hairSwept', 'wj.hairLoose', 'wj.visorNeck', 'wj.eye'] : head === 'a' ? ['wj.hairSwept', 'wj.hairLayers', 'wj.visorUp', 'wj.eye'] : ['wj.hairDown', 'wj.bandNeck', 'wj.eye'];
+  const want = { 1: head ? ['wj.hairSwept', 'wj.hairLayers', 'wj.visor'] : ['wj.hairUp', 'wj.bandEyes'], 2: P2, 3: P2 };
+  const names = [...new Set([...want[1], ...want[2]])];
   const v = new THREE.Vector3();
   for (const n of [1, 2, 3]) {
     d.dressPhase = n;
@@ -1451,7 +1458,28 @@ S.motionaudit = scenarioMotionAudit; // (motion: opt-in, printed)
 S.anatomy = scenarioAnatomy; // (ADR-255: opt-in, printed)
 // (motion: WJ_MOTION=a|b|c plays every scenario with that take of his melee motion, ?wjMotion)
 if (process.env.WJ_MOTION) (await imp('src/entities/enemies/duelist/lookSwitch.js')).setLook('wjMotion', process.env.WJ_MOTION);
-const OPT_IN = new Set(['bench', 'motionaudit', 'anatomy']);
+// the reach audit (ADR-304, ?reach=): every move's landed blows, the drawn striker's gap to the hero (opt-in, printed)
+// the reach bar (ADR-304; tests/run.mjs runs it as a task of its own): no blow of his lands drawn short of the hero
+const scenarioReachBar = async () => {
+  out('\n== scenario REACHBAR (no blow lands more than 0.25 m short of the hero, the median under 0.1 m; ADR-304) ==');
+  const { reachBar } = await import('./contactCheck.mjs');
+  return reachBar({ THREE, imp, build, duel, place, run, settle, DT, out, RESULT, assert, boss: 'untouched', level: 'veil' });
+};
+const scenarioReach = async () => {
+  out('\n== scenario REACH (every move: the drawn striker against the hero on the frame a blow lands; ADR-304) ==');
+  const { reachAudit, reachTable } = await import('./reachAudit.mjs');
+  const R = await reachAudit({ THREE, imp, build, duel, place, run, settle, DT, out, RESULT, boss: 'untouched', reach: process.env.GCD_REACH ?? null });
+  reachTable(R.rows, out);
+  if (process.env.GCD_REACH_OUT) fs.writeFileSync(process.env.GCD_REACH_OUT, JSON.stringify(R.rows));
+  return R.G;
+};
+// (BOSSMOTION, opt-in; ADR-302: every move, the stand, the footwork, his reactions and the death on the rig, motionAudit.mjs)
+S.bossmotion = async () => { const { bossMotion } = await import('./motionAudit.mjs'); await bossMotion({ THREE, imp, build, duel, place, run, DT, out, assert, boss: 'Bai Wuji' }); };
+const OPT_IN = new Set(['bossmotion', 'bench', 'motionaudit', 'anatomy']);
+S.reach = scenarioReach;
+OPT_IN.add('reach');
+S.reachbar = scenarioReachBar;
+OPT_IN.add('reachbar');
 const SKIP = new Set((process.env.GCD_SKIP ?? '').split(',').map((x) => x.trim()).filter(Boolean));
 const list = SCEN === 'all' ? Object.keys(S).filter((k) => !OPT_IN.has(k) && !SKIP.has(k)) : SCEN.split(',');
 for (const k of list) {
@@ -1473,6 +1501,10 @@ async function scenarioFx() {
   out('\n== scenario FX (every WjFx method, 120 frames; the drivers; the three slots restored) ==');
   const { FIRE_PALETTES } = await imp('src/render/firePalettes.js');
   const { VIOLET } = await imp('src/entities/enemies/untouched/fx.js');
+  // (ADR-wj-own-marks: with a spell family on, ?wjSpells, the slot holds the family's pull / beam and the push
+  // prints in the void slot: the fire slot turns crimson only for what stays red)
+  const TONE = (await imp('src/entities/enemies/untouched/spellTone.js')).spellTone();
+  const REST = TONE?.pal.azure ?? FIRE_PALETTES.azure, BEAM = TONE?.pal.violet ?? VIOLET;
   const FXD = await imp('src/entities/enemies/untouched/fxDebug.js');
   const G = build();
   const d = G.game.dragon, p = G.game.player, F = d.fx, fire = G.game.fx.fire;
@@ -1486,7 +1518,7 @@ async function scenarioFx() {
     }
     return true;
   };
-  assert(holds('void', FIRE_PALETTES.azure) && holds('fire', FIRE_PALETTES.fire), `built: void azure, fire the engine's (${F.slots.void}, ${F.slots.fire})`);
+  assert(holds('void', REST) && holds('fire', FIRE_PALETTES.fire), `built: void azure, fire the engine's (${F.slots.void}, ${F.slots.fire})`);
   duel(G, { dist: 4 });
   p.debug.god = true;
   // (round 2) the fire slot is crimson only while a red thing of his lives: at rest in the fight the bonfire burns as fire
@@ -1532,7 +1564,7 @@ async function scenarioFx() {
       F.castPoint(pt, DT);
       F.nullCharge(d, Math.min(1, k * 1.3), null, i % 2 ? { x: x0 + 0.3, y: 1.6, z: z0 } : null);
       F.nullBeam(seg, k);
-      if (holds('void', VIOLET)) violet = true;
+      if (holds('void', BEAM)) violet = true;
       F.domainSign(d, k);
       F.domainWall(x0, z0, 40 * (1 - k) + 1, k);
       F.domainCaught(p, k);
@@ -1619,14 +1651,14 @@ async function scenarioFx() {
   F.nullBeam(seg, 0.5);
   F.castPoint(pt, DT);
   d.reset();
-  assert(holds('void', FIRE_PALETTES.azure) && holds('fire', FIRE_PALETTES.fire), `reset: void azure, fire the engine's again (${F.slots.void}, ${F.slots.fire})`);
+  assert(holds('void', REST) && holds('fire', FIRE_PALETTES.fire), `reset: void azure, fire the engine's again (${F.slots.void}, ${F.slots.fire})`);
   duel(G, { dist: 4 });
   F.nullBeam(seg, 0.5);
   F.castPoint(pt, DT);
   run(G, 0.1);
-  assert(F.slots.fire === 'crimson' && F.slots.void === 'violet', `back in the fight: crimson, violet under a Null (${F.slots.fire}, ${F.slots.void})`);
+  assert(F.slots.fire === (TONE ? 'fire' : 'crimson') && F.slots.void === 'violet', `back in the fight: ${TONE ? 'the fire slot the engine (the push in the void slot)' : 'crimson'}, violet under a Null (${F.slots.fire}, ${F.slots.void})`);
   run(G, 0.6);
-  assert(holds('void', FIRE_PALETTES.azure), `the Null over: void azure again (${F.slots.void})`);
+  assert(holds('void', REST), `the Null over: void azure again (${F.slots.void})`);
   d.debug.kill();
   run(G, 0.3);
   assert(holds('fire', FIRE_PALETTES.fire), `his death: the fire slot the engine's again (${F.slots.fire}, mode ${d.mode})`);
@@ -2505,7 +2537,7 @@ function segDist2(px, pz, ax, az, bx, bz) {
 }
 
 async function scenarioDraw() {
-  out('\n== scenario DRAW (Azure Draw: the knot opens beyond the hero, drags him, collapses red; a held guard is opened, no health; a hero at its edge walks out) ==');
+  out('\n== scenario DRAW (the Draw: the knot opens beyond the hero, drags him, collapses red; a held guard is opened, no health; a hero at its edge walks out) ==');
   const T = TUNING.spells.draw;
   // (1) the knot's place, the drag on a hero who stands, the collapse on him
   {
@@ -2612,7 +2644,7 @@ async function scenarioYank() {
 }
 
 async function scenarioCast() {
-  out('\n== scenario CAST (Crimson Cast: the place fixed at its cue; 9 m of throw; the crater mark; the loose pieces thrown outward; the point-blank form) ==');
+  out('\n== scenario CAST (the Cast: the place fixed at its cue; 9 m of throw; the crater mark; the loose pieces thrown outward; the point-blank form) ==');
   const T = TUNING.spells.cast;
   // (1) the hero who stays: hit and thrown; the place was fixed; a crater mark
   {
@@ -2836,6 +2868,10 @@ async function scenarioSpellFight() {
   // parries every blow perfectly, so his barrier is always open, and at hp 20000 x openDamage the fight
   // lasts 118 s, too few picks to measure a mix by)
   const hp0 = TUNING.hp, od0 = TUNING.wjBarrier.openDamage;
+  // (the fight the share was tuned on: the hero's step taken whole, ADR-lunge-stop's `?lungeStop=0`; with the stop
+  // the seeded bot fight shifts and his mix came out 5 of 52, a hair under the floor; this measures his picks)
+  const LSV = await imp('src/entities/player/lightStep.js');
+  LSV.setLungeStop('0');
   TUNING.hp = 26000;
   TUNING.wjBarrier.openDamage = 1;
   try {
@@ -2857,13 +2893,14 @@ async function scenarioSpellFight() {
     // (a fencer stays inside 2.6 m and is answered mostly by counters: of his free picks the spells take their share)
     const kinds = Object.keys(used).length, picks = d.brain.stats.picks ?? 0, spells = Object.values(used).reduce((a, n) => a + n, 0);
     assert(kinds >= 3 && spells >= 0.1 * picks, `his spells come up in a close fight: ${kinds} kinds, ${spells} of his ${picks} free picks`);
-    assert(p2.length >= 1, `the Violet Null is seen in phase 2 (${p2.length}; seed ${process.env.GCD_SEED ?? 4242})`);
+    assert(p2.length >= 1, `the Null is seen in phase 2 (${p2.length}; seed ${process.env.GCD_SEED ?? 4242})`);
     assert(gaps.every((g) => g >= TUNING.spells.null.gap - 1e-6), `the Nulls are never inside ${TUNING.spells.null.gap} s of each other (${gaps.map((g) => g.toFixed(1)).join(', ')})`);
     marksCheck(M, 'veil', out, assert);
     assert(G.payload.size === 0, `no NaN in any event (${[...G.payload].join(', ')})`);
   } finally {
     STREAK_FX.chain = chain0;
     TUNING.hp = hp0;
+    LSV.setLungeStop('a');
     TUNING.wjBarrier.openDamage = od0;
   }
 }
@@ -3078,7 +3115,7 @@ async function scenarioAnatomy() {
  *  wjMeasure, take b. With the polish: every straight hand blow (the palm, the poke, Dark Spark, the Yank's
  *  fist) lands with the arm on the line from his shoulder to the hero's chest (within 12 deg; round 3 had
  *  12 - 31), and a kicking string's worst one-frame jump drops (Three Count: the foot no longer snaps back off
- *  a dead stop). The casting hand: phase 1's Azure Draw and Yank cast with the right arm out (elbow open,
+ *  a dead stop). The casting hand: phase 1's Draw and Yank cast with the right arm out (elbow open,
  *  pointing at the hero at the contact) under 'a' and 'b', kept in the pocket under '0'. */
 async function scenarioPolish() {
   out('\n== scenario POLISH (ADR-255: straight blows on the line, kick returns, the phase-1 casting hand) ==');

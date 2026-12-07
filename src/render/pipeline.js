@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
-import { FS_VERT, HERO_PARTS, LAYER_CASTER, LAYER_CASTER_RIGID, RIGID_VERT_GLSL } from './shaderLib.js';
+import { FS_VERT, HERO_PARTS, LAYER_CASTER, LAYER_CASTER_RIGID, LAYER_WATER, RIGID_VERT_GLSL, shadowPcfMode } from './shaderLib.js';
 import { rigidBones } from './rigidBatch.js';
 import {
   createGridAtlas,
@@ -36,7 +36,7 @@ const CUT_SLOTS = 2;
 //      depth                                                                -> compRT
 //   5. bloom + tone map + grade + vignette + feedback overlays             -> screen
 
-export { LAYER_CASTER, LAYER_CASTER_RIGID };
+export { LAYER_CASTER, LAYER_CASTER_RIGID, LAYER_WATER };
 
 /**
  * The letters follow the zoom (?zoomArt=a|b|c, read once at load; CONFIG.camera.zoomArt): b (the
@@ -52,6 +52,19 @@ export const ZOOM_ART = (() => {
     return 'b';
   }
 })();
+
+/** Wyrm ASCII source tap counts (`?wyrmTaps=16|9|4`, ADR-adaptive-shadows): `'16'` (4x4, default), `'9'` (3x3), `'4'` (reuse 2x2). */
+export const WYRM_TAPS_MODES = Object.freeze(['16', '9', '4']);
+export function wyrmTapsFromSearch(search = globalThis.location?.search ?? '') {
+  try {
+    const q = new URLSearchParams(search ?? '');
+    const v = q.get('wyrmTaps') ?? q.get('wyrmtaps');
+    return v === '4' || v === '9' ? v : '16';
+  } catch {
+    return '16';
+  }
+}
+const wyrmTapsValue = (m) => (m === '4' ? 0 : m === '9' ? 2 : 1);
 /** World radius (m) round the hero's screen point inside which the art pass draws his dark halo. */
 const HERO_HALO_R = 2.1;
 /** World half-size (m) of the box round his screen point that holds the whole drawn hero: his reach, the cloak, a leap. */
@@ -136,31 +149,96 @@ export class Pipeline {
     this.seenRT.scissorTest = true; // only the box round the hero is ever cleared and drawn
     /** The object printed through what covers it (setSeenThrough), or null. */
     this.seenRoot = null;
+    this.seenHold = 0; // frames the seen-through pass stays off (a boss's piece coming down on him; destructibles _holdSeen)
     // The pass draws the hero a second time (a draw per material), so it only runs while a PROBE
     // finds something in front of him: one quad over his torso's screen rect, depth-tested against
     // the scene inside an occlusion query (_seenProbe). The answer comes a frame or two later;
     // `hold` counts the frames the pass still runs after the last yes. `off`: no usable queries
     // (or no GL context: the headless tests), the pass then runs every frame.
     this.seenGate = { gl: null, query: null, pending: false, age: 0, hold: 0, off: false };
-    // (a restored GL context: the query object is gone, start over)
-    renderer.domElement?.addEventListener?.('webglcontextrestored', () => {
+    this._contextLost = false;
+    this._onContextLost = (e) => {
+      e?.preventDefault?.();
+      this._contextLost = true;
+    };
+    this._onContextRestored = () => {
+      this._contextLost = false;
       const G = this.seenGate;
       G.gl = G.query = null;
       G.pending = false;
-    });
+      G.age = 0;
+      G.hold = 0;
+      G.off = false;
+      this._clipTagged = new WeakSet();
+      this.shadowCache?.reset?.();
+      if (this.U?.uGlyphAtlas?.value) this.U.uGlyphAtlas.value.needsUpdate = true;
+      if (this.U?.uScorch?.value) this.U.uScorch.value.needsUpdate = true;
+      if (this.waterPlaneY !== null) this._resizeWaterTargets();
+      this.onContextRestored?.();
+    };
+    renderer.domElement?.addEventListener?.('webglcontextlost', this._onContextLost);
+    renderer.domElement?.addEventListener?.('webglcontextrestored', this._onContextRestored);
     this.compRT = rt();
     this.brightRT = rt();
     this.blur = [rt(), rt(), rt(), rt()];
+
+    // --- Phase 1B Planar Water Reflections (lazy-sized only when a level registers waterPlaneY)
+    this.waterPlaneY = null;
+    this.reflectionQuality = 'high'; // 'high' | 'low' | 'off'
+    this.reflCam = new THREE.PerspectiveCamera();
+    this.reflCam.layers.set(0);
+    this.reflectionRT = rt({ depthBuffer: true });
+    this.depthCopyRT = new THREE.WebGLRenderTarget(1, 1, {
+      type: THREE.UnsignedByteType,
+      minFilter: THREE.NearestFilter,
+      magFilter: THREE.NearestFilter,
+      depthTexture: new THREE.DepthTexture(1, 1),
+    });
+    this._reflFwd = new THREE.Vector3();
+    this._reflTarget = new THREE.Vector3();
+    this._reflBias = new THREE.Matrix4().set(
+      0.5, 0, 0, 0.5,
+      0, 0.5, 0, 0.5,
+      0, 0, 0.5, 0.5,
+      0, 0, 0, 1,
+    );
+    this._grassRef = undefined;
+    this._clipTagged = new WeakSet();
+    this.uWaterRefl = {
+      tRefl: { value: this.reflectionRT.texture },
+      tSceneDepth: { value: this.depthCopyRT.depthTexture },
+      uReflMatrix: { value: new THREE.Matrix4() },
+      uReflOn: { value: 0 },
+      uDepthReady: { value: 0 },
+      uInvViewProj: { value: new THREE.Matrix4() },
+      uNear: { value: 1 },
+      uFar: { value: 200 },
+      uRes: { value: new THREE.Vector2(1, 1) },
+    };
 
     // --- shadows
     const S = CONFIG.render.shadowSize;
     /** Live shadow map size in texels (setShadowSize; the quality presets' `shadow`). */
     this.shadowSize = S;
+    this.shadowPcf = shadowPcfMode();
+    const shadowDepth = new THREE.DepthTexture(S, S);
+    if (this.shadowPcf === 'hw') {
+      shadowDepth.compareFunction = THREE.LessEqualCompare;
+      shadowDepth.minFilter = THREE.LinearFilter;
+      shadowDepth.magFilter = THREE.LinearFilter;
+    }
     this.shadowRT = new THREE.WebGLRenderTarget(S, S, {
-      depthTexture: new THREE.DepthTexture(S, S),
+      depthTexture: shadowDepth,
       minFilter: THREE.NearestFilter,
       magFilter: THREE.NearestFilter,
     });
+    if (this.shadowPcf === 'hw' && typeof renderer.setRenderTarget === 'function' && renderer.getContext?.()) {
+      // initialise the depth texture on the GPU before warmDraw() binds uShadowMap as sampler2DShadow
+      const prev = renderer.getRenderTarget?.() ?? null;
+      renderer.setRenderTarget(this.shadowRT);
+      renderer.clearDepth?.();
+      renderer.setRenderTarget(prev);
+    }
     const E = CONFIG.render.shadowExtent;
     this.shadowCam = new THREE.OrthographicCamera(-E, E, E, -E, 1, 320);
     this.shadowCam.layers.set(LAYER_CASTER);
@@ -205,7 +283,14 @@ export class Pipeline {
     this.zoomLadder = [];
     this.zoomStep = 0;
     this._zoomHs = [];
+    // Persistent atlas caches across setSize() calls: stepping DPR up/down mid-fight (AUTO quality)
+    // reuses already-rasterized & GPU-uploaded glyph atlases instead of stalling (ADR-317).
+    this._wyrmAtlasCache = new Map();
     this._gridCache = new Map();
+    this._heroAtlasCache = new Map();
+    this._zoomOnlyStep0 = false;
+    this._lastGridCell = null;
+    this.wyrmTaps = wyrmTapsFromSearch(globalThis.location?.search ?? '');
     // the hero's own, finer grid: a 3x3 micro-font in square 4x4 cells (x2 from 2160 px tall): the
     // reference's dot matrix, and ~28 rows of it down his figure at the game camera
     this.heroCell = new THREE.Vector2(4, 4);
@@ -251,6 +336,9 @@ export class Pipeline {
         // letters on every screen and at every camera distance; uSelfBox = the box round his
         // screen point that holds him (xy centre px, z half-size px, w = 1 once it is known)
         tSelfArt: { value: null },
+        tMonoArt: { value: null },
+        uMonoCols: { value: 42 },
+        uMonoRampCount: { value: 36 },
         // a human boss printed the hero's way (ADR-194; main.js sets it from ?bossPrint=, 0 = as before):
         // x his ink lines found per font pixel (the hero's blocky strokes, not a hairline), y the
         // player's part tables (HERO_SELF: the dotted cloth rim round his plates too), z his ink lines at
@@ -262,6 +350,16 @@ export class Pipeline {
         uArmoryAscii: { value: 0 },
         uArmoryCols: { value: 42 },
         uArmoryRampCount: { value: 36 },
+        uHeroStyle: { value: 0 },
+        uCinemaMat: U.uCinemaMat ?? { value: 0 },
+        uCinemaHero: U.uCinemaHero ?? { value: 0 },
+        uHeroEnchant: U.uHeroEnchant ?? { value: new THREE.Vector4(0, 0, 0, 0) },
+        // conservative screen-pixel AABBs (minX, minY, maxX, maxY) and presence flags for human bosses
+        // and FLAG.ART creatures (wyrm, FoxSpirit, dragon-look bosses); set per frame in _updateActorBoxes
+        uBossBox: { value: new THREE.Vector4(-1e9, -1e9, 1e9, 1e9) },
+        uWyrmBox: { value: new THREE.Vector4(-1e9, -1e9, 1e9, 1e9) },
+        uHasHumanBoss: { value: 1 },
+        uHasWyrm: { value: 1 },
         uHeroCount: { value: 29 }, // glyphs in the hero atlas (sparse → dense), set in setSize
         uHeroCols: { value: 29 }, // hero atlas columns
         // The hero as INK-LINE ART on a DOT MATRIX (the owner's reference): thin ink lines where his
@@ -414,7 +512,7 @@ export class Pipeline {
         // letter TIER comes from the average of its source, so it does not flip between bright and
         // dark letters as scale rims cross its four point samples (0 = off); each letter pixel still
         // takes uWyrmTone.w of its own source pixel, which is what draws the scale edges through it
-        uWyrmTaps: { value: 1 },
+        uWyrmTaps: { value: wyrmTapsValue(this.wyrmTaps) },
         // ---- background props (FLAG.ART_PROP, ADR-100): printed like the wyrm, in its letters and
         // its cell, with their own tone. uPropTone: x brightest letter, y gamma, z value below which
         // a cell prints nothing (0: EVERY cell of an object prints a letter), w own-pixel share.
@@ -488,6 +586,17 @@ export class Pipeline {
         uniform float uArmoryAscii;
         uniform float uArmoryCols;
         uniform float uArmoryRampCount;
+        uniform sampler2D tMonoArt;
+        uniform float uMonoCols;
+        uniform float uMonoRampCount;
+        uniform float uHeroStyle;
+        uniform float uCinemaMat;
+        uniform float uCinemaHero;
+        uniform vec4 uHeroEnchant;
+        uniform vec4 uBossBox;
+        uniform vec4 uWyrmBox;
+        uniform float uHasHumanBoss;
+        uniform float uHasWyrm;
         uniform float uHeroCount;
         uniform float uHeroCols;
         uniform vec4 uHeroInk;
@@ -643,12 +752,14 @@ export class Pipeline {
         // 0 nothing of its; 1 a prop printed in the wyrm's letters (as before the switches); 2 the dragon print (a
         // source that carries its tone, a prop under ?dpProps, a tree of the screen grid under ?dpTrees)
         float propKind(float a) {
+          if (uCinemaMat > 0.5 && a > 0.825 && a < 0.945) return 3.0;
           if (a > 0.555 && a < uDpTone.z) return 2.0;
           if (a > uDpLeaf.x - 0.005 && a < uDpLeaf.x + uDpLeaf.y + 0.005) return 2.0;
           if (a > 0.555 && a < 0.585) return uDpOn.x > 0.5 ? 2.0 : 1.0;
           if (uDpOn.y > 0.5 && (abs(a - 0.6) < 0.012 || a > 0.95)) return 2.0;
           return 0.0;
         }
+        bool dpBarkA(float a) { return uCinemaMat > 0.5 && a > 0.825 && a < 0.945; }
         // a crown's leaves (their own window, uDpLeaf; the screen grid's FLAG.LEAF): no outline, a ragged edge
         bool dpLeafA(float a) { return (a > uDpLeaf.x - 0.005 && a < uDpLeaf.x + uDpLeaf.y + 0.005) || abs(a - 0.6) < 0.012; }
 
@@ -927,14 +1038,14 @@ export class Pipeline {
           vec3 avgCol = sumCol / hits;
           vec3 toneCol = mix(avgCol, maxCol, 0.28);
           float cellLum = luma(toneCol);
-          if (cellLum < 0.024) {
+          if (cellLum < 0.008) {
             gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
             return true;
           }
-          float v = pow(clamp(cellLum * 1.32, 0.0, 1.0), 0.74);
+          float v = pow(clamp(cellLum * 1.42, 0.0, 1.0), 0.72);
           float h = hash12(cell + 17.3);
           float idx = clamp(floor(v * (uArmoryRampCount - 1.0) + (h - 0.5) * 1.4 + 0.5), 1.0, uArmoryRampCount - 1.0);
-          if (hits <= 10.5 && luma(maxCol) < 0.78 && cellLum > 0.04) {
+          if (hits <= 10.5 && luma(maxCol) < 0.82 && cellLum > 0.025) {
             float ax = abs(hx), ay = abs(hy);
             if (ax > ay * 2.1) idx = hx > 0.0 ? uArmoryRampCount : uArmoryRampCount + 1.0;
             else if (ay > ax * 2.1) idx = uArmoryRampCount + 5.0;
@@ -945,12 +1056,12 @@ export class Pipeline {
           float gMask = smoothstep(0.05, 0.45, texture2D(tSelfArt, guv).a);
           vec4 pix = texture2D(tScene, clamp(px / uRes, vec2(0.0005), vec2(0.9995)));
           vec3 pixCol = (pix.a > 0.42 && pix.a < 0.45) ? pix.rgb : toneCol;
-          vec3 rawCol = mix(toneCol, pixCol, 0.35);
+          vec3 rawCol = mix(toneCol, pixCol, 0.38);
           float peakC = max(rawCol.r, max(rawCol.g, rawCol.b));
-          vec3 outCol = rawCol * mix(1.42, 1.0, smoothstep(0.25, 0.9, peakC));
-          float seam = (aMax - aMin > 0.0004) ? 0.78 : 1.0;
-          outCol = min(outCol * seam, vec3(1.28));
-          gl_FragColor = vec4(outCol * gMask, 1.0);
+          vec3 outCol = rawCol * mix(1.48, 1.0, smoothstep(0.25, 0.9, peakC));
+          float seam = (aMax - aMin > 0.00025) ? 0.74 : 1.0;
+          outCol = min(outCol * seam, vec3(1.34));
+          gl_FragColor = vec4(mix(outCol * 0.045, outCol, gMask), 1.0);
           return true;
         }
 
@@ -963,6 +1074,57 @@ export class Pipeline {
           vec3 hsum = vec3(0.0);
           float hhits = 0.0, dN = 1e9, aN = 0.0;
           vec4 hin = vec4(0.0); // which of the 4 samples hit the hero (the in-cell silhouette direction)
+          bool useMono = uHeroStyle > 1.5 && uHeroStyle < 2.5 && (gSelf || uCinemaMat > 0.5);
+          if (useMono) {
+            // Style C: Gameplay Monospace — uses crisp ARMORY monospace characters clipped tightly to
+            // the character silhouette so vegetation and depth occlusion stay seamless with zero black halo box.
+            vec2 localM = clamp((px - hbase) / gCell, 0.0, 1.0);
+            vec2 pixUv = clamp(px / uRes, vec2(0.0005), vec2(0.9995));
+            vec4 pixS = texture2D(tScene, pixUv);
+            bool pixOnSelf = isWho(pixS.a);
+            vec3 mSum = vec3(0.0), mMax = vec3(0.0);
+            float mHits = 0.0, mxOff = 0.0, myOff = 0.0;
+            for (int j = 0; j < 4; j++) {
+              for (int i = 0; i < 4; i++) {
+                vec2 suv = clamp((hbase + (vec2(float(i), float(j)) + 0.5) * 0.25 * gCell) / uRes, vec2(0.0005), vec2(0.9995));
+                vec4 ss = texture2D(tScene, suv);
+                if (isWho(ss.a)) {
+                  mHits += 1.0;
+                  mSum += ss.rgb;
+                  mMax = max(mMax, ss.rgb);
+                  mxOff += float(i) - 1.5;
+                  myOff += float(j) - 1.5;
+                }
+              }
+            }
+            if (mHits >= 2.0 && (pixOnSelf || mHits >= 10.0)) {
+              vec3 mAvg = mSum / mHits;
+              vec3 mTone = mix(mAvg, mMax, 0.3);
+              float mLum = luma(mTone);
+              float mv = pow(clamp(mLum * 1.48, 0.0, 1.0), 0.72);
+              float mh = hash12(hcell + 19.7);
+              float mIdx = clamp(floor(mv * (uMonoRampCount - 1.0) + (mh - 0.5) * 1.2 + 0.5), 1.0, uMonoRampCount - 1.0);
+              if (mHits <= 10.5 && luma(mMax) < 0.8 && mLum > 0.03) {
+                float ax = abs(mxOff), ay = abs(myOff);
+                if (ax > ay * 2.1) mIdx = mxOff > 0.0 ? uMonoRampCount : uMonoRampCount + 1.0;
+                else if (ay > ax * 2.1) mIdx = uMonoRampCount + 5.0;
+                else if (mxOff * myOff < 0.0) mIdx = uMonoRampCount + 2.0;
+                else mIdx = uMonoRampCount + 3.0;
+              }
+              float mMask = smoothstep(0.08, 0.48, texture2D(tMonoArt, vec2((mIdx + localM.x) / uMonoCols, localM.y)).a);
+              vec3 mRaw = pixOnSelf ? mix(mTone, pixS.rgb, 0.42) : mTone;
+              float mPeak = max(mRaw.r, max(mRaw.g, mRaw.b));
+              vec3 mCol = mRaw * mix(1.45, 1.0, smoothstep(0.3, 0.9, mPeak));
+              vec3 backing = pixOnSelf ? mCol * 0.07 : pixS.rgb * 0.28;
+              vec3 resM = mix(backing, mCol, mMask);
+              if (gSelf && (seenAt(px) || seenAt(hbase + 0.5 * gCell))) {
+                float sl = max(resM.r, max(resM.g, resM.b));
+                resM = uSeenInk * min(sl * uSeenTone.z + 0.08, 1.3);
+              }
+              gl_FragColor = vec4(resM, 1.0);
+              drew = true;
+            }
+          } else {
           for (int i = 0; i < 4; i++) {
             vec2 o = vec2(i == 1 || i == 3 ? 0.75 : 0.25, i >= 2 ? 0.75 : 0.25);
             vec2 suv = (hbase + o * gCell) / uRes;
@@ -1023,8 +1185,9 @@ export class Pipeline {
                 col = c; // look-dev: the raw art source
               } else if (uHeroDebug < 1.5) {
                 float jit = (hash12(hcell * 1.37 + 11.0) - 0.5) * mix(uArtDither.x, uHeroFar.z, far);
-                vec2 ramp = mix(uHeroFill.zw, uHeroFar.xy, far);
-                float idx = clamp(floor(mix(ramp.x, ramp.y, v) * (uHeroCount - 1.0) + 0.5 + jit), 1.0, uHeroCount - 1.0);
+                bool surfaceMode = (gSelf || uCinemaMat > 0.5) && uHeroStyle > 0.5 && uHeroStyle < 1.5;
+                vec2 ramp = surfaceMode ? vec2(0.28, 0.96) : mix(uHeroFill.zw, uHeroFar.xy, far);
+                float idx = clamp(floor(mix(ramp.x, ramp.y, surfaceMode ? pow(v, 0.82) : v) * (uHeroCount - 1.0) + 0.5 + jit), 1.0, uHeroCount - 1.0);
                 // the impact ripple (a boss only: gRip is zero for the player): a share of the cells
                 // the front crosses re-rolls to a neighbour on his density ramp
                 if (!gSelf && gRip.z > 0.004 && hash12(hcell * 0.29 + 4.1) < gRip.z * uRip.x)
@@ -1035,12 +1198,33 @@ export class Pipeline {
                 // dark channel (the reference's line art); far away it keeps its letter. An 'open'
                 // part (pf.y >= 4: the face) keeps its letters lit up to its edges
                 float open = step(3.5, mod(pf.y, 8.0));
-                float chan = lineC > 0.1 ? mix(mix(uHeroPx.z, 1.0, far), 1.0, open) : 1.0;
-                gap *= 1.0 - open;
+                float chan = lineC > 0.1 ? mix(mix(surfaceMode ? max(uHeroPx.z, 0.78) : uHeroPx.z, 1.0, far), 1.0, open) : 1.0;
+                gap *= (1.0 - open) * (surfaceMode ? 0.35 : 1.0);
                 // the mark's colour: the part's hue, a little greyer (the reference's cloth is
                 // charcoal with a hint of its tint), brightness LINEAR in the light value
-                vec3 tone = mix(vec3(dot(hue, vec3(0.3333))), hue, mix(0.8, 1.0, smoothstep(0.25, 0.6, sat)));
-                col = tone * mix(uHeroFill.x, uHeroFill.y, v) * pf.x * hdr * mix(1.0, uHeroInk.w, gap) * mix(1.0, uHeroLod.z * pf.w, far) * chan * heroGlyph(idx, local);
+                vec3 tone = mix(vec3(dot(hue, vec3(0.3333))), hue, mix(surfaceMode ? 0.92 : 0.8, 1.0, smoothstep(0.25, 0.6, sat)));
+                float fillMin = surfaceMode ? 0.065 : uHeroFill.x;
+                float fillMax = surfaceMode ? 0.88 : uHeroFill.y;
+                float fv = surfaceMode ? pow(clamp(v, 0.0, 1.0), 0.92) : v;
+                float pfGain = surfaceMode ? mix(pf.x, max(pf.x, 0.72), 0.38) : pf.x;
+                float farGain = surfaceMode ? mix(1.0, max(1.08, pf.w * uHeroLod.z), far) : mix(1.0, uHeroLod.z * pf.w, far);
+                if (uCinemaHero > 0.5 && surfaceMode) {
+                  // Phase 3 Material-aware ASCII glyph modulation: armor specular density, chainmail rings, cloth weave, blade rune flashes
+                  if (pid == 3) {
+                    float chk = mod(hcell.x + hcell.y, 2.0);
+                    idx = clamp(idx + (chk > 0.5 ? 2.0 : -1.0), 1.0, uHeroCount - 1.0);
+                  } else if (pid >= 12 && pid <= 16) {
+                    idx = clamp(idx + floor(v * 3.5), 1.0, uHeroCount - 1.0);
+                  } else if (pid == 4 || (pid >= 6 && pid <= 9)) {
+                    float weave = sin(hcell.x * 1.57) * 1.4;
+                    idx = clamp(floor(idx + weave + 0.5), 1.0, uHeroCount - 1.0);
+                  } else if (pid >= 17 && uHeroEnchant.w > 0.01) {
+                    float rFlash = smoothstep(0.76, 0.98, sin(hcell.y * 0.85 - uTime * 4.5 + hash12(hcell) * 3.1));
+                    idx = clamp(mix(idx, uHeroCount - 2.0, rFlash), 1.0, uHeroCount - 1.0);
+                    tone = mix(tone, max(uHeroEnchant.rgb, vec3(0.4)), rFlash * 0.65 * uHeroEnchant.w);
+                  }
+                }
+                col = tone * mix(fillMin, fillMax, fv) * pfGain * hdr * mix(1.0, uHeroInk.w, gap) * farGain * chan * heroGlyph(idx, local);
               }
             }
             // ---- this pixel's ink line: exact, one pixel wide, following every curve; drawn as one
@@ -1082,6 +1266,7 @@ export class Pipeline {
                 // 1 dotted (a short dash per cell: the torn tails' and the hair's specks), 2 unbroken
                 // (far away the strokes join up: a crisp, unbroken silhouette at the game camera)
                 bool outer = pl > 0.9;
+                bool surfaceModeP = (gSelf || uCinemaMat > 0.5) && uHeroStyle > 0.5 && uHeroStyle < 1.5;
                 vec4 pRim = selfTab(pidP) ? uSelfPartRim[pidP] : uHeroPartRim[pidP];
                 float on = 1.0, style = outer && pfP.y > 7.5 ? 1.0 : mod(pfP.y, 4.0);
                 if (style > 1.5) on = 1.0;
@@ -1096,12 +1281,13 @@ export class Pipeline {
                 float k = outer ? 1.0 : pl > 0.7 ? uHeroLine.x : pl > 0.5 ? uHeroLine.y : uHeroLine.z;
                 // far away: inner lines keep pfP.z of their light (cloth: dark seams; armour, blade:
                 // bright), silhouettes keep at least uHeroLod.w (a dim cool rim round the dark cloth;
-                // the armour's and the glowing parts' stay bright)
-                k *= outer ? mix(1.0, max(uHeroLod.w, pfP.z), far * step(pInk.a, 1.5)) : mix(1.0, pfP.z, far);
+                // the armour's and the glowing parts' stay bright). Surface mode softens inner wireframe seams.
+                float innerScale = surfaceModeP ? mix(0.65, 0.35, far) : 1.0;
+                k *= outer ? mix(1.0, max(surfaceModeP ? 0.55 : uHeroLod.w, pfP.z), far * step(pInk.a, 1.5)) : mix(1.0, pfP.z, far) * innerScale;
                 vec3 ink = mix(vec3(1.0), hueP, uHeroInk.z * (0.35 + 0.65 * satP)) * pInk.rgb;
                 vec3 lc = ink * mix(uHeroInk.x, uHeroInk.y, vP) * k * pInk.a * hdrP * soft;
                 // the silhouette takes the part's own rim ink (cloth: dim blue-lavender; armour: white)
-                if (outer) lc = pRim.rgb * (mix(uHeroInk.x, uHeroInk.y, vP) * k * pRim.a * hdrP * soft);
+                if (outer) lc = (surfaceModeP ? mix(hueP, pRim.rgb, 0.55) : pRim.rgb) * (mix(uHeroInk.x, uHeroInk.y, vP) * k * pRim.a * hdrP * soft);
                 if (uHeroDebug > 2.5) lc = 0.5 * (outer ? vec3(1.0) : pl > 0.7 ? vec3(1.0, 0.08, 0.05) : pl > 0.5 ? vec3(0.1, 1.0, 0.15) : vec3(1.0, 0.85, 0.05));
                 if (on > 0.5) { col = lc; inkP = outer ? 1.0 : 0.6; }
                 else if (uHeroDebug > 1.5) col = vec3(0.0);
@@ -1118,6 +1304,7 @@ export class Pipeline {
               col = col * max(0.0, 1.0 + gRip.z * uRip.y - min(gRip.w, 1.0) * uRip2.x) + vec3(uRip.w * gRip.z) * step(1e-4, max(col.r, max(col.g, col.b)));
             gl_FragColor = vec4(col, 1.0);
             drew = true;
+          }
           }
           return drew;
         }
@@ -1148,6 +1335,8 @@ export class Pipeline {
           }
         }
 
+        bool inBox(vec2 px, vec4 b) { return px.x >= b.x && px.x <= b.z && px.y >= b.y && px.y <= b.w; }
+
         void cellMain() {
           vec2 px = gCutPx;
           // the hero first: his own pixel-font grid, drawn as ink-line art. The player on the grid
@@ -1157,123 +1346,167 @@ export class Pipeline {
           if (uArmoryAscii > 0.5) {
             if ((uSelfBox.w < 0.5 || max(dS.x, dS.y) < uSelfBox.z) && armoryArtCell(px)) return;
           } else if ((uSelfBox.w < 0.5 || max(dS.x, dS.y) < uSelfBox.z) && heroArtCell(px)) return;
-          // (a boss outlined like the hero, ADR-220, uBossLike.z: his ink lines at the hero's line width, his
-          // letters on his own cell)
-          gSelf = false; gCell = uHeroCell; gLine = uBossLike.z > 0.5 ? max(uHeroPx.x, uSelfPx) : uHeroPx.x;
-          // the impact ripple on a human boss (his ink-line art): his cell near the ring front is
-          // drawn from the pixels a shove away, so his letters AND his ink lines move with it
-          vec2 pxB = px;
-          if (uRipN > 0.5) {
-            vec2 hc0 = (floor(px / gCell) + 0.5) * gCell;
-            rippleCell(hc0, linDepth(hc0 / uRes), gCell.x);
-            pxB = px - gRip.xy;
-          }
-          if (heroArtCell(pxB)) return;
-          gRip = vec4(0.0); gRipS = -1.0; // (the wyrm's cells weigh their own)
-          // the impact ripple on the wyrm: the same, on its art grid (whole letters slide a pixel or
-          // two along the cut; pa is where this pixel reads the wyrm's grid from)
-          vec2 pa = px;
-          if (uRipN > 0.5) {
-            vec2 ac0 = (floor((px - uWyrmAnchor) / uArtCell) + 0.5) * uArtCell + uWyrmAnchor;
-            rippleCell(ac0, linDepth(ac0 / uRes), uArtCell.x);
-            pa = px - gRip.xy;
-          }
-          // the wyrm (other creatures): the art grid, anchored to the wyrm's screen position
-          vec2 acell = floor((pa - uWyrmAnchor) / uArtCell);
-          vec2 abase = acell * uArtCell + uWyrmAnchor;
-          vec3 asum = vec3(0.0);
-          float ahits = 0.0, dmin = 1e9, dmax = 0.0;
-          vec4 votes = vec4(0.0); // wyrm stroke codes (alpha 0.51 .. 0.54, materials.js wyrmMain)
-          vec3 arim = vec3(0.0); // brightest stroke-coded sample: a stroke glyph's colour
-          vec4 amask = vec4(0.0); // which samples hit the wyrm: x BL, y BR, z TL, w TR
-          for (int i = 0; i < 4; i++) {
-            vec2 o = vec2(i == 1 || i == 3 ? 0.75 : 0.25, i >= 2 ? 0.75 : 0.25);
-            vec2 suv = (abase + o * uArtCell) / uRes;
-            vec4 sa = texture2D(tScene, suv);
-            if (isArt(sa.a) && !isHero(sa.a)) {
-              if (i == 0) amask.x = 1.0; else if (i == 1) amask.y = 1.0; else if (i == 2) amask.z = 1.0; else amask.w = 1.0;
-              asum += sa.rgb;
-              ahits += 1.0;
-              float dz = linDepth(suv);
-              dmin = min(dmin, dz);
-              dmax = max(dmax, dz);
-              float code = floor((sa.a - 0.5) * 100.0 + 0.5);
-              votes += vec4(equal(vec4(code), vec4(1.0, 2.0, 3.0, 4.0)));
-              if (code > 0.5 && luma(sa.rgb) > luma(arim)) arim = sa.rgb;
+          // human bosses: skipped completely when none are visible (e.g. Cinderwood) or outside their screen box
+          if (uHasHumanBoss > 0.5 && inBox(px, uBossBox)) {
+            // (a boss outlined like the hero, ADR-220, uBossLike.z: his ink lines at the hero's line width, his
+            // letters on his own cell)
+            gSelf = false; gCell = uHeroCell; gLine = uBossLike.z > 0.5 ? max(uHeroPx.x, uSelfPx) : uHeroPx.x;
+            // the impact ripple on a human boss (his ink-line art): his cell near the ring front is
+            // drawn from the pixels a shove away, so his letters AND his ink lines move with it
+            vec2 pxB = px;
+            if (uRipN > 0.5) {
+              vec2 hc0 = (floor(px / gCell) + 0.5) * gCell;
+              rippleCell(hc0, linDepth(hc0 / uRes), gCell.x);
+              pxB = px - gRip.xy;
             }
+            if (heroArtCell(pxB)) return;
+            gRip = vec4(0.0); gRipS = -1.0; // (the wyrm's cells weigh their own)
           }
-          // silhouette cells (1-3 of the 4 samples on the wyrm) draw their edge as a stroke glyph along
-          // it (marching squares on the samples): the reference's character-drawn outlines, so spikes,
-          // claws and torn wing edges keep their shape instead of dissolving into letters
-          float edgeS = -1.0;
-          if (uWyrmOutline > 0.5 && ahits >= 1.0 && ahits <= 3.0) {
-            if (ahits == 2.0 && amask.x == amask.w) edgeS = amask.x > 0.5 ? 1.0 : 3.0; // diagonal pair
-            else {
-              float gx = (amask.y + amask.w) - (amask.x + amask.z);
-              float gy = (amask.z + amask.w) - (amask.x + amask.y);
-              edgeS = mod(floor(mod(atan(gx, -gy), 3.14159265) / 0.7853982 + 0.5), 4.0);
+          // the wyrm (and other FLAG.ART creatures, e.g. FoxSpirit or dragon-look bosses): skipped when
+          // none are visible or outside their screen box
+          if (uHasWyrm > 0.5 && inBox(px, uWyrmBox)) {
+            // the impact ripple on the wyrm: the same, on its art grid (whole letters slide a pixel or
+            // two along the cut; pa is where this pixel reads the wyrm's grid from)
+            vec2 pa = px;
+            if (uRipN > 0.5) {
+              vec2 ac0 = (floor((px - uWyrmAnchor) / uArtCell) + 0.5) * uArtCell + uWyrmAnchor;
+              rippleCell(ac0, linDepth(ac0 / uRes), uArtCell.x);
+              pa = px - gRip.xy;
             }
-            // a horizontal edge prints a letter, not '-': long dash runs along the wing tops, the
-            // tail and the toes read as ruled lines, not as the reference's lettered outlines
-            if (edgeS == 0.0) edgeS = -1.0;
-          }
-          // a cell needs 2 of 4 samples on the wyrm, or 1 when it draws a stroke (an outline, or a
-          // stroke-coded spike / claw / horn tip that would otherwise vanish between the samples)
-          float strokeHits = max(max(votes.x, votes.y), max(votes.z, votes.w));
-          if (ahits >= 2.0 || (ahits >= 1.0 && (strokeHits >= 1.0 || edgeS >= 0.0))) {
-            // letting go: the cell's letter has left it (main draws it falling); its body stays black
-            // until the material lets the cell go
-            if (uWyrmLetGo.x > 0.0 && uWyrmLetGo.x >= letGoAt(acell)) {
-              gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
-              return;
-            }
-            if (uArtEdge.y > 0.0 && (dmax - dmin) > uArtEdge.y * dmin) {
-              gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
-              return;
-            }
-            vec4 sp = texture2D(tScene, pa / uRes);
-            vec3 cp = isArt(sp.a) && !isHero(sp.a) ? sp.rgb : asum / ahits;
-            float best = max(max(votes.x, votes.y), max(votes.z, votes.w));
-            float stroke = best < uWyrmGlyph.w ? -1.0 : votes.x == best ? 0.0 : votes.y == best ? 1.0 : votes.z == best ? 2.0 : 3.0;
-            vec3 ca = asum / ahits;
-            if (uWyrmTaps > 0.5) {
-              // the cell's tone: a 4x4 average of the source over the cell (on top of the 4 taps)
-              vec3 s2 = asum;
-              float n2 = ahits;
-              for (int j = 0; j < 16; j++) {
-                vec2 o2 = (vec2(mod(float(j), 4.0), floor(float(j) / 4.0)) + 0.5) * 0.25;
-                vec4 sb = texture2D(tScene, (abase + o2 * uArtCell) / uRes);
-                if (isArt(sb.a) && !isHero(sb.a)) { s2 += sb.rgb; n2 += 1.0; }
+            // the wyrm (other creatures): the art grid, anchored to the wyrm's screen position
+            vec2 acell = floor((pa - uWyrmAnchor) / uArtCell);
+            vec2 abase = acell * uArtCell + uWyrmAnchor;
+            vec3 asum = vec3(0.0);
+            float ahits = 0.0, dmin = 1e9, dmax = 0.0;
+            vec4 votes = vec4(0.0); // wyrm stroke codes (alpha 0.51 .. 0.54, materials.js wyrmMain)
+            vec3 arim = vec3(0.0); // brightest stroke-coded sample: a stroke glyph's colour
+            vec4 amask = vec4(0.0); // which samples hit the wyrm: x BL, y BR, z TL, w TR
+            for (int i = 0; i < 4; i++) {
+              vec2 o = vec2(i == 1 || i == 3 ? 0.75 : 0.25, i >= 2 ? 0.75 : 0.25);
+              vec2 suv = (abase + o * uArtCell) / uRes;
+              vec4 sa = texture2D(tScene, suv);
+              if (isArt(sa.a) && !isHero(sa.a)) {
+                if (i == 0) amask.x = 1.0; else if (i == 1) amask.y = 1.0; else if (i == 2) amask.z = 1.0; else amask.w = 1.0;
+                asum += sa.rgb;
+                ahits += 1.0;
+                float dz = linDepth(suv);
+                dmin = min(dmin, dz);
+                dmax = max(dmax, dz);
+                float code = floor((sa.a - 0.5) * 100.0 + 0.5);
+                votes += vec4(equal(vec4(code), vec4(1.0, 2.0, 3.0, 4.0)));
+                if (code > 0.5 && luma(sa.rgb) > luma(arim)) arim = sa.rgb;
               }
-              ca = s2 / n2;
-              if (!(isArt(sp.a) && !isHero(sp.a))) cp = ca;
             }
-            if (stroke >= 0.0) { ca = arim; cp = arim; } // an outline glyph is drawn whole in the rim's colour
-            if (edgeS >= 0.0) { stroke = edgeS; ca = max(asum / ahits, arim); cp = ca; }
-            // the ripple's front: a share of its cells print a stroke lying along it (the house
-            // style's outline strokes), for the frame or two the front is on them
-            if (gRipS >= 0.0 && stroke < 0.0) stroke = gRipS;
-            if (uFlame.z > 0.5) hazeCell(abase + 0.5 * uArtCell, acell);
-            // (a thin dark gap round the hero where this cell covers him: his cyan figure stays apart
-            // from the wyrm's letters, also over its glow)
-            gl_FragColor = vec4(wyrmCell(ca, cp, acell, (pa - abase) / uArtCell, stroke) * (1.0 - seenHalo(px)), 1.0);
-            return;
+            // silhouette cells (1-3 of the 4 samples on the wyrm) draw their edge as a stroke glyph along
+            // it (marching squares on the samples): the reference's character-drawn outlines, so spikes,
+            // claws and torn wing edges keep their shape instead of dissolving into letters
+            float edgeS = -1.0;
+            if (uWyrmOutline > 0.5 && ahits >= 1.0 && ahits <= 3.0) {
+              if (ahits == 2.0 && amask.x == amask.w) edgeS = amask.x > 0.5 ? 1.0 : 3.0; // diagonal pair
+              else {
+                float gx = (amask.y + amask.w) - (amask.x + amask.z);
+                float gy = (amask.z + amask.w) - (amask.x + amask.y);
+                edgeS = mod(floor(mod(atan(gx, -gy), 3.14159265) / 0.7853982 + 0.5), 4.0);
+              }
+              // a horizontal edge prints a letter, not '-': long dash runs along the wing tops, the
+              // tail and the toes read as ruled lines, not as the reference's lettered outlines
+              if (edgeS == 0.0) edgeS = -1.0;
+            }
+            // a cell needs 2 of 4 samples on the wyrm, or 1 when it draws a stroke (an outline, or a
+            // stroke-coded spike / claw / horn tip that would otherwise vanish between the samples)
+            float strokeHits = max(max(votes.x, votes.y), max(votes.z, votes.w));
+            if (ahits >= 2.0 || (ahits >= 1.0 && (strokeHits >= 1.0 || edgeS >= 0.0))) {
+              // letting go: the cell's letter has left it (main draws it falling); its body stays black
+              // until the material lets the cell go
+              if (uWyrmLetGo.x > 0.0 && uWyrmLetGo.x >= letGoAt(acell)) {
+                gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+                return;
+              }
+              if (uArtEdge.y > 0.0 && (dmax - dmin) > uArtEdge.y * dmin) {
+                gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+                return;
+              }
+              vec4 sp = texture2D(tScene, pa / uRes);
+              vec3 cp = isArt(sp.a) && !isHero(sp.a) ? sp.rgb : asum / ahits;
+              float best = max(max(votes.x, votes.y), max(votes.z, votes.w));
+              float stroke = best < uWyrmGlyph.w ? -1.0 : votes.x == best ? 0.0 : votes.y == best ? 1.0 : votes.z == best ? 2.0 : 3.0;
+              vec3 ca = asum / ahits;
+              if (uWyrmTaps > 0.5) {
+                // the cell's tone: 4x4 (1, default) or 3x3 (2, ?wyrmTaps=9) average of the source over the cell
+                // (on top of the 4 taps); 0 (?wyrmTaps=4) reuses the 2x2 taps above
+                vec3 s2 = asum;
+                float n2 = ahits;
+                if (uWyrmTaps < 1.5) {
+                  for (int j = 0; j < 16; j++) {
+                    vec2 o2 = (vec2(mod(float(j), 4.0), floor(float(j) / 4.0)) + 0.5) * 0.25;
+                    vec4 sb = texture2D(tScene, (abase + o2 * uArtCell) / uRes);
+                    if (isArt(sb.a) && !isHero(sb.a)) { s2 += sb.rgb; n2 += 1.0; }
+                  }
+                } else {
+                  for (int j = 0; j < 9; j++) {
+                    vec2 o2 = (vec2(mod(float(j), 3.0), floor(float(j) / 3.0)) + 0.5) / 3.0;
+                    vec4 sb = texture2D(tScene, (abase + o2 * uArtCell) / uRes);
+                    if (isArt(sb.a) && !isHero(sb.a)) { s2 += sb.rgb; n2 += 1.0; }
+                  }
+                }
+                ca = s2 / n2;
+                if (!(isArt(sp.a) && !isHero(sp.a))) cp = ca;
+              }
+              if (stroke >= 0.0) { ca = arim; cp = arim; } // an outline glyph is drawn whole in the rim's colour
+              if (edgeS >= 0.0) { stroke = edgeS; ca = max(asum / ahits, arim); cp = ca; }
+              // the ripple's front: a share of its cells print a stroke lying along it (the house
+              // style's outline strokes), for the frame or two the front is on them
+              if (gRipS >= 0.0 && stroke < 0.0) stroke = gRipS;
+              if (uFlame.z > 0.5) hazeCell(abase + 0.5 * uArtCell, acell);
+              // (a thin dark gap round the hero where this cell covers him: his cyan figure stays apart
+              // from the wyrm's letters, also over its glow)
+              if (uCinemaMat > 0.5 && uHeroStyle > 0.5) {
+                // Phase 1B unified creature ASCII (Spectral Warhorse, Skeletons, Wyrm):
+                // uses crisp Monospace or Smooth ASCII anatomy instead of numeric wyrm blocks
+                vec2 cloc = (pa - abase) / uArtCell;
+                vec3 toneC = mix(ca, cp, 0.35);
+                float lumC = luma(toneC);
+                float vc = 1.0 - exp(-max(lumC - 0.008, 0.0) * 3.4);
+                float hc = hash12(acell * 1.19 + 7.3);
+                float mc;
+                if (uHeroStyle > 1.5 && uHeroStyle < 2.5) {
+                  float midx = clamp(floor(pow(vc, 0.78) * (uMonoRampCount - 1.0) + (hc - 0.5) * 1.1 + 0.5), 1.0, uMonoRampCount - 1.0);
+                  if (stroke >= 0.0) {
+                    float mOff = stroke < 0.5 ? 5.0 : stroke < 1.5 ? 2.0 : stroke < 2.5 ? 0.0 : 3.0;
+                    midx = uMonoRampCount + mOff;
+                  }
+                  mc = smoothstep(0.08, 0.48, texture2D(tMonoArt, vec2((midx + cloc.x) / uMonoCols, cloc.y)).a);
+                } else {
+                  float lvs = clamp(floor(mix(1.0, 13.0, pow(vc, 0.85)) + (hc - 0.5) * 1.2), 1.0, 13.0);
+                  mc = stroke >= 0.0
+                    ? glyphAt(7.0, stroke * 4.0 + floor(hc * 4.0), cloc)
+                    : glyphAt(6.0, lvs * 4.0 + floor(hash12(acell * 1.71) * 4.0), cloc);
+                }
+                float peakC = max(toneC.r, max(toneC.g, toneC.b));
+                vec3 colC = toneC * mix(1.65, 1.0, smoothstep(0.35, 1.0, peakC));
+                vec3 resC = mix(colC * 0.08, colC, mc);
+                gl_FragColor = vec4(resC * (1.0 - seenHalo(px)), 1.0);
+              } else {
+                gl_FragColor = vec4(wyrmCell(ca, cp, acell, (pa - abase) / uArtCell, stroke) * (1.0 - seenHalo(px)), 1.0);
+              }
+              return;
+            }
+            gRip = vec4(0.0); // (the props never take it)
           }
-          gRip = vec4(0.0); // (the props never take it)
-          if (isArt(texture2D(tScene, px / uRes).a)) {
+          vec4 cPx = texture2D(tScene, px / uRes);
+          if (isArt(cPx.a)) {
             gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); // creature edge sliver: black, like the images
             return;
           }
           // ---- background props (FLAG.ART_PROP): the wyrm's letters, on the grid counted from the
-          // ground. The silhouette prints stroke glyphs along itself, a depth step inside the object
-          // (a cap over a shaft, an arm over a robe) a dimmer one: the object is outlined in characters.
+          // ground (or material-specific tGrid glyphs when uCinemaMat > 0.5).
           vec2 pcell = floor((px - uPropAnchor) / uArtCell);
           vec2 pbase = pcell * uArtCell + uPropAnchor;
           vec3 psum = vec3(0.0);
           float phits = 0.0;
           vec4 pmask = vec4(0.0), pdep = vec4(0.0);
-          // (the dragon print: how many of the samples are its own, and how many of those a crown's leaves)
-          float pdp = 0.0, pleaf = 0.0;
+          // (the dragon print: how many of the samples are its own, leaves, or bark)
+          float pdp = 0.0, pleaf = 0.0, pbark = 0.0;
           bool dpOn = uDpOn.x + uDpOn.y > 0.5;
           for (int i = 0; i < 4; i++) {
             vec2 o = vec2(i == 1 || i == 3 ? 0.75 : 0.25, i >= 2 ? 0.75 : 0.25);
@@ -1288,6 +1521,7 @@ export class Pipeline {
               if (dpOn && pk > 1.5) {
                 pdp += 1.0;
                 if (dpLeafA(sa.a)) pleaf += 1.0;
+                if (dpBarkA(sa.a)) pbark += 1.0;
               }
             }
           }
@@ -1305,25 +1539,57 @@ export class Pipeline {
                 if (nh >= 1.0 && nh <= 3.0) { pstroke = edgeDir(nearM, nh); pgain = uPropOutline.z; }
               }
             }
-            // (a crown of leaves has no outline: its edge is the ragged edge of its letters; and its deep shade
-            // prints nothing, uDpLeaf.z: the dark between its masses is what draws them, as the screen grid's did)
             if (pdp > 0.0 && pleaf * 2.0 > phits) pstroke = -1.0;
             if (phits >= 2.0 || pstroke >= 0.0) {
-              // (the four samples that found the cell are its tone: a prop's source is smooth, facet by
-              // facet, so the wyrm's 16 extra taps would cost a quarter of the pass for nothing)
               vec3 ca = psum / phits * pgain;
-              vec4 sp = texture2D(tScene, px / uRes);
-              // (a dragon-printed cell's letter is drawn whole in the cell's tone: its relief's pixels would
-              // speckle the strokes)
-              vec3 cp = isProp(sp.a) && pstroke < 0.0 && pdp < 0.5 ? sp.rgb : ca;
+              vec3 cp = isProp(cPx.a) && pstroke < 0.0 && pdp < 0.5 ? cPx.rgb : ca;
               if (uFlame.z > 0.5) hazeCell(pbase + 0.5 * uArtCell, pcell);
-              vec3 pc = artLetters(ca, cp, pcell, (px - pbase) / uArtCell, pstroke, uPropTone, uPropGlyph, uPropLum);
-              if (pdp > 0.0 && pleaf * 2.0 > phits && luma(ca) < uDpLeaf.z) pc = vec3(0.0);
+              vec3 pc;
+              if (uCinemaMat > 0.5 && pdp > 0.0) {
+                vec2 ploc = (px - pbase) / uArtCell;
+                float pl = 1.0 - exp(-luma(ca) * 9.5);
+                float ph = hash12(pcell * 1.13 + 5.7);
+                if (pleaf * 2.0 > phits) {
+                  // Foliage canopy: feathery pine/leaf tufts with dark interior air pockets
+                  float lumF = luma(ca);
+                  if (lumF < max(uDpLeaf.z, 0.015) || (lumF < 0.045 && ph < 0.26)) {
+                    pc = vec3(0.0);
+                  } else {
+                    float plF = clamp(1.0 - exp(-lumF * 6.5), 0.0, 1.0);
+                    float hvF = hash12(pcell * 2.31);
+                    float mF;
+                    if (plF < 0.38 || (phits <= 3.0 && hvF < 0.55)) {
+                      // Outer/dim pine needles use feathery directional strokes
+                      float lvN = clamp(floor(mix(2.0, 5.0, plF)), 1.0, 6.0);
+                      float dirN = hvF < 0.34 ? 1.0 : hvF < 0.68 ? 3.0 : 2.0;
+                      mF = glyphAt(4.0, lvN * 8.0 + dirN, ploc);
+                    } else {
+                      float lvF = clamp(floor(mix(2.0, 12.0, plF) + (ph - 0.5) * 2.0), 1.0, 13.0);
+                      mF = glyphAt(1.0, lvF * 4.0 + floor(hvF * 4.0), ploc);
+                    }
+                    pc = mix(ca * 0.10, ca * 1.65, mF);
+                  }
+                } else if (pbark * 2.0 > phits) {
+                  // Bark & exposed roots: vertical grain strands (tGrid row 4 dir 2 / row 7 edge)
+                  float lvB = clamp(floor(mix(1.0, 6.0, pl) + (ph - 0.5) * 1.2), 1.0, 6.0);
+                  float dirB = ph < 0.72 ? 2.0 : (ph < 0.86 ? 1.0 : 3.0);
+                  float mB = pstroke >= 0.0 ? glyphAt(7.0, pstroke * 4.0 + floor(ph * 4.0), ploc) : glyphAt(4.0, lvB * 8.0 + dirB, ploc);
+                  pc = mix(ca * 0.14, ca * 1.48, mB);
+                } else {
+                  // Carved stone / ancient ruin architecture: carved symbol ramp (tGrid row 0) + crisp edges
+                  float lvS = clamp(floor(mix(1.0, 13.0, pl) + (ph - 0.5) * 1.4), 1.0, 13.0);
+                  float mS = pstroke >= 0.0 ? glyphAt(7.0, pstroke * 4.0 + floor(ph * 4.0), ploc) : glyphAt(0.0, lvS * 4.0 + floor(hash12(pcell * 1.79) * 4.0), ploc);
+                  pc = mix(ca * 0.16, ca * (pstroke >= 0.0 ? 1.72 : 1.56), mS);
+                }
+              } else {
+                pc = artLetters(ca, cp, pcell, (px - pbase) / uArtCell, pstroke, uPropTone, uPropGlyph, uPropLum);
+                if (pdp > 0.0 && pleaf * 2.0 > phits && luma(ca) < uDpLeaf.z) pc = vec3(0.0);
+              }
               gl_FragColor = vec4(pc * (1.0 - heroHalo(px)), 1.0);
               return;
             }
           }
-          if (propKind(texture2D(tScene, px / uRes).a) > 0.0) {
+          if (propKind(cPx.a) > 0.0) {
             gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); // an object's edge sliver: black
             return;
           }
@@ -1334,14 +1600,14 @@ export class Pipeline {
           float a = c.a;
           vec3 col;
           if (a < 0.03) {
-            col = texture2D(tScene, px / uRes).rgb; // untagged: pass through
+            col = cPx.rgb; // untagged: pass through
           } else if (isArt(a) || isProp(a) || (uDpOn.y > 0.5 && a > 0.588)) {
             // world cell centred on a creature / prop edge (under ?dpTrees a tree's too: the trees are props
             // then, render/dragonProps.js): raw pixel. (Checked BEFORE the creature
             // grid: the player's own window (isSelf, 0.42 - 0.45) lies under 0.46, so a world cell whose
             // centre fell on his blade printed a creature-grid letter in the steel's raw HDR colour (4 - 6)
             // beside it: a bright letter that bloomed round a resting blade. ADR-183)
-            col = texture2D(tScene, px / uRes).rgb;
+            col = cPx.rgb;
           } else if (a < 0.46) {
             col = creatureCell(c, cell, local);
           } else if (a < 0.8) {
@@ -1569,6 +1835,7 @@ export class Pipeline {
         uMatrix: { value: 0 }, // the deathblow's code view 0..1 (game/grade.js matrixSet): green on black
         uMatrixFlash: { value: 0 }, // its finisher's brighter beat 0..1
         uArmoryMode: { value: 0 }, // 1 inside Armory preview: disables off-center vignette dimming
+        uCinemaGrade: { value: 0 }, // Phase 1E lunar contrast & shadow separation (0 on campaign)
         // the blackout (combat/blackout.js, ?black=; ADR-271): a black blow's charge drains the world to
         // dark grey 0..1; K = (the world's light left, its grey, the hero kept, the mask's reach in cells),
         // Keep = the light from which a letter keeps its brightness. The actors are read off the scene's
@@ -1578,6 +1845,9 @@ export class Pipeline {
         uBlackKeep: { value: new THREE.Vector2(0.5, 0.85) },
         uBlackCell: { value: this.artCell },
         tFlag: { value: this.sceneRT.texture },
+        uCinemaVfx: U.uCinemaVfx ?? { value: 0 },
+        uDistort: { value: [new THREE.Vector4(0.5, 0.5, 0, 0), new THREE.Vector4(0.5, 0.5, 0, 0)] },
+        uDistortCol: { value: [new THREE.Vector4(0, 0, 0, 0.03), new THREE.Vector4(0, 0, 0, 0.03)] },
       },
       vertexShader: FS_VERT,
       fragmentShader: /* glsl */ `
@@ -1595,11 +1865,15 @@ export class Pipeline {
         uniform float uMatrix;
         uniform float uMatrixFlash;
         uniform float uArmoryMode;
+        uniform float uCinemaGrade;
         uniform float uBlack;
         uniform vec4 uBlackK;
         uniform vec2 uBlackKeep;
         uniform vec2 uBlackCell;
         uniform sampler2D tFlag;
+        uniform float uCinemaVfx;
+        uniform vec4 uDistort[2];
+        uniform vec4 uDistortCol[2];
         varying vec2 vUv;
         // (x: a boss or a creature, y: the hero) at uv, from the scene's ASCII flag (materials.js FLAG,
         // CREATURE_FLAG, HERO_ART): the creatures' codes 0.04 - 0.41, the hero 0.42 - 0.45, a human boss's
@@ -1619,14 +1893,41 @@ export class Pipeline {
           return fract((p3.x + p3.y) * p3.z);
         }
         void main() {
-          vec3 col = texture2D(tComp, vUv).rgb;
-          vec3 bloom = texture2D(tBloomA, vUv).rgb * 0.6 + texture2D(tBloomB, vUv).rgb * 0.9;
+          vec2 uv = vUv;
+          vec3 shockTint = vec3(0.0);
+          if (uCinemaVfx > 0.5) {
+            vec2 dOff = vec2(0.0);
+            for (int i = 0; i < 2; i++) {
+              vec4 D = uDistort[i];
+              if (D.w <= 0.0001) continue;
+              vec2 dxy = (uv - D.xy) * vec2(uAspect, 1.0);
+              float dist = length(dxy);
+              float thick = max(uDistortCol[i].w, 0.02);
+              float diff = dist - D.z;
+              float ring = exp(-(diff * diff) / (thick * thick));
+              if (ring > 0.01) {
+                vec2 dir = dist > 1e-4 ? dxy / dist : vec2(0.0);
+                dir.x /= max(uAspect, 0.1);
+                float push = ring * sin(clamp(diff / thick, -1.5, 1.5) * 2.094) * D.w;
+                dOff += dir * push;
+                shockTint += uDistortCol[i].rgb * (ring * min(D.w * 28.0, 1.0)) * 0.22;
+              }
+            }
+            uv = clamp(uv + dOff, vec2(0.002), vec2(0.998));
+          }
+          vec3 col = texture2D(tComp, uv).rgb + shockTint;
+          vec3 bloom = texture2D(tBloomA, uv).rgb * 0.6 + texture2D(tBloomB, uv).rgb * 0.9;
           col += bloom * uBloom;
           col *= uExposure;
           col = aces(col);
           // cool shadows / slightly warm highlights
           float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
           col = mix(col, col * vec3(0.92, 0.98, 1.08), (1.0 - l) * 0.5);
+          if (uCinemaGrade > 0.001) {
+            // Phase 1E nocturnal silver moonlight separation + richer emerald/obsidian mid-tones
+            vec3 moonGrade = mix(col * vec3(0.86, 0.97, 1.12), col * vec3(1.04, 1.03, 0.99), smoothstep(0.18, 0.72, l));
+            col = mix(col, moonGrade, uCinemaGrade * 0.65);
+          }
           col = mix(col, col * vec3(1.06, 0.98, 0.9), uWarm * 0.6);
           col = mix(col, vec3(l), uDesat * 0.85);
           if (uMatrix > 0.001) {
@@ -1671,8 +1972,80 @@ export class Pipeline {
       depthWrite: false,
     });
 
+    this._geoSphere = new WeakMap();
+    this._distortSlots = [
+      { active: false, x: 0, y: 0, z: 0, t: 0, dur: 0.35, maxR: 0.18, amp: 0.012, col: [0.6, 0.8, 1.0], thick: 0.032 },
+      { active: false, x: 0, y: 0, z: 0, t: 0, dur: 0.35, maxR: 0.18, amp: 0.012, col: [0.6, 0.8, 1.0], thick: 0.032 },
+    ];
+    this._distortIdx = 0;
+    this._distortVec = new THREE.Vector3();
+    this._lastDistortSec = null;
     this.width = 1;
     this.height = 1;
+  }
+
+  /** Push a spherical shockwave distortion ring at world coordinates `(x, y, z)` (Phase 5 Cinema VFX). */
+  pushDistortion(x, y, z, color = [0.65, 0.88, 1.25], maxRadiusUv = 0.18, duration = 0.36, amp = 0.012) {
+    if ((this.U?.uCinemaVfx?.value ?? 0) <= 0.5) return;
+    if (!Number.isFinite(x + y + z)) return;
+    const s = this._distortSlots[this._distortIdx];
+    this._distortIdx = (this._distortIdx + 1) % this._distortSlots.length;
+    s.active = true;
+    s.x = x; s.y = y; s.z = z;
+    s.t = 0;
+    s.dur = Math.max(0.12, Number(duration) || 0.35);
+    s.maxR = Math.min(0.32, Math.max(0.06, Number(maxRadiusUv) || 0.18));
+    s.amp = Math.min(0.022, Math.max(0.002, Number(amp) || 0.012));
+    s.thick = Math.max(0.02, s.maxR * 0.20);
+    s.col[0] = Math.min(1.4, Number(color?.[0]) || 0.65);
+    s.col[1] = Math.min(1.4, Number(color?.[1]) || 0.88);
+    s.col[2] = Math.min(1.4, Number(color?.[2]) || 1.25);
+  }
+
+  clearDistortions() {
+    for (let i = 0; i < this._distortSlots.length; i++) {
+      this._distortSlots[i].active = false;
+      this.finalMat?.uniforms?.uDistort?.value?.[i]?.set(0.5, 0.5, 0, 0);
+    }
+  }
+
+  _updateDistortions() {
+    const uD = this.finalMat?.uniforms?.uDistort?.value;
+    const uC = this.finalMat?.uniforms?.uDistortCol?.value;
+    if (!uD || !uC) return;
+    if ((this.U?.uCinemaVfx?.value ?? 0) <= 0.5) {
+      for (let i = 0; i < uD.length; i++) uD[i].set(0.5, 0.5, 0, 0);
+      return;
+    }
+    const now = this.U?.uTime?.value ?? 0;
+    const dt = this._lastDistortSec == null ? 1 / 60 : Math.max(0, Math.min(0.08, now - this._lastDistortSec));
+    this._lastDistortSec = now;
+    const cam = this.camera;
+    for (let i = 0; i < this._distortSlots.length; i++) {
+      const s = this._distortSlots[i];
+      if (!s.active) {
+        uD[i].set(0.5, 0.5, 0, 0);
+        continue;
+      }
+      s.t += dt;
+      if (s.t >= s.dur) {
+        s.active = false;
+        uD[i].set(0.5, 0.5, 0, 0);
+        continue;
+      }
+      const p = s.t / s.dur;
+      const ease = 1 - Math.pow(1 - p, 2.2);
+      const fade = Math.pow(1 - p, 1.35);
+      this._distortVec.set(s.x, s.y, s.z).project(cam);
+      if (!Number.isFinite(this._distortVec.x + this._distortVec.y) || this._distortVec.z > 1) {
+        uD[i].set(0.5, 0.5, 0, 0);
+        continue;
+      }
+      const uvX = this._distortVec.x * 0.5 + 0.5;
+      const uvY = this._distortVec.y * 0.5 + 0.5;
+      uD[i].set(uvX, uvY, 0.015 + s.maxR * ease, s.amp * fade);
+      uC[i].set(s.col[0], s.col[1], s.col[2], s.thick * (0.75 + 0.5 * ease));
+    }
   }
 
   /**
@@ -1687,6 +2060,112 @@ export class Pipeline {
    * below the bosses' cell. Also the box that holds him (uSelfBox). No allocation once a
    * cell's atlas exists.
    */
+  /** Character & boss style locked to Original Ink ('ink'). */
+  setCharStyle() {
+    this.charStyle = 'ink';
+    const u = this.asciiMat?.uniforms;
+    if (u?.uHeroStyle) u.uHeroStyle.value = 0;
+    if (this.U?.uHeroSolid) this.U.uHeroSolid.value = 0;
+    this._updateHeroLetters(this.U?.uPlayerScreen?.value ?? null);
+    return this.charStyle;
+  }
+
+  /** Apply VisualProfile settings cleanly to post-processing uniforms. */
+  applyProfile(profile) {
+    this._activeProfile = profile ?? null;
+    if (!profile) return;
+    if (this.brightMat?.uniforms?.uThreshold && Number.isFinite(profile.bloomThreshold)) {
+      this.brightMat.uniforms.uThreshold.value = this.armoryMode ? 0.96 : profile.bloomThreshold;
+    }
+    if (this.finalMat?.uniforms?.uBloom && Number.isFinite(profile.bloomStrength)) {
+      this.finalMat.uniforms.uBloom.value = profile.bloomStrength;
+    }
+    if (this.finalMat?.uniforms?.uExposure && Number.isFinite(profile.exposure)) {
+      this.finalMat.uniforms.uExposure.value = profile.exposure;
+    }
+    if (this.finalMat?.uniforms?.uCinemaGrade) {
+      this.finalMat.uniforms.uCinemaGrade.value = Number.isFinite(profile.cinemaGrade) ? profile.cinemaGrade : 0;
+    }
+    this.setHeightFog(profile.heightFog ?? null);
+    if (profile.reflectionQuality) this.setReflectionQuality(profile.reflectionQuality);
+    if (profile.charStyle) this.setCharStyle(profile.charStyle);
+    if (profile.isExperimental || profile.charStyle === 'monospace') this._syncMonoArt();
+  }
+
+  /** Enable or update Phase 1E low-lying height mist (null disables height fog cleanly). */
+  setHeightFog(cfg) {
+    const hf = this.U?.uHeightFog;
+    const hc = this.U?.uHeightFogColor;
+    if (!hf) return false;
+    if (!cfg || cfg === false) {
+      hf.value.set(0, 0.2, 0.85, 0);
+      return false;
+    }
+    const c = cfg === true ? VISUAL_PROFILES.cinema_world_ascii.heightFog : cfg;
+    hf.value.set(c.density ?? 0.36, c.baseY ?? 0.14, c.falloff ?? 0.78, c.maxMist ?? 0.24);
+    if (hc && Array.isArray(c.color)) hc.value.setRGB(c.color[0], c.color[1], c.color[2]);
+    return true;
+  }
+
+  /** Set active horizontal water plane elevation (null disables planar reflection pass cleanly). */
+  setWaterPlane(y) {
+    const next = Number.isFinite(y) ? y : null;
+    this.waterPlaneY = next;
+    if (this.U?.uWaterLevel) this.U.uWaterLevel.value = next ?? -999;
+    this._grassRef = undefined;
+    this._clipTagged = new WeakSet();
+    if (next !== null) this._resizeWaterTargets();
+    return this.waterPlaneY;
+  }
+
+  /** Switch planar reflection quality ('high' 0.5x | 'low' 0.35x | 'off'). */
+  setReflectionQuality(mode) {
+    const m = mode === 'low' || mode === 'off' ? mode : 'high';
+    this.reflectionQuality = m;
+    if (this.waterPlaneY !== null) this._resizeWaterTargets();
+    return m;
+  }
+
+  _resizeWaterTargets() {
+    const W = Math.max(1, this.width | 0);
+    const H = Math.max(1, this.height | 0);
+    const scale = this.reflectionQuality === 'low' ? 0.35 : 0.5;
+    const rw = Math.max(1, Math.round(W * scale));
+    const rh = Math.max(1, Math.round(H * scale));
+    if (this.reflectionQuality !== 'off' && (this.reflectionRT.width !== rw || this.reflectionRT.height !== rh)) {
+      this.reflectionRT.setSize(rw, rh);
+    }
+    if (this.depthCopyRT.width !== W || this.depthCopyRT.height !== H) {
+      this.depthCopyRT.setSize(W, H);
+    }
+    this.uWaterRefl.uRes.value.set(W, H);
+  }
+
+  _syncMonoArt() {
+    const u = this.asciiMat?.uniforms;
+    if (!u) return null;
+    const scale = this.charStyle === 'monospace'
+      ? (Number.isFinite(this.U?.uPlayerScreen?.value?.z) && this.U.uPlayerScreen.value.z > 0.5
+        ? Math.min(1.0, Math.max(0.68, 22 / Math.max(this.U.uPlayerScreen.value.z, 10)))
+        : 0.8)
+      : 0.78;
+    const { cellW: baseW, cellH: baseH } = armoryAsciiCell(this.width || 1280, this.height || 720);
+    const cellH = Math.max(8, Math.round(baseH * scale));
+    const cellW = Math.max(5, Math.round(cellH * (baseW / Math.max(baseH, 1))));
+    if (!this._armoryArt) this._armoryArt = new Map();
+    const key = `${cellW}x${cellH}`;
+    let art = this._armoryArt.get(key);
+    if (!art) {
+      art = createArmoryAsciiAtlas(cellW, cellH);
+      this._armoryArt.set(key, art);
+      this.renderer.initTexture?.(art.texture);
+    }
+    u.tMonoArt.value = art.texture;
+    u.uMonoCols.value = art.cols;
+    u.uMonoRampCount.value = art.rampCount;
+    return art;
+  }
+
   /** Toggle bold monospace 3D ASCII showcase mode for the Armory hero preview (restored on exit). */
   setArmoryMode(on) {
     const next = !!on;
@@ -1695,23 +2174,26 @@ export class Pipeline {
     if (u?.uArmoryAscii) u.uArmoryAscii.value = next ? 1 : 0;
     if (this.brightMat?.uniforms?.uThreshold) {
       // Raise bloom threshold in Armory so armor/cloth letters stay razor sharp on pure black while blade flames glow
-      this.brightMat.uniforms.uThreshold.value = next ? 0.96 : CONFIG.render.bloomThreshold;
+      const baseThresh = this._activeProfile?.bloomThreshold ?? CONFIG.render.bloomThreshold;
+      this.brightMat.uniforms.uThreshold.value = next ? 0.96 : baseThresh;
     }
     if (this.finalMat?.uniforms?.uArmoryMode) this.finalMat.uniforms.uArmoryMode.value = next ? 1 : 0;
     if (next) {
       this._syncArmoryArt();
     } else {
       this._armoryArtSynced = false;
-      this._updateHeroLetters(null);
+      this._updateHeroLetters(this.U?.uPlayerScreen?.value ?? null);
     }
   }
 
-  _syncArmoryArt() {
+  _syncArmoryArt(scale = 1) {
     const u = this.asciiMat?.uniforms;
     if (!u) return;
     if (!this._armoryArt) this._armoryArt = new Map();
     if (!this.armoryCell) this.armoryCell = new THREE.Vector2(8, 13);
-    const { cellW, cellH } = armoryAsciiCell(this.width || 1280, this.height || 720);
+    const { cellW: baseW, cellH: baseH } = armoryAsciiCell(this.width || 1280, this.height || 720);
+    const cellH = Math.max(8, Math.round(baseH * scale));
+    const cellW = Math.max(5, Math.round(baseW * scale));
     const key = `${cellW}x${cellH}`;
     let art = this._armoryArt.get(key);
     if (!art) {
@@ -1732,11 +2214,26 @@ export class Pipeline {
     const u = this.asciiMat.uniforms, L = CONFIG.render.heroLetters ?? {};
     const ok = ps && Number.isFinite(ps.x + ps.y + ps.z) && ps.z > 0.5;
     if (this.armoryMode) {
-      this._syncArmoryArt();
+      this._syncArmoryArt(1);
       const b = u.uSelfBox.value;
       if (ok) {
         const rPx = (HERO_BOX_R * 0.5 * this.height * this.camera.projectionMatrix.elements[5]) / ps.z;
         b.set(ps.x * this.width, ps.y * this.height, rPx + 2 * (this.armoryCell?.y || 13), 1);
+      } else b.w = 0;
+      return;
+    }
+    if (this.charStyle === 'monospace') {
+      const art = this._syncMonoArt();
+      if (art) {
+        this.armoryArt = art;
+        const { cellW, cellH } = art;
+        this.selfCell.set(cellW || 8, cellH || 13);
+        u.uSelfPx.value = Math.max(1, Math.round((cellH || 13) / 8));
+      }
+      const b = u.uSelfBox.value;
+      if (ok) {
+        const rPx = (HERO_BOX_R * 0.5 * this.height * this.camera.projectionMatrix.elements[5]) / ps.z;
+        b.set(ps.x * this.width, ps.y * this.height, rPx + 2 * (this.selfCell.y || 10), 1);
       } else b.w = 0;
       return;
     }
@@ -1875,6 +2372,7 @@ export class Pipeline {
         this.timeRip = null;
       }
     }
+    this._updateActorBoxes();
     // (the wyrm's grid anchor: _updateWyrmGrid, before the scene pass)
     // the props' grid anchor: where the world's ground origin would be on screen if the whole ground
     // moved like the ground at the focus (the screen position of the focus, minus the focus's world
@@ -1892,6 +2390,191 @@ export class Pipeline {
       const ax = x0 - (jxx * F.x + jzx * F.z), ay = y0 - (jxy * F.x + jzy * F.z);
       const cw = this.artCell.x, ch = this.artCell.y;
       if (Number.isFinite(ax + ay)) u.uPropAnchor.value.set(((Math.round(ax) % cw) + cw) % cw, ((Math.round(ay) % ch) + ch) % ch);
+    }
+  }
+
+  /**
+   * Local bounding sphere `{ cx, cy, cz, r }` of `geo`, computed once and cached without mutating `geo`.
+   */
+  _localSphere(geo) {
+    let s = this._geoSphere.get(geo);
+    if (s) return s;
+    const pos = geo?.attributes?.position;
+    if (!pos || pos.count === 0) {
+      s = { cx: 0, cy: 0, cz: 0, r: 0 };
+      this._geoSphere.set(geo, s);
+      return s;
+    }
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity;
+    let x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      if (x < x0) x0 = x; if (x > x1) x1 = x;
+      if (y < y0) y0 = y; if (y > y1) y1 = y;
+      if (z < z0) z0 = z; if (z > z1) z1 = z;
+    }
+    const cx = 0.5 * (x0 + x1), cy = 0.5 * (y0 + y1), cz = 0.5 * (z0 + z1);
+    let r2 = 0;
+    for (let i = 0; i < pos.count; i++) {
+      const dx = pos.getX(i) - cx, dy = pos.getY(i) - cy, dz = pos.getZ(i) - cz;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 > r2) r2 = d2;
+    }
+    s = { cx, cy, cz, r: Math.sqrt(r2) };
+    this._geoSphere.set(geo, s);
+    return s;
+  }
+
+  /**
+   * Conservative screen-pixel AABBs (uBossBox / uWyrmBox) and presence flags (uHasHumanBoss / uHasWyrm)
+   * for the ASCII post-pass (ADR-312). Every visible rigid-batched actor in `this.scene` is classified by
+   * its compiled material flags (human boss = SG_HERO_ART without SG_HERO_SELF; wyrm/creature = SG_WYRM
+   * or FLAG.ART). Covers multi-body bosses (Wen Yao + paper clones), summoned creatures (FoxSpirit),
+   * dragon-look human bosses, and active impact-ripple shove. Falls back to full-screen conservatively
+   * whenever projection touches the near plane, no rigid sets are registered, or inputs are non-finite.
+   * Zero per-frame allocations.
+   */
+  _updateActorBoxes() {
+    const u = this.asciiMat.uniforms;
+    const sets = this.rigid?.sets;
+    const cam = this.camera;
+    const W = this.width, H = this.height;
+    const P = cam?.projectionMatrix?.elements;
+    const V = cam?.matrixWorldInverse?.elements;
+    const full = () => {
+      u.uBossBox.value.set(-1e9, -1e9, 1e9, 1e9);
+      u.uWyrmBox.value.set(-1e9, -1e9, 1e9, 1e9);
+      u.uHasHumanBoss.value = 1;
+      u.uHasWyrm.value = 1;
+    };
+    if (!sets || sets.length === 0 || this.rigid._warned || !(W > 0 && H > 0) || !P || !V) {
+      full();
+      return;
+    }
+    const P0 = P[0], P5 = P[5];
+    if (!(P0 > 0 && P5 > 0) || !Number.isFinite(P0 + P5) || P[8] !== 0 || P[9] !== 0 || P[15] !== 0) {
+      full();
+      return;
+    }
+    const nearCut = (Number.isFinite(cam.near) ? cam.near : 0.5) + 0.25;
+    let bMinX = Infinity, bMinY = Infinity, bMaxX = -Infinity, bMaxY = -Infinity;
+    let wMinX = Infinity, wMinY = Infinity, wMaxX = -Infinity, wMaxY = -Infinity;
+    let bFull = false, wFull = false;
+    const scene = this.scene;
+    for (let si = 0; si < sets.length; si++) {
+      const set = sets[si];
+      if (!set?.root) continue;
+      // verify root is attached to this.scene and visible along its ancestor chain
+      let attached = false;
+      for (let o = set.root; o; o = o.parent) {
+        if (o.visible === false) { attached = false; break; }
+        if (o === scene) { attached = true; break; }
+      }
+      if (!attached) continue;
+      let human = false, wyrm = false;
+      const meshes = set.meshes;
+      for (let mi = 0; mi < meshes.length; mi++) {
+        const mat = meshes[mi]?.material;
+        if (!mat) continue;
+        const def = mat.defines;
+        if (def?.SG_HERO_ART !== undefined) {
+          if (def.SG_HERO_SELF === undefined) human = true;
+        } else if (def?.SG_WYRM !== undefined) {
+          wyrm = true;
+        } else {
+          const fl = mat.uniforms?.uFlag?.value;
+          if (fl > 0.46 && fl < 0.49) human = true;
+          else if (fl > 0.49 && fl < 0.55) wyrm = true;
+        }
+      }
+      if (!human && !wyrm) continue;
+      if ((human && bFull) && (wyrm && wFull)) continue;
+      const srcs = set.sources;
+      if (!srcs || srcs.length === 0) {
+        if (human) bFull = true;
+        if (wyrm) wFull = true;
+        continue;
+      }
+      const extraR = wyrm ? 0.35 : 0.2;
+      for (let bi = 0; bi < srcs.length; bi++) {
+        const src = srcs[bi];
+        if (!src || src.visible === false) continue;
+        const m = src.matrixWorld?.elements;
+        if (!m) continue;
+        const sp = this._localSphere(src.geometry);
+        const wx = m[0] * sp.cx + m[4] * sp.cy + m[8] * sp.cz + m[12];
+        const wy = m[1] * sp.cx + m[5] * sp.cy + m[9] * sp.cz + m[13];
+        const wz = m[2] * sp.cx + m[6] * sp.cy + m[10] * sp.cz + m[14];
+        const s0 = m[0] * m[0] + m[1] * m[1] + m[2] * m[2];
+        const s1 = m[4] * m[4] + m[5] * m[5] + m[6] * m[6];
+        const s2 = m[8] * m[8] + m[9] * m[9] + m[10] * m[10];
+        const wr = sp.r * Math.sqrt(Math.max(s0, s1, s2)) + extraR;
+        if (!Number.isFinite(wx + wy + wz + wr)) {
+          if (human) bFull = true;
+          if (wyrm) wFull = true;
+          break;
+        }
+        const vx = V[0] * wx + V[4] * wy + V[8] * wz + V[12];
+        const vy = V[1] * wx + V[5] * wy + V[9] * wz + V[13];
+        const vz = V[2] * wx + V[6] * wy + V[10] * wz + V[14];
+        const d = -vz;
+        const dMin = d - wr;
+        if (dMin <= nearCut) {
+          // sphere touches or crosses camera near plane: conservative full screen
+          if (human) bFull = true;
+          if (wyrm) wFull = true;
+          break;
+        }
+        const dMax = d + wr;
+        const xL = vx - wr, xR = vx + wr;
+        const yB = vy - wr, yT = vy + wr;
+        const px0 = (((xL * P0) / (xL < 0 ? dMin : dMax)) * 0.5 + 0.5) * W;
+        const px1 = (((xR * P0) / (xR > 0 ? dMin : dMax)) * 0.5 + 0.5) * W;
+        const py0 = (((yB * P5) / (yB < 0 ? dMin : dMax)) * 0.5 + 0.5) * H;
+        const py1 = (((yT * P5) / (yT > 0 ? dMin : dMax)) * 0.5 + 0.5) * H;
+        if (human && !bFull) {
+          if (px0 < bMinX) bMinX = px0; if (px1 > bMaxX) bMaxX = px1;
+          if (py0 < bMinY) bMinY = py0; if (py1 > bMaxY) bMaxY = py1;
+        }
+        if (wyrm && !wFull) {
+          if (px0 < wMinX) wMinX = px0; if (px1 > wMaxX) wMaxX = px1;
+          if (py0 < wMinY) wMinY = py0; if (py1 > wMaxY) wMaxY = py1;
+        }
+      }
+    }
+    // account for impact-ripple pixel shove (uRipN > 0) so pushed letters never clip
+    let ripPad = 0;
+    const ripN = u.uRipN.value > 0.5 ? Math.min(RIPPLE.slots, Math.round(u.uRipN.value)) : 0;
+    for (let i = 0; i < ripN; i++) {
+      const B = u.uRipB.value[i], C = u.uRipC.value[i];
+      ripPad += Math.abs(B.x) + Math.abs(B.y) + Math.abs(C.x);
+    }
+    const artW = Math.max(1, this.artCell.x);
+    const hCell = u.uHeroCell.value;
+    const hLine = Math.max(u.uHeroPx.value.x, u.uSelfPx.value);
+    const bPad = 3 * Math.max(hCell.x, hCell.y) + 4 * hLine + 8 + (ripN ? Math.ceil(ripPad * (hCell.x / artW)) + 4 : 0);
+    const wPad = 3 * Math.max(this.artCell.x, this.artCell.y) + 8 + (ripN ? Math.ceil(ripPad) + 4 : 0);
+    if (bFull) {
+      u.uBossBox.value.set(-1e9, -1e9, 1e9, 1e9);
+      u.uHasHumanBoss.value = 1;
+    } else if (bMaxX >= bMinX && Number.isFinite(bMinX + bMinY + bMaxX + bMaxY)
+      && bMaxX + bPad >= 0 && bMinX - bPad <= W && bMaxY + bPad >= 0 && bMinY - bPad <= H) {
+      u.uBossBox.value.set(bMinX - bPad, bMinY - bPad, bMaxX + bPad, bMaxY + bPad);
+      u.uHasHumanBoss.value = 1;
+    } else {
+      u.uBossBox.value.set(1, 1, -1, -1);
+      u.uHasHumanBoss.value = 0;
+    }
+    if (wFull) {
+      u.uWyrmBox.value.set(-1e9, -1e9, 1e9, 1e9);
+      u.uHasWyrm.value = 1;
+    } else if (wMaxX >= wMinX && Number.isFinite(wMinX + wMinY + wMaxX + wMaxY)
+      && wMaxX + wPad >= 0 && wMinX - wPad <= W && wMaxY + wPad >= 0 && wMinY - wPad <= H) {
+      u.uWyrmBox.value.set(wMinX - wPad, wMinY - wPad, wMaxX + wPad, wMaxY + wPad);
+      u.uHasWyrm.value = 1;
+    } else {
+      u.uWyrmBox.value.set(1, 1, -1, -1);
+      u.uHasWyrm.value = 0;
     }
   }
 
@@ -1951,6 +2634,11 @@ export class Pipeline {
     const u = this.asciiMat.uniforms.uSeen.value, r = this.renderer, cam = this.camera;
     const S = CONFIG.render.seenThrough, root = this.seenRoot, ps = this.U.uPlayerScreen?.value;
     u.w = 0;
+    // (a piece a boss sent at him is coming down on him: no ghost through it; world/destructibles.js _holdSeen)
+    if (this.seenHold > 0) {
+      this.seenHold--;
+      return false;
+    }
     if (!S?.on || !root || root.visible === false || !ps || !(ps.z > 0.5)) return false;
     const W = this.width, H = this.height;
     const rPx = Math.ceil((S.reach * 0.5 * H * cam.projectionMatrix.elements[5]) / ps.z);
@@ -1961,6 +2649,8 @@ export class Pipeline {
     if (!(x1 > x0 && y1 > y0)) return false; // he is off screen
     if (!this._seenProbe(root, cx, ps.z)) return false; // nothing stands in front of him
     const seen = this.seenRT, sceneRT = this.sceneRT, prevClear = r.autoClear;
+    // Lazy allocation/resize: seenRT stays 1x1 (0 MB VRAM) until the hero is actually occluded (ADR-317)
+    if (seen.width !== W || seen.height !== H) seen.setSize(W, H);
     seen.scissor.set(x0, y0, x1 - x0, y1 - y0);
     sceneRT.scissor.set(x0, y0, x1 - x0, y1 - y0);
     try {
@@ -2080,16 +2770,20 @@ export class Pipeline {
     r.setSize(cssW, cssH, false);
     const W = Math.max(1, Math.floor(cssW * dpr));
     const H = Math.max(1, Math.floor(cssH * dpr));
+    const dimChanged = W !== this.width || H !== this.height;
     this.width = W;
     this.height = H;
-    this.sceneRT.setSize(W, H);
-    this.seenRT.setSize(W, H);
-    this.compRT.setSize(W, H);
-    this.brightRT.setSize(Math.max(1, W >> 1), Math.max(1, H >> 1));
-    this.blur[0].setSize(Math.max(1, W >> 2), Math.max(1, H >> 2));
-    this.blur[1].setSize(Math.max(1, W >> 2), Math.max(1, H >> 2));
-    this.blur[2].setSize(Math.max(1, W >> 3), Math.max(1, H >> 3));
-    this.blur[3].setSize(Math.max(1, W >> 3), Math.max(1, H >> 3));
+    if (dimChanged) {
+      this.sceneRT.setSize(W, H);
+      // seenRT is resized lazily in _renderSeen() on first occlusion hit (saves ~25-36 MB + DPR-step stall)
+      this.compRT.setSize(W, H);
+      this.brightRT.setSize(Math.max(1, W >> 1), Math.max(1, H >> 1));
+      this.blur[0].setSize(Math.max(1, W >> 2), Math.max(1, H >> 2));
+      this.blur[1].setSize(Math.max(1, W >> 2), Math.max(1, H >> 2));
+      this.blur[2].setSize(Math.max(1, W >> 3), Math.max(1, H >> 3));
+      this.blur[3].setSize(Math.max(1, W >> 3), Math.max(1, H >> 3));
+      if (this.waterPlaneY !== null) this._resizeWaterTargets();
+    }
     this.U.uResolution.value.set(W, H);
     this.asciiMat.uniforms.uRes.value.set(W, H);
     this.finalMat.uniforms.uAspect.value = W / H;
@@ -2100,47 +2794,89 @@ export class Pipeline {
     // the wyrm's ASCII art: pixel-font digits in cells ~1/90 of the height (5x8 px at 720p, 6x9 at
     // 1080p, 4x6 on a phone; wyrmGlyphs.js wyrmArtFont), and below it the zoom ladder (?zoomArt):
     // every smaller font, each with its own atlas and a screen-grid cell scaled alike (9 px tall at
-    // least: the grid's canvas letters stop reading below it). Option a builds the first step only.
-    const ladder = this.zoomArt === 'a' ? wyrmArtLadder(H).slice(0, 1) : wyrmArtLadder(H);
-    const key = ladder.map((f) => `${f.font}x${f.s}`).join(',') + `|${cellW}x${cellH}`;
-    if (key !== this._ladderKey) {
-      for (const f of this.zoomLadder) f.atlas?.texture.dispose();
-      for (const g of this._gridCache.values()) g.texture.dispose();
-      this._gridCache.clear();
-      this.grid = null;
-      this.art = null;
-      this._ladderKey = key;
-      const ch0 = ladder[0].cell[1];
-      this.zoomLadder = ladder.map((f, i) => {
-        const gh = i === 0 ? cellH : Math.max(9, Math.min(cellH, Math.round((cellH * f.cell[1]) / ch0)));
-        const gw = i === 0 ? cellW : Math.max(5, Math.round(gh * 0.6));
-        const gk = `${gw}x${gh}`;
-        if (!this._gridCache.has(gk)) this._gridCache.set(gk, createGridAtlas(gw, gh));
-        return { key: `${f.font}x${f.s}`, cell: f.cell, atlas: createWyrmArtAtlas(f.font, f.s), gridCell: [gw, gh], grid: this._gridCache.get(gk) };
-      });
-      this._zoomHs = this.zoomLadder.map((f) => f.cell[1]);
-      this.zoomStep = 0;
-      // upload every step's atlases now: the first frame drawn after a step must not upload one
-      for (const f of this.zoomLadder) {
-        this.renderer.initTexture?.(f.atlas.texture);
-        this.renderer.initTexture?.(f.grid.texture);
-      }
-    }
+    // least: the grid's canvas letters stop reading below it). Option a and phones (zoomArtOff) build
+    // the first step only (ADR-adaptive-shadows); atlases stay cached across AUTO resolution steps (ADR-317).
+    const zoomOff = this.zoomArt === 'a' || !!this.camera?.userData?.zoomArtOff;
+    this._zoomOnlyStep0 = zoomOff && this.zoomArt !== 'a';
+    this._lastGridCell = [cellW, cellH];
+    const ladderChanged = this._buildZoomLadder(H, cellW, cellH, zoomOff);
     const fin = this.zoomLadder[this.zoomLadder.length - 1].cell;
     this._minCell = (this._minCell ??= new THREE.Vector2()).set(fin[0], fin[1]);
-    this._applyZoomStep(Math.min(this.zoomStep, this.zoomLadder.length - 1), true);
+    this._applyZoomStep(Math.min(this.zoomStep, this.zoomLadder.length - 1), dimChanged || ladderChanged || !this.fire?._W);
     const hs = Math.max(1, Math.floor(H / 1080));
     const [heroW, heroH] = pixelArtCell(hs);
     if (!this.heroArt || heroW !== this.heroCell.x || heroH !== this.heroCell.y) {
-      this.heroArt?.texture.dispose();
+      let ha = this._heroAtlasCache.get(hs);
+      if (!ha) {
+        ha = createPixelArtAtlas(hs);
+        this._heroAtlasCache.set(hs, ha);
+        this.renderer.initTexture?.(ha.texture);
+      }
       this.heroCell.set(heroW, heroH);
-      this.heroArt = createPixelArtAtlas(hs);
-      this.asciiMat.uniforms.tHeroArt.value = this.heroArt.texture;
-      this.asciiMat.uniforms.uHeroCount.value = this.heroArt.count;
-      this.asciiMat.uniforms.uHeroCols.value = this.heroArt.cols;
+      this.heroArt = ha;
+      this.asciiMat.uniforms.tHeroArt.value = ha.texture;
+      this.asciiMat.uniforms.uHeroCount.value = ha.count;
+      this.asciiMat.uniforms.uHeroCols.value = ha.cols;
     }
     this.asciiMat.uniforms.uHeroPx.value.x = hs; // the ink lines are one font pixel wide
     this._heroPx = hs; // (_updateBossLetters gives it back when a boss's letters stop following his size)
+  }
+
+  _buildZoomLadder(H, cellW, cellH, step0Only) {
+    const ladder = step0Only ? wyrmArtLadder(H).slice(0, 1) : wyrmArtLadder(H);
+    const key = ladder.map((f) => `${f.font}x${f.s}`).join(',') + `|${cellW}x${cellH}`;
+    if (key === this._ladderKey) return false;
+    this.grid = null;
+    this.art = null;
+    this._ladderKey = key;
+    const ch0 = ladder[0].cell[1];
+    const freshTextures = [];
+    this.zoomLadder = ladder.map((f, i) => {
+      const gh = i === 0 ? cellH : Math.max(9, Math.min(cellH, Math.round((cellH * f.cell[1]) / ch0)));
+      const gw = i === 0 ? cellW : Math.max(5, Math.round(gh * 0.6));
+      const gk = `${gw}x${gh}`;
+      let grid = this._gridCache.get(gk);
+      if (!grid) {
+        grid = createGridAtlas(gw, gh);
+        this._gridCache.set(gk, grid);
+        freshTextures.push(grid.texture);
+      }
+      const wk = `${f.font}x${f.s}`;
+      let atlas = this._wyrmAtlasCache.get(wk);
+      if (!atlas) {
+        atlas = createWyrmArtAtlas(f.font, f.s);
+        this._wyrmAtlasCache.set(wk, atlas);
+        freshTextures.push(atlas.texture);
+      }
+      return { key: wk, cell: f.cell, atlas, gridCell: [gw, gh], grid };
+    });
+    this._zoomHs = this.zoomLadder.map((f) => f.cell[1]);
+    this.zoomStep = 0;
+    // upload only newly built atlases: cached DPR/ladder steps avoid synchronous mid-fight uploads
+    for (const tex of freshTextures) this.renderer.initTexture?.(tex);
+    // keep atlas caches bounded if a desktop window is resized across many arbitrary sizes
+    this._pruneAtlasCache(this._gridCache, 24, this.zoomLadder, 'grid');
+    this._pruneAtlasCache(this._wyrmAtlasCache, 24, this.zoomLadder, 'atlas');
+    return true;
+  }
+
+  _pruneAtlasCache(cache, max, ladder, field) {
+    if (cache.size <= max) return;
+    const live = new Set(ladder.map((f) => f[field]));
+    for (const [k, v] of cache) {
+      if (cache.size <= max) break;
+      if (live.has(v)) continue;
+      v.texture?.dispose?.();
+      cache.delete(k);
+    }
+  }
+
+  /** Switch the wyrm's extra ASCII source taps live: '16' (4x4, default) | '9' (3x3) | '4' (2x2 reuse) (?wyrmTaps=, ADR-adaptive-shadows). */
+  setWyrmTaps(mode) {
+    const m = mode === '4' || mode === '9' ? mode : '16';
+    this.wyrmTaps = m;
+    this.asciiMat.uniforms.uWyrmTaps.value = wyrmTapsValue(m);
+    return m;
   }
 
   /** Resize the moon shadow map to `size` × `size` texels (quality presets; main.js applyQuality). */
@@ -2254,6 +2990,14 @@ export class Pipeline {
    * step 0.
    */
   updateZoomArt() {
+    if (this._zoomOnlyStep0 && !this.camera?.userData?.zoomArtOff && this.zoomArt !== 'a' && this._lastGridCell) {
+      this._zoomOnlyStep0 = false;
+      if (this._buildZoomLadder(this.height, this._lastGridCell[0], this._lastGridCell[1], false)) {
+        const fin = this.zoomLadder[this.zoomLadder.length - 1].cell;
+        this._minCell = (this._minCell ??= new THREE.Vector2()).set(fin[0], fin[1]);
+        this._applyZoomStep(0, true);
+      }
+    }
     if (this._zoomHs.length < 2) return;
     const Z = CONFIG.camera.zoomArt ?? {}, ud = this.camera?.userData;
     const p = this.zoomArt === 'a' || ud?.zoomArtOff ? 0 : Z.strength?.[this.zoomArt] ?? 0;
@@ -2301,9 +3045,174 @@ export class Pipeline {
     return C.render(scene, k, draw, cam);
   }
 
+  _tagClipMat(mat) {
+    if (!mat || !mat.fragmentShader || this._clipTagged.has(mat)) return;
+    this._clipTagged.add(mat);
+    if (mat.fragmentShader.includes('USE_CLIP_PLANE') && mat.defines?.USE_CLIP_PLANE === undefined) {
+      mat.defines = { ...(mat.defines ?? {}), USE_CLIP_PLANE: 1 };
+      mat.needsUpdate = true;
+    }
+  }
+
+  _enableClipOnObject(obj) {
+    if (!obj) return;
+    const m = obj.material;
+    if (m) {
+      if (Array.isArray(m)) {
+        for (let i = 0; i < m.length; i++) this._tagClipMat(m[i]);
+      } else {
+        this._tagClipMat(m);
+      }
+    }
+    const ch = obj.children;
+    if (ch) {
+      for (let i = 0; i < ch.length; i++) this._enableClipOnObject(ch[i]);
+    }
+  }
+
+  /**
+   * Step 1.5 (Phase 1B): Render mirrored virtual camera across horizontal `waterPlaneY` into half-res
+   * `reflectionRT` with world-space `uClipPlane` culling and preserved upright grass billboarding.
+   */
+  _renderReflection() {
+    const wy = this.waterPlaneY;
+    if (wy === null || this.reflectionQuality === 'off' || this.armoryMode) {
+      this.uWaterRefl.uReflOn.value = 0;
+      return;
+    }
+    this._enableClipOnObject(this.scene);
+    this._resizeWaterTargets();
+    const r = this.renderer, scene = this.scene, cam = this.camera, rcam = this.reflCam, U = this.U;
+    const e = cam.matrixWorld.elements;
+    const fwd = this._reflFwd.set(-e[8], -e[9], -e[10]).normalize();
+    const tgt = this._reflTarget.set(
+      cam.position.x + fwd.x * 12,
+      2 * wy - (cam.position.y + fwd.y * 12),
+      cam.position.z + fwd.z * 12,
+    );
+    rcam.position.set(cam.position.x, 2 * wy - cam.position.y, cam.position.z);
+    rcam.up.set(e[4], -e[5], e[6]).normalize();
+    rcam.fov = cam.fov;
+    rcam.aspect = cam.aspect;
+    rcam.near = cam.near;
+    rcam.far = cam.far;
+    rcam.lookAt(tgt);
+    rcam.updateMatrixWorld();
+    rcam.projectionMatrix.copy(cam.projectionMatrix);
+    rcam.projectionMatrixInverse.copy(cam.projectionMatrixInverse);
+    this.uWaterRefl.uReflMatrix.value
+      .copy(this._reflBias)
+      .multiply(rcam.projectionMatrix)
+      .multiply(rcam.matrixWorldInverse);
+    this.uWaterRefl.uInvViewProj.value.multiplyMatrices(cam.matrixWorld, cam.projectionMatrixInverse);
+    this.uWaterRefl.uNear.value = cam.near;
+    this.uWaterRefl.uFar.value = cam.far;
+    this.uWaterRefl.uRes.value.set(this.width, this.height);
+
+    if (this._grassRef === undefined) this._grassRef = scene.getObjectByName?.('grass') ?? null;
+    const gGeo = this._grassRef?.geometry;
+    const savedGrassCount = gGeo?.isInstancedBufferGeometry ? gGeo.instanceCount : null;
+    const savedClip = U.uClipPlane.value.clone();
+    const savedCamPos = U.uCamPos.value.clone();
+    const savedPS = U.uPlayerScreen.value.clone();
+    const savedCull = U.uCullDist.value;
+    const prevClear = r.autoClear;
+    try {
+      U.uClipPlane.value.set(0, 1, 0, -wy + 0.015);
+      U.uCamPos.value.copy(rcam.position);
+      U.uPlayerScreen.value.z = -1e9;
+      U.uCullDist.value = this.reflectionQuality === 'low' ? Math.min(savedCull, 36) : Math.min(savedCull, 48);
+      if (savedGrassCount !== null && Number.isFinite(savedGrassCount)) {
+        const ratio = this.reflectionQuality === 'low' ? 0.22 : 0.42;
+        gGeo.instanceCount = Math.max(0, Math.round(savedGrassCount * ratio));
+      }
+      r.autoClear = true;
+      r.setRenderTarget(this.reflectionRT);
+      r.setClearColor(U.uFogColor.value, 0);
+      r.clear();
+      r.render(scene, rcam);
+      this.uWaterRefl.uReflOn.value = 1;
+    } catch (err) {
+      this.uWaterRefl.uReflOn.value = 0;
+      console.warn('[reflection] skipped', err);
+    } finally {
+      U.uClipPlane.value.copy(savedClip);
+      U.uCamPos.value.copy(savedCamPos);
+      U.uPlayerScreen.value.copy(savedPS);
+      U.uCullDist.value = savedCull;
+      if (savedGrassCount !== null && gGeo) gGeo.instanceCount = savedGrassCount;
+      r.autoClear = prevClear;
+    }
+  }
+
+  /**
+   * Copy opaque scene depth into `depthCopyRT` via `gl.blitFramebuffer(GL_DEPTH_BUFFER_BIT)` so `LAYER_WATER`
+   * can sample shoreline water depth inside `sceneRT` with zero WebGL2 framebuffer feedback loop.
+   */
+  _copySceneDepth() {
+    const r = this.renderer;
+    const gl = typeof r.getContext === 'function' ? r.getContext() : null;
+    const props = r.properties;
+    if (!gl || typeof gl.blitFramebuffer !== 'function' || !props || !r.state?.bindFramebuffer) {
+      this.uWaterRefl.uDepthReady.value = 0;
+      return;
+    }
+    try {
+      const dstFb = props.get(this.depthCopyRT).__webglFramebuffer;
+      if (!dstFb) {
+        r.setRenderTarget(this.depthCopyRT);
+        r.clearDepth?.();
+      }
+      const src = props.get(this.sceneRT).__webglFramebuffer;
+      const dst = props.get(this.depthCopyRT).__webglFramebuffer;
+      if (!src || !dst) {
+        this.uWaterRefl.uDepthReady.value = 0;
+        r.setRenderTarget(this.sceneRT);
+        return;
+      }
+      const st = r.state;
+      st.bindFramebuffer(gl.READ_FRAMEBUFFER, src);
+      st.bindFramebuffer(gl.DRAW_FRAMEBUFFER, dst);
+      gl.blitFramebuffer(0, 0, this.width, this.height, 0, 0, this.width, this.height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+      st.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+      st.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+      r.setRenderTarget(this.sceneRT);
+      this.uWaterRefl.uDepthReady.value = 1;
+    } catch {
+      this.uWaterRefl.uDepthReady.value = 0;
+      r.setRenderTarget(this.sceneRT);
+    }
+  }
+
+  /** Release GPU render targets and cached glyph atlases cleanly on teardown/restart. */
+  dispose() {
+    this.renderer?.domElement?.removeEventListener?.('webglcontextlost', this._onContextLost);
+    this.renderer?.domElement?.removeEventListener?.('webglcontextrestored', this._onContextRestored);
+    this.shadowCache?.dispose?.();
+    this.sceneRT?.dispose?.();
+    this.seenRT?.dispose?.();
+    this.reflectionRT?.dispose?.();
+    this.depthCopyRT?.dispose?.();
+    this.compRT?.dispose?.();
+    this.brightRT?.dispose?.();
+    if (Array.isArray(this.blur)) for (const b of this.blur) b?.dispose?.();
+    this.shadowRT?.dispose?.();
+    for (const m of [this.asciiMat, this.brightMat, this.blurMat, this.finalMat, this.seenProbeMat, this.seenMaskMat, this.seenPatchMat, this.shadowMat, this.rigidShadowMat]) {
+      m?.dispose?.();
+    }
+    this.fs?.geometry?.dispose?.();
+    for (const c of [this._gridCache, this._wyrmAtlasCache, this._heroAtlasCache, this._selfArt, this._armoryArt]) {
+      if (!c) continue;
+      for (const v of c.values()) v?.texture?.dispose?.();
+      c.clear();
+    }
+  }
+
   render() {
+    if (this._contextLost) return;
     const r = this.renderer, scene = this.scene;
     const prevAutoClear = r.autoClear;
+    const prevCamMask = this.camera.layers.mask;
 
     // 0. the scene graph's world matrices, once for both scene passes (three would walk it again
     // in each render), then the rigid batches' bones from them (the drawn state: the hero's lean
@@ -2330,19 +3239,38 @@ export class Pipeline {
         }
       }
 
-      // 2. world
+      // 1.5 planar reflection pass into half-res reflectionRT (before sceneRT)
       scene.overrideMaterial = null;
+      this._renderReflection();
+
+      // 2. world (opaque geometry on layer 0 -> sceneRT)
       r.autoClear = prevAutoClear;
       const fog = this.U.uFogColor.value;
       r.setRenderTarget(this.sceneRT);
       r.setClearColor(fog, 0);
       r.clear();
+      this.camera.layers.set(0);
       r.render(scene, this.camera);
+
+      // 2a. deferred water surface (LAYER_WATER) reading copied scene depth + reflectionRT -> sceneRT
+      if (this.waterPlaneY !== null && !this.armoryMode) {
+        this._copySceneDepth();
+        this.uWaterRefl.uInvViewProj.value.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse);
+        this.uWaterRefl.uNear.value = this.camera.near;
+        this.uWaterRefl.uFar.value = this.camera.far;
+        r.autoClear = false;
+        this.camera.layers.set(LAYER_WATER);
+        r.render(scene, this.camera);
+        this.camera.layers.set(0);
+        r.autoClear = prevAutoClear;
+      }
+
       // 2b. the hero where something covers him, back into the scene target
       this._renderSeen();
     } finally {
       scene.overrideMaterial = null;
       this.shadowCam.layers.set(LAYER_CASTER);
+      this.camera.layers.mask = prevCamMask;
       r.autoClear = prevAutoClear;
       scene.matrixWorldAutoUpdate = prevAutoUpdate;
     }
@@ -2381,7 +3309,8 @@ export class Pipeline {
     blurPass(this.blur[1], this.blur[2], 1, 0);
     blurPass(this.blur[2], this.blur[3], 0, 1);
 
-    // 6. final
+    // 6. final (with optional localized Cinema VFX spherical distortion)
+    this._updateDistortions();
     this.fs.render(r, this.finalMat, null);
 
     // the letters for the next frame (?zoomArt): every reader sees a step from the same frame on

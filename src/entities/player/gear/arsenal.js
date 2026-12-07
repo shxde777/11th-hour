@@ -722,9 +722,13 @@ export const ARSENAL_PARAM = Object.freeze(
 );
 
 import { RELIC_WEAPONS } from './arsenalRelics.js';
+import { MOONBLADE_ITEMS } from './moonblade.js';
+import { GRAND_WEAPON_ITEMS } from './grandWeapons.js';
 
 /** Look up weapon metadata object for a registered weapon item id (falls back safely for defaults). */
 export function getWeaponSpec(weaponId) {
   for (const w of ARSENAL_ITEMS) if (w.id === weaponId) return w;
+  for (const w of MOONBLADE_ITEMS) if (w.id === weaponId) return w;
+  for (const w of GRAND_WEAPON_ITEMS) if (w.id === weaponId) return w;
   return RELIC_WEAPONS[weaponId] ?? null;
 }

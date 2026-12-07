@@ -6,6 +6,7 @@ import { mergeGeometries, sub, partGeometry, orient, limb, swordTip } from './he
 import { SLOTS, DEFAULT_LOADOUT, resolveLoadout } from './gear/index.js';
 import { handLook, HAND_ONLY_MATS } from './gear/handLook.js';
 import { INLAY_ON, INLAY_ONLY_MATS } from './gear/inlay.js';
+import { bladeInk } from './bladeLook.js';
 
 // The Wanderer, "Shadow Swordsman" (owner concept sheets; build spec docs/art/hero.md; the lean
 // reference match of 2026-11-09, ADR-034, filled out to an athletic build by ADR-040): a 1.80 m
@@ -208,6 +209,9 @@ const CLOTH_RIM = [0.6, 0.64, 1.0, 0.8];
 export const HERO_INK = {
   // (Session 14: a warmer, less pale face and brown eyes; framed by the hood, the white face with
   // two dark violet-rimmed eyes read "like death")
+  // the bare hands (`?bareHands=`, gear/ref11.js; made only then): the skin's part, a muted fill of its own that still
+  // stands out against the charcoal cuffs at the game camera (`farFill` above the face's)
+  bareSkin: { part: 1, fill: [0.66, 0.47, 0.37], rim: 0.3, line: [0.7, 0.42, 0.3, 0.75], rimLine: [0.95, 0.72, 0.55, 0.85], fillGain: 2.2, farFill: 0.95, open: true },
   skin: { part: 1, fill: [0.95, 0.62, 0.44], rim: 0.3, line: [0.7, 0.42, 0.3, 0.75], rimLine: [0.95, 0.72, 0.55, 0.85], fillGain: 2.2, farFill: 0.6, open: true },
   // the free hand's looks under consideration (gear/hands.js, `?handLook=b|c`): the skin's part and
   // lines, only the fill darker (a part's lines and gain are shared, its fill is the material's own)
@@ -269,7 +273,7 @@ export function heroPartValues(h) {
 export function createHeroMaterials(U, { self = false, extra = [] } = {}) {
   const S = (o, opts = {}) => ({ o, opts });
   const make = (name, o, { max = null, lockX = false, fixed = false, zoomNear = null } = {}) => {
-    const heroArt = HERO_INK[name];
+    const heroArt = self ? bladeInk(name, HERO_INK[name]) : HERO_INK[name];
     if (!heroArt) throw new Error(`hero material "${name}" has no HERO_INK entry`);
     const m = createSurfaceGlyphMaterial(U, { glyphZoom: 0.62, artGain: ART_GAIN, flag: FLAG.ART_HERO, heroArt, heroSelf: self, ...o });
     if (!fixed && o.cell) {
@@ -308,6 +312,11 @@ export function createHeroMaterials(U, { self = false, extra = [] } = {}) {
     skin: S({
       levels: [":o", "o:", "oo0", "o0o"], cell: [0.016, 0.016], rowShift: 0.5, base: [0.12, 0.1, 0.1],
       ink: [0.78, 0.72, 0.7], gain: 0.65, rim: 0.1, outline: 0.06, inkGlow: 0.44, lumScale: 3, glowMask: 0, glyphZoom: 0.5, seed: 9.1,
+    }, { fixed: true }),
+    // the bare hands (`?bareHands=`): the skin's letters
+    bareSkin: S({
+      levels: [":o", "o:", "oo0", "o0o"], cell: [0.016, 0.016], rowShift: 0.5, base: [0.12, 0.1, 0.1],
+      ink: [0.78, 0.72, 0.7], gain: 0.65, rim: 0.1, outline: 0.06, inkGlow: 0.44, lumScale: 3, glowMask: 0, glyphZoom: 0.5, seed: 9.3,
     }, { fixed: true }),
     // the free hand's looks under consideration (gear/hands.js): the skin's letters, a darker fill
     handShade: S({
@@ -433,7 +442,7 @@ export function createHeroMaterials(U, { self = false, extra = [] } = {}) {
     partFill?.[h.part]?.set(f[0], f[1], f[2], f[3]);
     partRim?.[h.part]?.set(rl[0], rl[1], rl[2], rl[3]);
     if (self) {
-      const [sl, sf, sr] = heroPartValues(HERO_SELF[name] ? { ...h, ...HERO_SELF[name] } : h);
+      const [sl, sf, sr] = heroPartValues(bladeInk(name, HERO_SELF[name] ? { ...h, ...HERO_SELF[name] } : h));
       selfInk?.[h.part]?.set(sl[0], sl[1], sl[2], sl[3]);
       selfFill?.[h.part]?.set(sf[0], sf[1], sf[2], sf[3]);
       selfRim?.[h.part]?.set(sr[0], sr[1], sr[2], sr[3]);
@@ -441,7 +450,7 @@ export function createHeroMaterials(U, { self = false, extra = [] } = {}) {
   }
   // (the free hand's looks under consideration: their materials only when that look is drawn)
   const hl = handLook().mat;
-  return Object.fromEntries(Object.entries(specs).filter(([name]) => (!HAND_ONLY_MATS.includes(name) || name === hl) && (!INLAY_ONLY_MATS.includes(name) || (INLAY_ON && extra.includes(name)))).map(([name, s]) => [name, make(name, s.o, s.opts)]));
+  return Object.fromEntries(Object.entries(specs).filter(([name]) => (!HAND_ONLY_MATS.includes(name) || name === hl) && (!INLAY_ONLY_MATS.includes(name) || (INLAY_ON && extra.includes(name))) && (name !== 'bareSkin' || extra.includes(name))).map(([name, s]) => [name, make(name, s.o, s.opts)]));
 }
 
 /**
@@ -462,8 +471,27 @@ export function tintHero(M, tint) {
     if (t.spec && u.uArtSpec) u.uArtSpec.value.set(t.spec[0], t.spec[1]);
     if (t.rim != null && u.uArtRim) u.uArtRim.value = t.rim;
     if (t.sub != null && u.uArtSub) u.uArtSub.value = t.sub;
+    if (t.shade && u.uArtShade) u.uArtShade.value.set(t.shade[0], t.shade[1], t.shade[2]);
     if (t.inkGlow != null && u.uInkGlow) u.uInkGlow.value = t.inkGlow;
     if (t.glowK != null && u.uArtGlowK) u.uArtGlowK.value = t.glowK;
+  }
+}
+
+/**
+ * An outfit's own ink lines and letter gains per part, on the PLAYER's tables only (U.uSelfPart*; no boss's rig reads
+ * a cloth part of them): `parts` = { <HERO_INK name>: { line?, rimLine?, fillGain?, farFill?, farLine?, dotted?,
+ * rimDotted?, open?, solid? } } over HERO_INK and HERO_SELF. Call it after every build of his rig (a build rewrites the
+ * tables from HERO_INK), with null / nothing for an outfit that has none.
+ */
+export function partsHero(U, parts) {
+  if (!U || !parts) return;
+  for (const name in parts) {
+    const h = HERO_INK[name];
+    if (!h || !parts[name]) continue;
+    const [l, f, r] = heroPartValues({ ...h, ...(HERO_SELF[name] ?? {}), ...parts[name] });
+    U.uSelfPartInk?.value?.[h.part]?.set(l[0], l[1], l[2], l[3]);
+    U.uSelfPartFill?.value?.[h.part]?.set(f[0], f[1], f[2], f[3]);
+    U.uSelfPartRim?.value?.[h.part]?.set(r[0], r[1], r[2], r[3]);
   }
 }
 
@@ -584,6 +612,7 @@ export function buildHero(U, loadout = DEFAULT_LOADOUT, { self = false } = {}) {
   // HAIR_CLUSTERS names; the hood keeps the cap and the fringe), `hidesHair` = none of it (a
   // closed helm). The hair joints stay either way (the animator springs them)
   const headItem = worn.find(({ slot }) => slot === 'head')?.item;
+  if (Number.isFinite(headItem?.headScale)) head.scale.setScalar(headItem.headScale);
   const hairKeep = headItem?.hidesHair ? new Set() : Array.isArray(headItem?.hair) ? new Set(headItem.hair) : null;
   const hairOn = (name) => !hairKeep || hairKeep.has(name);
   // a deep hood can put the face in shadow (`shadowsFace`): the face takes `shadeMat` or the shirt's near-black
@@ -623,10 +652,11 @@ export function buildHero(U, loadout = DEFAULT_LOADOUT, { self = false } = {}) {
   const skeleton = { root, body, pelvis, spine, chest, head, arms, legs, pauldron, sword };
   const handles = { coat: [], streamers: [], keep: [], gem: null, flask: null, offHand: null, follows: [] };
   const equipped = {};
+  const cinemaFidelity = !!(self && (U?.uCinemaHero?.value ?? 0) > 0.5);
   for (const { slot, item } of worn) {
     equipped[slot] = item ? item.id : null;
     if (!item) continue;
-    const h = item.build({ ...skeleton, M, U, DIM, BODY, REST, slot, item, ...helpers(slot) });
+    const h = item.build({ ...skeleton, M, U, DIM, BODY, REST, slot, item, cinemaFidelity, ...helpers(slot) });
     if (h?.coat) handles.coat.push(...h.coat);
     if (h?.streamers) handles.streamers.push(...h.streamers);
     if (h?.keep) handles.keep.push(...h.keep);

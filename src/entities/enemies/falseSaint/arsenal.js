@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { TELL, RESULT } from '../../../combat/rules.js';
 import { turnToward, wrapAngle } from '../../../core/math.js';
 import { TUNING_ARSENAL } from './tuningArsenal.js';
+import { formPoint, formsOn } from './forms.js';
 
 // FsArsenal: the False Saint's guns, lasers, cannons, missiles and artillery (the ARSENAL AGENT's file;
 // its moves: moves/arsenal.js; its numbers: tuningArsenal.js, TUNING.arsenal; its poses: posesArsenal.js;
@@ -135,7 +136,7 @@ export class FsArsenal {
     this.L = { on: false, phase: 'off', x: 0, z: 0, at: 0, cue: null, cued: false, ring: null, rcue: null, rcued: false, rt0: 0, rhit: false, ru: 0, act: null, pool: 0, landed: false, ringOn: false, k: 0 };
     this.K = { on: false, act: null, row: 0, next: 0, x0: 0, z0: 0, ux: 0, uz: 1, along0: 0 };
     this.M = Array.from({ length: 14 }, () => ({ rec: null, id: 0, near: false }));
-    this.S = Array.from({ length: 24 }, () => ({ rec: null, id: 0, row: -1, near: false, great: false }));
+    this.S = Array.from({ length: 24 }, () => ({ rec: null, id: 0, row: -1, near: false, great: false, grenade: false, attack: '' }));
     this.Bo = Array.from({ length: 6 }, () => ({ rec: null, id: 0, b: null, ox: 0, oy: 0, oz: 0, dx: 0, dy: 0, dz: 1, cover: null, back: false, leg: 0 }));
     this.want = Object.fromEntries(WANT.map((k) => [k, 0]));
     this.k = Object.fromEntries(WANT.map((k) => [k, 0]));
@@ -221,7 +222,7 @@ export class FsArsenal {
 
   weigh(name, def, w) {
     // (one salvo at a time: no swarm or barrage while his last one is in the air; one lance)
-    if ((name === 'choir' || name === 'kyrie') && (this.live() > 0 || this.K.on)) return 0;
+    if ((name === 'choir' || name === 'kyrie' || name === 'aspergill') && (this.live() > 0 || this.K.on)) return 0;
     if (name === 'verdict' && this.L.on) return 0;
     return w;
   }
@@ -239,14 +240,14 @@ export class FsArsenal {
     else if (D.fsCannon) this._cannonMotion(b, u, s, a, dt);
     else if (D.fsBolt) this._boltMotion(b, u, s, a);
     else if (D.fsMissile) this._want('fsPetalK', 0.2 + 0.8 * clamp01(u / Math.max(0.1, D.cock ?? 0.75)));
-    else if (D.fsMortar) this._want('fsTubeK', clamp01(u * 1.6));
+    else if (D.fsMortar && D.fsMortar.grenade === undefined) this._want('fsTubeK', clamp01(u * 1.6));
     else if (D.fsLance) this._lanceTrack(b, u, s);
   }
 
   onImpact(b, s, a) {
     const D = b.def;
     if (b.feint) return;
-    if (D.fsCannon && (D.fsCannon.kind === 'palm' || D.fsCannon.kind === 'core')) this._cannonLight(b, s, a);
+    if (D.fsCannon && (D.fsCannon.kind === 'palm' || D.fsCannon.kind === 'core' || D.fsCannon.kind === 'flame')) this._cannonLight(b, s, a);
     else if (D.fsCannon?.kind === 'twin' && !(this.B.on && this.B.b === b)) this._twinLight(b, s, a);
     else if (D.fsLaser?.kind === 'vigil' && !(this.B.on && this.B.b === b)) this._vigilLight(b, a);
     else if (D.fsBolt && !b._fsShot) this._boltFire(b, s, a, 0.05);
@@ -255,6 +256,7 @@ export class FsArsenal {
   onCast(b, s, a) {
     const D = b.def;
     if (D.fsMissile) this._choir(b, s, a);
+    else if (D.fsMortar?.grenade !== undefined) this._grenade(b, s, a);
     else if (D.fsMortar?.first) this._kyrieStart(b, s, a);
     else if (D.fsMortar?.great) this._greatShell(b, s, a);
     else if (D.fsLance) this._lanceLock(b, s, a);
@@ -323,7 +325,8 @@ export class FsArsenal {
         }
       }
     }
-    const palm = !!b && (b.def.fsCannon?.kind === 'palm' || b.def.fsCannon?.kind === 'twin' || (!!b.def.fsLance && a.t >= b.start + b.W * 0.5));
+    const palm = !!b && (b.def.fsCannon?.kind === 'palm' || b.def.fsCannon?.kind === 'twin' || (!!b.def.fsLance && a.t >= b.start + b.W * 0.5 && !formsOn()));
+    // (with the forms the lance's hand grips the long rifle: ADR-saint-forms-v2)
     if (palm) {
       d.fsHandR = 'reach';
       this._hand = true;
@@ -726,7 +729,8 @@ export class FsArsenal {
   // ---------------------------------------------------------------- THE CANNONS (absolution, the core)
   _cannonMotion(b, u, s, a) {
     const D = b.def, d = this.d, kind = D.fsCannon.kind;
-    const C = kind === 'palm' ? this.T.absolution : this.T.revelation;
+    // (flame: Pentecost's flamethrower, the palm beam's rules on its own numbers)
+    const C = kind === 'palm' ? this.T.absolution : kind === 'flame' ? this.T.pentecost : this.T.revelation;
     const fix = kind === 'core' ? C.core.cock : C.fix;
     const F = (b._fs ??= { yaw: d.yaw, fixed: false, hx: 0, hz: 0, hd: 0 });
     if (u < 1) {
@@ -739,7 +743,13 @@ export class FsArsenal {
       }
       if (F.fixed) d.yaw = turnToward(d.yaw, F.yaw, 12 * Math.max(1e-3, this.game.dt ?? 0.016));
       if (kind === 'palm') this._want('fsPalmK', 0.3 + 0.7 * clamp01(u));
-      else if (kind === 'twin') {
+      else if (kind === 'flame') {
+        // (the pilot light at the nozzle through the windup)
+        if (u > 0.3 && ((this.game.time ?? 0) * 30 | 0) % 3 === 0) {
+          const P = this._palm('R');
+          if (P) d.fx?.flameJet?.(P.x, P.y, P.z, Math.sin(d.yaw), Math.cos(d.yaw), 0.6, 0.4, 0.15);
+        }
+      } else if (kind === 'twin') {
         this._want('fsPalmK', 0.3 + 0.7 * clamp01(u));
         this._want('fsCoreK', 0.3 * clamp01(u));
       } else this._want('fsCoreK', 0.4 + 0.6 * clamp01(u));
@@ -757,19 +767,20 @@ export class FsArsenal {
       return;
     }
     const dt = Math.max(0, this.game.dt ?? 0.016);
-    const arc = (kind === 'palm' ? C.arc : C.core.arc) * DEG, lit = kind === 'palm' ? C.lit : C.core.lit;
+    const own = kind === 'palm' || kind === 'flame';
+    const arc = (own ? C.arc : C.core.arc) * DEG, lit = own ? C.lit : C.core.lit;
     const st = Math.min((arc / Math.max(0.1, lit)) * dt, Math.max(0, arc - Math.abs(B.swept)));
     B.swept += st * B.sign;
     B.yaw = wrapAngle(B.yaw + st * B.sign);
     d.yaw = B.yaw;
-    if (kind === 'palm' && C.walk > 0) {
+    if (own && C.walk > 0) {
       // (he walks the way his beam turns: his side, square to it)
       const sx = Math.cos(B.yaw) * B.sign, sz = -Math.sin(B.yaw) * B.sign;
       const x0 = d.position.x, z0 = d.position.z;
       d.moveBy(-sx * C.walk * dt, -sz * C.walk * dt);
       d.groundVelSet?.((d.position.x - x0) / Math.max(dt, 1e-4), (d.position.z - z0) / Math.max(dt, 1e-4));
       this._want('fsPalmK', 1);
-    } else this._want('fsCoreK', 1);
+    } else if (kind !== 'flame') this._want('fsCoreK', 1);
   }
 
   _cannonLight(b, s, a) {
@@ -788,21 +799,24 @@ export class FsArsenal {
       }
     }
     B.sign = side || 1;
-    const C = kind === 'palm' ? this.T.absolution : this.T.revelation.core;
+    const C = kind === 'palm' ? this.T.absolution : kind === 'flame' ? this.T.pentecost : this.T.revelation.core;
     B.w = C.w;
     B.len = C.len;
     this._origin(B, kind);
-    d.fx.gunFlash?.(B.ox, B.oy, B.oz, B.dx, B.dz);
-    this.game.shake?.(kind === 'core' ? 0.5 : 0.25);
+    if (kind !== 'flame') d.fx.gunFlash?.(B.ox, B.oy, B.oz, B.dx, B.dz);
+    this.game.shake?.(kind === 'core' ? 0.5 : kind === 'flame' ? 0.15 : 0.25);
     if (kind === 'core') this.game.world?.forest?.ambience?.flare?.(1);
   }
 
   /** The beam's mouth (the right palm a hand's breadth out along his facing; the chest core) and way. */
   _origin(B, kind) {
     const d = this.d;
-    const P = kind === 'core' ? d.partPoint('core', this._v) : d.handPoint('R', this._v);
+    // (with the forms: the drawn palm (the shotgun's bores, the palm's core) itself, never pushed out in front of
+    // him: the owner's review, "the projectile is spawning out of nowhere"; ADR-320)
+    const palm = kind === 'core' ? null : this._palm('R');
+    const P = kind === 'core' ? d.partPoint('core', this._v) : palm ?? d.handPoint('R', this._v);
     const fx = Math.sin(d.yaw), fz = Math.cos(d.yaw);
-    const along = (P.x - d.position.x) * fx + (P.z - d.position.z) * fz, push = Math.max(0, 0.35 - along);
+    const along = (P.x - d.position.x) * fx + (P.z - d.position.z) * fz, push = palm ? 0 : Math.max(0, 0.35 - along);
     B.ox = P.x + fx * push;
     B.oz = P.z + fz * push;
     B.oy = clamp(fin(P.y, 1.3), 0.6, 2.2);
@@ -825,7 +839,8 @@ export class FsArsenal {
 
   _cannonLit(B, a, dt) {
     const d = this.d, b = B.b, kind = B.kind;
-    const C = kind === 'palm' ? this.T.absolution : this.T.revelation.core, Q = this.T.beams, G = kind === 'palm' ? this.T.absolution : this.T.revelation;
+    const C = kind === 'palm' ? this.T.absolution : kind === 'flame' ? this.T.pentecost : this.T.revelation.core, Q = this.T.beams;
+    const G = kind === 'palm' ? this.T.absolution : kind === 'flame' ? this.T.pentecost : this.T.revelation;
     this._origin(B, kind);
     const len = this._coverLen(B, B.ox, B.oz, B.dx, B.dz, C.len, C.w, B.oy);
     B.ex = B.ox + B.dx * len;
@@ -858,7 +873,8 @@ export class FsArsenal {
       this._scar(B.ox + B.dx * 0.8, B.oz + B.dz * 0.8, B.ex, B.ez, C.w, G.markPower);
     }
     const k = Math.min(1, B.t / 0.08) * (a.t > b.end - 0.1 ? clamp01((b.end - a.t) / 0.1) : 1);
-    d.fx.cannonBeam?.(B.ox, B.oy, B.oz, B.ex, B.ey, B.ez, C.w, Math.max(0.05, k));
+    if (kind === 'flame') d.fx.flameJet?.(B.ox, B.oy, B.oz, B.dx, B.dz, len, C.w, Math.max(0.05, k));
+    else d.fx.cannonBeam?.(B.ox, B.oy, B.oz, B.ex, B.ey, B.ez, C.w, Math.max(0.05, k));
     if (a.t >= b.end - 1e-3) this._beamOff(true);
   }
 
@@ -871,7 +887,11 @@ export class FsArsenal {
     B.hx = F.hx;
     B.hz = F.hz;
     B.w = this.T.revelation.twin.w;
-    d.fx.gunFlash?.(d.position.x + Math.sin(B.yaw) * 0.6, 1.3, d.position.z + Math.cos(B.yaw) * 0.6, Math.sin(B.yaw), Math.cos(B.yaw));
+    // (a flash at each palm the beams leave from, not in the air before his chest: ADR-320)
+    for (const side of ['R', 'L']) {
+      const P = this._palm(side) ?? d.handPoint(side, this._v);
+      d.fx.gunFlash?.(P.x, P.y, P.z, Math.sin(B.yaw), Math.cos(B.yaw));
+    }
     this.game.shake?.(0.3);
     void s;
   }
@@ -885,7 +905,7 @@ export class FsArsenal {
     let hitNow = false;
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? 'R' : 'L', sg = i === 0 ? -1 : 1;
-      const P = d.handPoint(side, this._v);
+      const P = this._palm(side) ?? d.handPoint(side, this._v);
       const ox = P.x, oy = clamp(fin(P.y, 1.3), 0.6, 2.2), oz = P.z;
       // aimed at the bearing's point turned by `off` (each from its own side)
       const ang = Math.atan2(hx - ox, hz - oz) + sg * off;
@@ -930,7 +950,8 @@ export class FsArsenal {
     b._fsShot = true;
     const slot = this.Bo.find((x) => !this._alive(x));
     if (!slot) return;
-    const P = d.handPoint('R', this._v);
+    // (out of the gun arm's / the module's muzzle while it is out: ADR-320; else his hand as shipped)
+    const P = this._muzzle('gunR') ?? d.handPoint('R', this._v);
     const ox = P.x, oy = clamp(fin(P.y, 1.3), 0.7, 2.2), oz = P.z;
     const T = Math.max(0.05, left);
     let tx = ox + Math.sin(d.yaw) * 8, tz = oz + Math.cos(d.yaw) * 8;
@@ -966,6 +987,29 @@ export class FsArsenal {
     slot.rec = rec;
     slot.id = rec.id;
     this.stats.bolts++;
+  }
+
+  /** A weapon form's muzzle (world, into this._v) while that form is out (forms.js formPoint: 'gunR' the gun
+   *  arm's / the module's, 'palmR' the shotgun's bores, 'palmL' the left palm's core), else null. */
+  _muzzle(name) {
+    const m = formPoint(this.d.rig?.root?.userData?.fsDress, name);
+    if (!m?.matrixWorld) return null;
+    this._v.setFromMatrixPosition(m.matrixWorld);
+    return Number.isFinite(this._v.x + this._v.y + this._v.z) ? this._v : null;
+  }
+
+  /** A palm as drawn with the forms (into this._v): the shotgun's bores (right, before the full frame), the palm
+   *  form's cores (the iris on the right, the left's core) in phase 4; null without the forms (his hand then). */
+  _palm(side) {
+    const d = this.d;
+    if (side === 'R') {
+      const m = this._muzzle('palmR');
+      if (m) return m;
+    }
+    const pf = d.rig?.root?.userData?.fsDress?.forms?.by?.palm?.p ?? 0;
+    if (fin(d.dressPhase, 1) < 4 || !(pf > 0.3)) return null;
+    if (side === 'L') return this._muzzle('palmL') ?? d.partPoint('palmL', this._v);
+    return d.partPoint('palmR', this._v);
   }
 
   /** The fly() options (the reused object; fly reads it at once). */
@@ -1134,6 +1178,8 @@ export class FsArsenal {
       const o = this._fly('missile', sh.x, sh.y + 0.15, sh.z, tx, tz, T, 'choir', TELL.RED, true, this._mLand, slot);
       o.apex = CH.apex[0] + (CH.apex[1] - CH.apex[0]) * ((i * 0.618) % 1);
       o.r = CH.r;
+      // (it waits in the launcher and flies the last `fly` s: the same landing, a fast missile; ADR-320)
+      o.hold = clamp01(1 - CH.fly / Math.max(1e-3, T));
       // (a tracker's mark walks after him until `track.stop` s before it lands: then it holds, and reads)
       o.track = tr ? clamp01((T - CH.track.stop) / T) : 0;
       o.trackSpeed = CH.track.speed;
@@ -1179,6 +1225,8 @@ export class FsArsenal {
     for (const s of this.M) {
       if (!this._alive(s)) continue;
       const m = s.rec;
+      // (still in the launcher: not in the air yet)
+      if (m.t < m.T * (m.hold || 0)) continue;
       if (m.y > 3.5 || Math.hypot(m.x - pl.position.x, m.z - pl.position.z) > 3) continue;
       const hit = segD3(m.x, m.y, m.z, A.x, A.y, A.z, Bv.x, Bv.y, Bv.z) <= R
         || (PA && PB && segD3(m.x, m.y, m.z, PA.x, PA.y, PA.z, PB.x, PB.y, PB.z) <= R)
@@ -1263,6 +1311,7 @@ export class FsArsenal {
       const tx = cx + qx * off, tz = cz + qz * off;
       const f = this._fly('shell', M.x, M.y, M.z, tx, tz, T + k * 0.03, 'kyrie', TELL.RED, cue || false, this._sLand, slot);
       f.r = KY.r;
+      f.arc = KY.arc;
       f.power = 1.1;
       f.cueLead = pp(d.T.flashLead, d.phase);
       f.onCue = this._sCue;
@@ -1272,6 +1321,7 @@ export class FsArsenal {
       slot.id = rec.id;
       slot.row = i;
       slot.great = false;
+      slot.grenade = false;
       slot.near = false;
       const dd = Math.hypot(tx - hx, tz - hz);
       if (dd < nd) {
@@ -1305,6 +1355,7 @@ export class FsArsenal {
     const M = d.partPoint('mortar', this._v);
     const f = this._fly('shell', M.x, M.y, M.z, hx, hz, T, 'kyrie', TELL.RED, true, this._sLand, slot);
     f.r = G.r;
+    f.arc = KY.arc * 1.4;
     f.power = 2.6;
     f.track = 0.35;
     f.trackSpeed = 3.5;
@@ -1315,6 +1366,7 @@ export class FsArsenal {
     slot.rec = rec;
     slot.id = rec.id;
     slot.great = true;
+    slot.grenade = false;
     slot.near = true;
     slot.row = -1;
     this.stats.greats++;
@@ -1323,12 +1375,55 @@ export class FsArsenal {
     this.game.shake?.(0.2);
   }
 
+  /** Aspergill: grenade i of three lobbed from the forearm's launcher onto its mark (the first on the hero, the next
+   *  led by his movement and to his sides); its own ledger handle (the fairness guard may hold it), its red flash. */
+  _grenade(b, s, a) {
+    const d = this.d, AS = this.T.aspergill, br = d.brain, i = fin(b.def.fsMortar?.grenade, 0);
+    const slot = this.S.find((x) => !this._alive(x));
+    if (!slot) return;
+    let hx = s ? s.p.x + fin(s.vx) * AS.lead * (i > 0 ? 1 : 0) : d.position.x, hz = s ? s.p.z + fin(s.vz) * AS.lead * (i > 0 ? 1 : 0) : d.position.z;
+    if (i > 0 && s) {
+      // (the second to one side of his line, the third to the other)
+      const l = Math.hypot(hx - d.position.x, hz - d.position.z) || 1, sx = (hz - d.position.z) / l, sz = -(hx - d.position.x) / l, sd = i === 1 ? 1 : -1;
+      hx += sx * AS.side * sd;
+      hz += sz * AS.side * sd;
+    }
+    let T = AS.T;
+    const wait = br?.fairDelay?.(T, TELL.RED, undefined, a?.name ?? 'aspergill') ?? 0;
+    if (wait < 0) {
+      this.stats.dropped++;
+      return;
+    }
+    T += Math.max(0, wait);
+    const M = this._muzzle('gunR') ?? d.handPoint('R', this._v);
+    const mx = M.x, my = M.y, mz = M.z;
+    const f = this._fly('shell', mx, my, mz, hx, hz, T, a?.name ?? 'aspergill', TELL.RED, true, this._sLand, slot);
+    f.r = AS.r;
+    f.arc = AS.arc;
+    f.power = 1.6;
+    f.track = 0;
+    f.cueLead = pp(d.T.flashLead, d.phase);
+    f.onCue = this._sCue;
+    const rec = d.fx.fly?.(f) ?? null;
+    if (!rec) return;
+    slot.rec = rec;
+    slot.id = rec.id;
+    slot.great = false;
+    slot.grenade = true;
+    slot.attack = a?.name ?? 'aspergill';
+    slot.near = true;
+    slot.row = -1;
+    this.stats.shells++;
+    d.fx.gunFlash?.(mx, my, mz, Math.sin(d.yaw), Math.cos(d.yaw));
+    this.game.shake?.(0.12);
+  }
+
   /** A row's cue (its shell nearest the hero as it was marked, if the hero stands in danger now). */
   _onShellCue(rec) {
     const slot = rec.data, p = this._hero();
     if (!slot || !p) return;
-    if (slot.great) {
-      this._flash('kyrie', TELL.RED, rec.tx, 0.5, rec.tz);
+    if (slot.great || slot.grenade) {
+      this._flash(slot.grenade ? slot.attack : 'kyrie', TELL.RED, rec.tx, 0.5, rec.tz);
       return;
     }
     // (any shell of the row the hero stands in: flashed once a row)
@@ -1339,11 +1434,11 @@ export class FsArsenal {
   }
 
   _onShell(rec) {
-    const slot = rec.data, d = this.d, KY = this.T.kyrie, G = slot?.great ? KY.great : KY;
+    const slot = rec.data, d = this.d, KY = this.T.kyrie, G = slot?.grenade ? this.T.aspergill : slot?.great ? KY.great : KY;
     if (slot) slot.rec = null;
     const p = this._hero();
     if (p && d.mode !== 'dying' && d.mode !== 'dead' && Math.hypot(p.position.x - rec.tx, p.position.z - rec.tz) <= rec.r + fin(p.radius, 0.45)) {
-      const r = this._hitHero('kyrie', TELL.RED, G.damage, G.knockback, !!slot?.great, rec.tx, rec.tz, { kind: 'blast' });
+      const r = this._hitHero(slot?.grenade ? slot.attack : 'kyrie', TELL.RED, G.damage, G.knockback, !!slot?.great, rec.tx, rec.tz, { kind: 'blast' });
       if (r === RESULT.HIT) this.stats.shellHits++;
     }
     this._blast(rec.tx, rec.tz, G.worldR, G.power, true, slot?.great ? 0.8 : 0.3);
@@ -1405,10 +1500,22 @@ export class FsArsenal {
     L.ringOn = false;
     L.pool = 0;
     this.stats.lances++;
+    // the shot (ADR-320; the owner: "the laser from the sky to the ground makes no sense"): a slug of light leaves
+    // his palm at the lock and crosses the floor along the aiming laser, arriving AT the pillar's time; drawn only
+    // (the hit, the world, the ring are the lance's, as before)
+    const P = this._palm('R') ?? d.handPoint('R', this._v);
+    const o = this._fly('bolt', P.x, P.y, P.z, L.x, L.z, fall, 'verdict', TELL.RED, false, null, null);
+    o.ty = 0.3;
+    o.burst = false;
+    o.power = 1.6;
+    L.orb = d.fx.fly?.(o) ?? null;
+    L.orbId = L.orb?.id ?? -1;
   }
 
   _lanceOff() {
     const L = this.L;
+    if (L.orb && L.orb.alive && L.orb.id === L.orbId) L.orb.cancel?.();
+    L.orb = null;
     L.cue?.cancel?.();
     L.rcue?.cancel?.();
     L.cue = L.rcue = null;
@@ -1438,6 +1545,8 @@ export class FsArsenal {
           if (r === RESULT.HIT) this.stats.lanceHits++;
         }
         this._blast(L.x, L.z, VD.worldR, VD.power, true, 1.0);
+        // (the slug from his palm bursts where it lands: the pillar of light is gone, ADR-320)
+        d.fx.shellBurst?.(L.x, L.z, VD.r * 1.3, 2.4);
         this.game.world?.forest?.ambience?.flare?.(1);
         this.game.shake?.(0.55);
       }
@@ -1491,16 +1600,15 @@ export class FsArsenal {
     }
   }
 
+  /** The reticle, and the aiming laser from his palm to it (homing while it tracks, blinking once locked, gone as
+   *  the slug lands): ADR-320, after the owner's review (the pillar of light from the sky is not drawn). */
   _lanceDraw() {
     const L = this.L, d = this.d, fx = d.fx;
-    if (L.phase === 'track') fx.reticle?.(L.x, L.z, L.k, false);
-    else if (L.phase === 'fall') {
-      fx.reticle?.(L.x, L.z, 1, true);
-      const life = 1.1, t0 = L.at - 0.12;
-      if (d.time >= t0) fx.skyLance?.(L.x, L.z, this.T.verdict.r, clamp01((d.time - t0) / life));
-    } else if (L.phase === 'ring') {
-      const t0 = L.at - 0.12, k = (d.time - t0) / 1.1;
-      if (k < 1) fx.skyLance?.(L.x, L.z, this.T.verdict.r, clamp01(k));
-    }
+    if (L.phase !== 'track' && L.phase !== 'fall') return;
+    const locked = L.phase === 'fall';
+    fx.reticle?.(L.x, L.z, locked ? 1 : L.k, locked);
+    const P = this._palm('R') ?? d.handPoint('R', this._v);
+    const k = locked ? 1 : clamp01(L.k / 0.25);
+    if (k > 0.02) fx.aimLaser?.(P.x, P.y, P.z, L.x, 0.06, L.z, k, locked);
   }
 }

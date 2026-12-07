@@ -4,6 +4,9 @@ dist/
 .env*
 __pycache__/
 .perf/
+.online/
+output/
+scratch/
+*.zip
 assets/weapons/
 assets/costumes/
-

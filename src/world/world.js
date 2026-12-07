@@ -1,9 +1,10 @@
 import { CONFIG } from '../core/config.js';
 import { MAX_PUSH } from '../render/shaderLib.js';
+import { bakeFloorRelief } from '../render/dragonFloor.js';
 import { Colliders } from './colliders.js';
 import { createGround } from './ground.js';
 import { createForest } from './forest.js';
-import { createGrass, meadowDensity, meadowHeight } from './grass.js';
+import { createGrass, createLazyGrass, lazyGrassOn, meadowDensity, meadowHeight } from './grass.js';
 import { Scorch } from './scorch.js';
 import { GrassTrail } from './grassTrail.js';
 import { GroundFx } from './groundFx.js';
@@ -15,11 +16,15 @@ import { Scars } from './scars.js';
 import { Destructibles } from './destructibles.js';
 import { BLOW, SCAR, QUALITY } from './breakTuning.js';
 import { resolveOn } from './edge.js';
+import { NavField } from './nav.js';
 import { lookOf } from '../entities/enemies/duelist/lookSwitch.js';
 
 // Owns the static environment and the shared environment-interaction APIs:
 //   world.resolve(pos, radius, bound, soft, who)  circle collision vs stones/trunks + arena bound; who 'hero':
-//                                           on a set with an edge the hero's ground replaces the circle
+//                                           on a set with an edge the hero's ground replaces the circle; who
+//                                           'boss': so does a walk-mode edge's (the whole map, border.js)
+//   world.border                            the level's end-of-map ring spec (border.js) or null
+//   world.nav                               the way round what stands (nav.js `steer`) on a walk edge, or null
 //   world.edge                              the edge of the open ground (edge.js, ADR-125) or null
 //   world.heroBound(x, z)                   how far out the hero may stand in that direction (m)
 //   world.setPusher(slot, x, y, z, radius)  grass trample (slot 0 = player, 1..9 = dragon)
@@ -70,8 +75,10 @@ export class World {
     // the dragon ground's relief, worked out once per cell on the GPU instead of for every pixel
     // (ground.js bakeRelief, ADR-199; `?bake=0` leaves the shader working it out as before); again when the
     // browser gives the context back
+    const buildSet = typeof game.level?.buildSet === 'function' ? game.level.buildSet : createForest;
+    this.forest = buildSet(U, this.colliders);
     this.groundBaked = false;
-    if (lookOf('bake', 'a') !== '0') {
+    if (lookOf('bake', 'a') !== '0' && !this.forest?.openWorld) {
       const bake = () => {
         try {
           this.groundBaked = this.ground.userData.bakeRelief?.(game.renderer) ?? false;
@@ -82,40 +89,76 @@ export class World {
       bake();
       game.renderer?.domElement?.addEventListener?.('webglcontextrestored', bake);
     }
-    // the level's static set (levels/index.js: createForest by default, createCourtyard for Ashfall);
-    // both return the same shape, kept under the name `forest`
-    const buildSet = typeof game.level?.buildSet === 'function' ? game.level.buildSet : createForest;
-    this.forest = buildSet(U, this.colliders);
+    if (this.forest?.openWorld?.atlas) {
+      const ow = this.forest.openWorld;
+      this.ground.userData.setOpenWorldAtlas?.(ow.atlas, ow.spanX, ow.spanZ, ow.surfaceAtlas ?? null);
+    }
+    // the end of the map (levels/index.js wraps every level's buildSet with border.js's ring, ADR-roam-whole-map)
+    this.border = this.forest.border ?? null;
     game.scene.add(this.forest.group);
+    // the dragon floor's relief on flat slabs, worked out once per cell on the GPU (dragonFloor.js
+    // bakeFloorRelief, ADR-312; `?bake=0` leaves the shader analytic as before); again on context restore
+    this.floorBaked = false;
+    if (lookOf('bake', 'a') !== '0' && this.forest.slabMaterial?.defines?.DP_FLOOR > 0) {
+      let floorState = null;
+      const bakeFloor = () => {
+        try {
+          const res = bakeFloorRelief(game.renderer, this.forest.slabMaterial, this.forest.group, floorState);
+          if (res) floorState = res;
+          this.floorBaked = !!floorState;
+        } catch (err) {
+          console.warn('floor: the relief was not baked', err);
+        }
+      };
+      bakeFloor();
+      game.renderer?.domElement?.addEventListener?.('webglcontextrestored', bakeFloor);
+    }
     // a set may lower the ground plane (`groundY`: the Skybreak Ring's butte crown stands far above
     // the badlands; the set draws its own walkable top)
     if (Number.isFinite(this.forest.groundY) && this.forest.groundY !== 0) this.ground.position.y = this.forest.groundY;
-    applySky(U, this.forest.sky);
+    applySky(U, this.forest.sky ?? game.visualProfile?.lighting ?? null);
     this.scorch = new Scorch(U, game);
     this.trail = new GrassTrail(U);
     // the dragon print's upgrades (groundFx.js; render/dragonPrintFx.js): cloud and contact shadows, the ripple, ridges
     this.groundFx = new GroundFx(game, this);
-    const extent = 150;
-    const meadow = meadowDensity(this.colliders, this.forest.treeSpots, this.forest.bare, extent, this.forest.slabs);
+    const ow = this.forest?.openWorld ?? null;
+    const extent = ow ? 116 : 150;
+    const meadow = ow
+      ? () => 1
+      : meadowDensity(this.colliders, this.forest.treeSpots, this.forest.bare, extent, this.forest.slabs);
     // a set may thin and shorten its grass (`grass: { density(x, z) → 0..1 factor, height, ash }`):
     // the Ashfall courtyard's burned hillside
     const G = this.forest.grass ?? null;
-    const density = typeof G?.density === 'function' ? (x, z) => meadow(x, z) * G.density(x, z) : meadow;
+    const density = ow ? meadow : (typeof G?.density === 'function' ? (x, z) => meadow(x, z) * G.density(x, z) : meadow);
     const hk = Number.isFinite(G?.height) ? G.height : 1;
     const height = hk === 1 ? meadowHeight : (x, z, rng) => meadowHeight(x, z, rng) * hk;
     const q = CONFIG.quality[CONFIG.quality.length - 1];
+    const vp = game.visualProfile;
     const look = this.ground.userData.look;
-    this.grass = createGrass(U, { count: q.grass, extent, density, height, ash: G?.ash ?? 0, lattice: look === 'c' ? [0.24, 0.27, 0.42 * hk] : null });
+    const hideGrass = !vp?.forceStandingGrass && !!(look && look !== 'c' && !(look === 'b' && dgGrassLook() === 'b'));
+    const grassOpts = { count: q.grass, extent, density, height, ash: G?.ash ?? 0, lattice: look === 'c' ? [0.24, 0.27, 0.42 * hk] : null, cinema: !!vp?.cinemaGrass };
+    // opt-in (`?lazyGrass=1`, default off): skip generating 260k hidden 3D grass blades (~8 MB) when the ground prints the meadow itself (ADR-317)
+    this.grass = hideGrass && lazyGrassOn() ? createLazyGrass(U, grassOpts) : createGrass(U, grassOpts);
+    if (ow?.atlas && this.grass?.mesh?.material?.uniforms?.uOpenAtlas) {
+      const gu = this.grass.mesh.material.uniforms;
+      gu.uOpenAtlas.value = ow.atlas;
+      gu.uOpenSpan.value.set(ow.spanX, ow.spanZ);
+      gu.uOpenExt.value = extent;
+      gu.uOpenOn.value = 1;
+    }
+    if (Number.isFinite(this.forest.groundY) && this.forest.groundY !== 0) this.grass.mesh.position.y = this.forest.groundY;
     game.scene.add(this.grass.mesh);
     // `?ground=a|b|d` print the meadow in the ground itself (world/ground.js): no 3D blades
     this.ground.userData.setMeadow?.(density, extent, G?.ash ?? 0);
     // (look b with dgGrass 'b': the standing digit blades stay; world/dragonGrass.js)
-    if (look && look !== 'c' && !(look === 'b' && dgGrassLook() === 'b')) this.grass.mesh.visible = false;
+    if (hideGrass) this.grass.mesh.visible = false;
     // destruction: what burns (the grass is the fuel), what breaks (the set's `breakables`), what is left
     this.fire = new GroundFire(game, this, density);
     this.scars = new Scars(game, this.forest.scarInk);
     this.destructibles = new Destructibles(game, this, this.forest);
     this.edge = this.destructibles.edge ?? null;
+    // the way round what stands, for a boss following the hero anywhere on a map that is all ground (nav.js)
+    this.nav = this.edge?.walk ? new NavField(this, game) : null;
     this._impact = { kind: BLOW.BLUNT, by: 'world', dx: NaN, dz: NaN, y: undefined, src: -1 };
     this.atmosphere = new Atmosphere(game, this.forest);
     // the living world (life/life.js): never in the way of the level's build
@@ -238,6 +281,8 @@ export class World {
     // (a set whose scenes morph, ADR-157: back to its first scene, its light and its script)
     try {
       this.forest?.scenes?.reset?.();
+      this.forest?.ambience?.reset?.();
+      this.atmosphere?.reset?.();
     } catch (err) {
       console.error('[world] scenes.reset', err);
     }
@@ -250,7 +295,19 @@ export class World {
    * and `bound` is only the fallback for a set without one.
    */
   resolve(pos, radius, bound = Infinity, soft = false, who = null) {
-    return resolveOn(this.colliders, this.edge, pos, radius, bound, soft, who);
+    const a = resolveOn(this.colliders, this.edge, pos, radius, bound, soft, who);
+    const b = this.forest?.openWorld?.resolve ? this.forest.openWorld.resolve(pos, radius, soft, who) : false;
+    const sb = this.game?.dragon?.sandbox?.physics?.resolve?.(pos, radius) ?? false;
+    const wc = this.game?.dragon?.creator?.resolve?.(pos, radius) ?? false;
+    return a || b || sb || wc;
+  }
+
+  groundHeightAt(x, z, curY = 0) {
+    const fn = this.forest?.openWorld?.groundHeightAt;
+    const baseH = typeof fn === 'function' ? fn(x, z, curY) : 0;
+    const sbH = this.game?.dragon?.sandbox?.physics?.groundHeightAt?.(x, z, curY) ?? 0;
+    const wcH = this.game?.dragon?.creator?.groundHeightAt?.(x, z, curY) ?? 0;
+    return Math.max(baseH, sbH, wcH);
   }
 
   /** How far from the centre the hero may stand in the direction of (x, z): m. */
@@ -301,6 +358,13 @@ export class World {
     // (after the hero: his pusher is this frame's)
     this.trail?.update(dt, this.game.U.uPushers.value[0]);
     this.groundFx?.update(dt);
+    if (this.forest?.openWorld) {
+      const f = this.game?.U?.uFocus?.value;
+      if (f && Number.isFinite(f.x + f.z)) {
+        this.ground.position.set(Math.round(f.x / 8) * 8, 0, Math.round(f.z / 8) * 8);
+      }
+      this.forest.openWorld.update?.(dt, this.game);
+    }
     if (this._hidden === null) {
       // (before the atmosphere: its smoke and embers read this frame's wind)
       this.life?.update(dt);

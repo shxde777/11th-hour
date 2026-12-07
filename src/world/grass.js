@@ -9,6 +9,10 @@ import { TRAIL_BEND_GLSL } from './grassTrail.js';
 import { DRAGON_PRINT_GLSL, dragonPrintUniforms } from '../render/dragonPrint.js';
 import { groundLook } from './ground.js';
 import { dgGrassOpt, DG } from './dragonGrass.js';
+import { lookOf } from '../entities/enemies/duelist/lookSwitch.js';
+
+/** Lazy 3D grass allocation (`?lazyGrass=1`, default off: today's 3D blades stay built; ADR-317). */
+export const lazyGrassOn = () => lookOf('lazyGrass', '0') === '1';
 
 // Hundreds of thousands of grass blades, each ONE glyph stroke ( | / \ ' Y V ... ) standing
 // on the ground, leaning with the wind, pushed aside by feet, flattened by wing gusts and
@@ -22,11 +26,66 @@ const BLADES = [
 ];
 const FLOWERS = [['o', 4], ['*', 3], ['·', 5], ['°', 2], ['.', 3]];
 
+const EMPTY_F32 = new Float32Array(0);
+const MID = () => 0.5;
+
+/**
+ * Lightweight stand-in for createGrass() when the 3D blades are hidden and `?lazyGrass=1` is set
+ * (the default dragon-print ground prints tufts in the ground shader, so 260 000 3D blade instances
+ * (~8 MB) are never drawn; opt-in behind `?lazyGrass=1`, ADR-317). Keeps the exact grass API
+ * (`mesh`, `blades`, `densityAt`, `heightAt`, `setCount`) and builds the real 3D grass lazily if
+ * `materialize(scene)` is ever called.
+ */
+export function createLazyGrass(U, opts = {}) {
+  const { density, height, ash = 0 } = opts;
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.instanceCount = 0;
+  const mat = new THREE.MeshBasicMaterial();
+  mat.uniforms = { uAsh: { value: ash } };
+  mat.defines = { DG_PRINT: 0 };
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+  mesh.name = 'grass';
+  let pendingCount = null;
+  const api = {
+    mesh,
+    total: 0,
+    lazy: true,
+    blades: { root: EMPTY_F32, data: EMPTY_F32, n: 0 },
+    densityAt: (x, z) => (density ? density(x, z) : 0),
+    heightAt: (x, z) => (height ? height(x, z, MID) : 0),
+    setCount(c) {
+      pendingCount = c;
+    },
+    materialize(scene) {
+      if (!api.lazy) return api;
+      const real = createGrass(U, opts);
+      if (pendingCount !== null) real.setCount(pendingCount);
+      const wasVis = api.mesh.visible;
+      if (scene) {
+        scene.remove(api.mesh);
+        scene.add(real.mesh);
+      }
+      geo.dispose();
+      mat.dispose();
+      real.mesh.visible = wasVis;
+      api.mesh = real.mesh;
+      api.total = real.total;
+      api.blades = real.blades;
+      api.setCount = real.setCount;
+      api.lazy = false;
+      return api;
+    },
+  };
+  return api;
+}
+
 /**
  * density(x, z) -> 0..1 acceptance, height(x, z, rng) -> blade height in meters.
  * ash 0..1: how far the blades are dried to ash grey (0 = the green meadow; the Ashfall level: ~0.85).
  */
-export function createGrass(U, { count = 260000, extent = 150, density, height, seed = 7, ash = 0, lattice = null } = {}) {
+export function createGrass(U, { count = 260000, extent = 150, density, height, seed = 7, ash = 0, lattice = null, cinema = false } = {}) {
   const rng = mulberry32(seed);
   // the dragon ground's standing digit blades (`?ground=b&dgGrass=b|c`, world/dragonGrass.js DG.blades):
   // the blades on a checkerboard of the print's cells, each a short column of lit digits (none of this
@@ -56,10 +115,21 @@ export function createGrass(U, { count = 260000, extent = 150, density, height, 
     } else {
       x = (rng() - 0.5) * extent;
       z = (rng() - 0.5) * extent;
-      if (rng() > density(x, z)) continue;
+      if (cinema) {
+        // Natural multi-scale clustering & empty patches around the forest floor
+        const cl = 0.5 + 0.5 * (Math.sin(x * 0.42 + Math.cos(z * 0.37)) * 0.55 + Math.cos(z * 0.58 - x * 0.31) * 0.45);
+        const den = density(x, z) * (0.35 + 0.92 * cl * cl);
+        if (rng() > Math.min(1, den)) continue;
+      } else {
+        if (rng() > density(x, z)) continue;
+      }
     }
-    const flower = rng() < (lattice ? 0.012 : 0.028) && !pr;
-    const h = lattice && !pr ? lattice[2] * (0.92 + 0.08 * rng()) : height(x, z, rng);
+    const flower = rng() < (lattice ? 0.012 : cinema ? 0.022 : 0.028) && !pr;
+    let h = lattice && !pr ? lattice[2] * (0.92 + 0.08 * rng()) : height(x, z, rng);
+    if (cinema && !flower) {
+      const tuftPatch = 0.5 + 0.5 * Math.sin(x * 0.77 + z * 0.63 + Math.sin(x * 0.29 - z * 0.41));
+      h *= 0.60 + 0.56 * tuftPatch;
+    }
     root[n * 4] = x;
     root[n * 4 + 1] = z;
     root[n * 4 + 2] = h;
@@ -91,7 +161,9 @@ export function createGrass(U, { count = 260000, extent = 150, density, height, 
       uFogColor: U.uFogColor, uFogNear: U.uFogNear, uFogFar: U.uFogFar, uFocus: U.uFocus,
       uCamPos: U.uCamPos, uPLPos: U.uPLPos, uPLCol: U.uPLCol, uPLRad: U.uPLRad,
       uShadowMap: U.uShadowMap, uShadowMatrix: U.uShadowMatrix, uShadowTexel: U.uShadowTexel,
-      uGlyphAtlas: U.uGlyphAtlas, uScorch: U.uScorch, uScorchBounds: U.uScorchBounds,
+      uGlyphAtlas: U.uGlyphAtlas, uScorch: U.uScorch, uScorchBounds: U.uScorchBounds, uGlass: U.uGlass, uGlassWall: U.uGlassWall, uGlassTint: U.uGlassTint,
+      uClipPlane: U.uClipPlane ?? { value: new THREE.Vector4(0, 1, 0, 1e6) },
+      uWaterLevel: U.uWaterLevel ?? { value: -999 },
       uCamRight: U.uCamRight, uBladeUp: U.uBladeUp, uPushers: U.uPushers, uGust: U.uGust,
       uCullDist: U.uCullDist,
       // the living world's wind (an older uniforms object without it: the wind is off)
@@ -120,6 +192,12 @@ export function createGrass(U, { count = 260000, extent = 150, density, height, 
       uBendE: U.uBendE ?? { value: new THREE.Vector4(0, 1, 0, 0) },
       uFresh: { value: new THREE.Vector3(...B.fresh) },
       uFreshAsh: { value: new THREE.Vector3(...B.freshAsh) },
+      uCinemaGrass: U.uCinemaGrass ?? { value: cinema ? 1 : 0 },
+      uCinemaPhysics: U.uCinemaPhysics ?? { value: 0 },
+      uOpenAtlas: { value: null },
+      uOpenSpan: { value: new THREE.Vector2(820, 580) },
+      uOpenExt: { value: extent },
+      uOpenOn: { value: 0 },
       ...(pr ? dragonPrintUniforms() : {}),
     },
     defines: { DG_PRINT: pr ? 1 : 0 },
@@ -142,12 +220,17 @@ export function createGrass(U, { count = 260000, extent = 150, density, height, 
       uniform vec3 uMowLie;
       uniform float uMowMode, uMowFresh2;
       uniform float uFlat; // ?ground=c: the letter's ink one tone, not dark at the root
+      uniform float uCinemaGrass;
+      uniform float uCinemaPhysics;
       uniform sampler2D uCutTex;
       uniform float uCutOn; // 1: round 2 (the tops leave as letters, world/mowFx.js); its paleness share  // the cut tops lying: share of the mown blades, their size, their paleness
       uniform vec3 uFresh, uFreshAsh;
       uniform vec4 uTrail[${TRAIL_N}];
       uniform vec4 uTrailBox[${TRAIL_CH}];
       uniform vec4 uBend, uBendT, uBendS, uBendE;
+      uniform sampler2D uOpenAtlas;
+      uniform vec2 uOpenSpan;
+      uniform float uOpenExt, uOpenOn;
       varying vec2 vUv;
 
       // The hero's wake (world/grassTrail.js TRAIL_BEND_GLSL: one chunk, shared with the printed tufts;
@@ -166,6 +249,19 @@ export function createGrass(U, { count = 260000, extent = 150, density, height, 
 #endif
       void main() {
         vec3 root = vec3(iRoot.x, 0.0, iRoot.y);
+        float owDen = 1.0, owWarm = 0.0;
+        if (uOpenOn > 0.5) {
+          vec2 halfExt = vec2(uOpenExt * 0.5);
+          vec2 wrapped = mod(root.xz - uFocus.xz + halfExt, uOpenExt) - halfExt;
+          root.xz = uFocus.xz + wrapped;
+          vec4 oa = texture2D(uOpenAtlas, clamp(root.xz / uOpenSpan + 0.5, vec2(0.0), vec2(1.0)));
+          owWarm = oa.r;
+          owDen = oa.a;
+          if (owDen < 0.16 || oa.g > 0.36 || oa.b > 0.03) {
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            return;
+          }
+        }
         vec2 rel = root.xz - uFocus.xz;
         // cheap cull: outside the visible ellipse around the focus
         if (length(rel * vec2(0.75, 1.0)) > uCullDist) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -176,8 +272,8 @@ export function createGrass(U, { count = 260000, extent = 150, density, height, 
         float trample = sc4.z;
         float torn = sc4.w;
         float flower = iData.w;
-        float h = iRoot.z * mix(1.0, 0.32, burn);
-        float w = h * 0.92; // square-ish quads keep glyphs at their natural proportions
+        float h = iRoot.z * mix(1.0, 0.32, burn) * (uOpenOn > 0.5 ? mix(0.62, 1.12, owDen) : 1.0);
+        float w = h * (uCinemaGrass > 0.5 ? (0.58 + 0.14 * fract(iRoot.w * 4.7)) : 0.92); // square-ish quads keep glyphs at their natural proportions
         float baseY = 0.0;
         // mown (the scorch map's a: world/scorch.js tear, grassTuning.js GRASS.blade): the blade's letter
         // is CUT, its lower part left standing (the quad and its uv clipped at the same height, so the
@@ -212,7 +308,7 @@ export function createGrass(U, { count = 260000, extent = 150, density, height, 
           }
         }
         if (flower > 0.5) {
-          w = h = 0.13 + iData.z * 0.09;
+          w = h = uCinemaGrass > 0.5 ? (0.16 + iData.z * 0.12) : (0.13 + iData.z * 0.09);
           baseY = iRoot.z * 0.55;
           if (burn > 0.3 || torn > 0.4) { w = h = 0.0; }
         }
@@ -262,6 +358,9 @@ export function createGrass(U, { count = 260000, extent = 150, density, height, 
           vec2 bend = wd * (spN * (G.x + G.y * (g - 0.5) * 2.0)) + fd * (fk * G.z);
           // inside a stirred patch the blades flutter, neighbours together (short waves running downwind)
           float flutter = sin(uTime * 6.0 - ps * 1.3 + 0.6 * sin(pc * 0.9)) * 0.06 * fk;
+          if (uCinemaGrass > 0.5 && uCinemaPhysics > 0.5) {
+            flutter += sin(uTime * 3.8 - ps * 0.85 + pc * 0.45) * 0.075 * (0.45 + fk);
+          }
           bend += wd * flutter;
           float b = min(length(bend), 0.9);
           off = vec3(bend.x, -0.5 * b * b, bend.y) * h;
@@ -303,19 +402,29 @@ export function createGrass(U, { count = 260000, extent = 150, density, height, 
           float dist = length(d);
           float k = clamp(1.0 - dist / uGust.w, 0.0, 1.0);
           float wave = 0.55 + 0.45 * sin(dist * 0.8 - uTime * 13.0);
-          off.xz += (d / max(dist, 1e-3)) * k * wave * uGust.z * h * 1.4;
-          off.y -= k * uGust.z * h * 0.3;
+          float p4g = (uCinemaGrass > 0.5 && uCinemaPhysics > 0.5) ? 1.28 : 1.0;
+          off.xz += (d / max(dist, 1e-3)) * k * wave * uGust.z * h * 1.4 * p4g;
+          off.y -= k * uGust.z * h * 0.3 * p4g;
         }
         wp += off * tip * tip;
+        if (dot(vec4(wp, 1.0), uClipPlane) < 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
 
         vec3 rootC = vec3(0.010, 0.018, 0.013);
         // calmer than v0.1: ~20 % darker so the hero and the wyrm stay the brightest things on screen
         vec3 tipC = mix(vec3(0.1, 0.16, 0.072), vec3(0.132, 0.188, 0.08), iData.z);
         tipC = mix(tipC, vec3(0.12, 0.144, 0.104), step(0.82, iData.z));
+        if (uCinemaGrass > 0.5) {
+          rootC = vec3(0.008, 0.020, 0.012);
+          vec3 cMoss = vec3(0.032, 0.095, 0.044);
+          vec3 cSage = vec3(0.068, 0.165, 0.072);
+          vec3 cTipHi = vec3(0.185, 0.295, 0.125);
+          tipC = mix(mix(cMoss, cSage, smoothstep(0.0, 0.65, iData.z)), cTipHi, smoothstep(0.45, 0.98, iData.z));
+        }
         // dried to ash (uAsh, the Ashfall level): grey-brown blades, darker roots
         tipC = mix(tipC, mix(vec3(0.105, 0.1, 0.095), vec3(0.14, 0.13, 0.115), iData.z), uAsh);
         rootC = mix(rootC, vec3(0.012, 0.011, 0.011), uAsh);
-        vec3 alb = mix(rootC, tipC, mix(tip, 0.75 + 0.25 * tip, uFlat));
+        float tipShape = uCinemaGrass > 0.5 ? pow(clamp(tip, 0.0, 1.0), 1.15) : tip;
+        vec3 alb = mix(rootC, tipC, mix(tipShape, 0.75 + 0.25 * tipShape, uFlat));
         alb = mix(alb, vec3(0.014, 0.012, 0.011) * (0.6 + tip), burn);
         // trodden blades a little darker
         if (trample > 0.004) alb *= 1.0 - 0.7 * trample;
@@ -327,7 +436,15 @@ export function createGrass(U, { count = 260000, extent = 150, density, height, 
         vec3 L = uAmbient * 1.6 + uMoonColor * 0.62 * sh + pointLights(root + vec3(0.0, 0.35, 0.0), vec3(0.0, 1.0, 0.0), 1.0);
         vec3 col = alb * L;
         if (flower > 0.5) {
-          col = mix(vec3(0.55, 0.58, 0.52), vec3(0.62, 0.56, 0.42), iData.z) * (uAmbient * 4.0 + uMoonColor * 0.9 * sh + pointLights(root + vec3(0.0, 0.4, 0.0), vec3(0.0, 1.0, 0.0), 1.0));
+          vec3 flCol = mix(vec3(0.55, 0.58, 0.52), vec3(0.62, 0.56, 0.42), iData.z);
+          if (uCinemaGrass > 0.5) {
+            float fh = fract(iRoot.w * 11.7);
+            vec3 fMoon = vec3(0.64, 0.74, 0.70);
+            vec3 fLav = vec3(0.44, 0.38, 0.74);
+            vec3 fGold = vec3(0.68, 0.60, 0.28);
+            flCol = fh < 0.5 ? mix(fMoon, fLav, fh * 2.0) : mix(fLav, fGold, (fh - 0.5) * 2.0);
+          }
+          col = flCol * (uAmbient * 4.0 + uMoonColor * 0.9 * sh + pointLights(root + vec3(0.0, 0.4, 0.0), vec3(0.0, 1.0, 0.0), 1.0));
         }
         float flick = 0.6 + 0.4 * sin(uTime * 8.0 + iRoot.w * 60.0);
         col += vec3(1.0, 0.3, 0.05) * heat * heat * tip * 1.6 * flick;
@@ -415,6 +532,7 @@ export function createGrass(U, { count = 260000, extent = 150, density, height, 
       }
 #else
       uniform sampler2D uGlyphAtlas;
+      uniform float uCinemaGrass;
       varying vec2 vUv;
       varying vec3 vCol;
       varying float vGlyph;
@@ -423,8 +541,9 @@ export function createGrass(U, { count = 260000, extent = 150, density, height, 
         float col = mod(vGlyph, 16.0);
         float row = floor(vGlyph / 16.0);
         float m = texture2D(uGlyphAtlas, vec2((col + uv.x) / 16.0, (7.0 - row + uv.y) / 8.0)).a;
-        if (m < 0.42) discard;
-        gl_FragColor = vec4(vCol * (0.55 + 0.45 * m), 0.0);
+        if (m < (uCinemaGrass > 0.5 ? 0.34 : 0.42)) discard;
+        float kBase = uCinemaGrass > 0.5 ? 0.68 : 0.55;
+        gl_FragColor = vec4(vCol * (kBase + (1.0 - kBase) * m), 0.0);
       }
 #endif
     `,
@@ -520,7 +639,6 @@ export function meadowDensity(colliders, treeSpots, bare = [], extent = 150, sla
 // ------------------------------------------------------------------ the sword mows
 const MOW = { atk: null, acc: 0, bits: 0, torn: 0, swings: 0 };
 const _H = { x: 0, y: 0, z: 0 }, _T = { x: 0, y: 0, z: 0 }, _P = new THREE.Vector3();
-const MID = () => 0.5;
 const meadowTop = (x, z) => meadowHeight(x, z, MID);
 const lerp3 = (o, a, b, t) => { o.x = a.x + (b.x - a.x) * t; o.y = a.y + (b.y - a.y) * t; o.z = a.z + (b.z - a.z) * t; return o; };
 /** What the mow did (the tests', the Lab's): the swing it last cut for, its torn total, bits thrown. */

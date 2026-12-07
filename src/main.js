@@ -8,6 +8,9 @@ import { runFrame, FRAME_MAX } from './core/timestep.js';
 import { createSharedUniforms } from './render/shaderLib.js';
 import { createGlyphAtlas, loadFonts } from './render/glyphs.js';
 import { Pipeline } from './render/pipeline.js';
+import { resolveVisualProfile, CAMERA_PRESETS, CHAR_STYLE_IDS, REFLECTION_QUALITY_IDS, profileUrl, normalizeProfileId } from './render/visualProfile.js';
+import { ENCHANT_IDS } from './entities/player/cinemaEnchantFx.js';
+import { ELDER_SPELL_IDS } from './entities/player/weaponAbilities.js';
 import { LightPool } from './render/lights.js';
 import { GlyphParticles } from './render/particles.js';
 import { FireField } from './render/fireField.js';
@@ -18,7 +21,7 @@ import { TimeRip } from './entities/player/timeRip.js';
 import { stampUpdate, stampClear } from './combat/impactStamp.js';
 import { World } from './world/world.js';
 import { Player } from './entities/player/player.js';
-import { LEVELS, getLevel, levelFromSearch, applyLevel, levelUrl, withStage } from './levels/index.js';
+import { LEVELS, DEFAULT_LEVEL, getLevel, levelFromSearch, applyLevel, levelUrl, trainingUrl, withStage } from './levels/index.js';
 import { Rush } from './game/rush.js';
 import { Records } from './game/records.js';
 import { Eligibility } from './game/eligibility.js';
@@ -34,13 +37,18 @@ import { GamepadControls } from './ui/gamepad.js';
 import { AudioEngine } from './audio/audio.js';
 import { GameFlow } from './game/flow.js';
 import { Lab } from './dev/lab.js';
+import { STORE_BUILD } from './core/build.js';
+import { applyDeviceMode, getDeviceChoice, wireDeviceHaptics } from './core/device.js';
+import { CrashReporter } from './game/crashReport.js';
+import { CoopManager } from './net/coopClient.js';
 import { Unlocks } from './game/unlocks.js';
 import { lookOf } from './entities/enemies/duelist/lookSwitch.js';
 import { heroPrint } from './entities/enemies/duelist/heroPrint.js';
 import { PerfReadout, perfFromSearch } from './dev/perfReadout.js';
-import { bootStep, bootDone, bootFail, fontSheetReady, travelNote } from './ui/bootLoader.js';
-import { precompile, warmDraw } from './render/precompile.js';
-import { AutoQuality, FramePacer, gpuTimer, fpsCapOn, floorFromSearch } from './render/autoQuality.js';
+import { bootStep, bootDone, bootFail, fontSheetReady, travelArrived, travelNote } from './ui/bootLoader.js';
+import { precompile, warmDraw, warmMidFightFx } from './render/precompile.js';
+import { Prefs, applyPrefs } from './game/prefs.js';
+import { AutoQuality, FramePacer, gpuTimer, fpsCapOn, autoFromSearch, capFromSearch, floorFromSearch, autoShadowFromSearch, liteAutoFromSearch, asyncBenchFromSearch, createAutoBench } from './render/autoQuality.js';
 
 // Boot + main loop. Builds the shared `game` context every module receives (see ARCHITECTURE.md).
 
@@ -68,8 +76,10 @@ async function boot() {
     ss = null;
   }
   const rush = new Rush(ss, location.search);
-  const level = withStage((rush.active && getLevel(rush.level)) || levelFromSearch(location.search), location.search);
+  const level0 = withStage((rush.active && getLevel(rush.level)) || levelFromSearch(location.search), location.search);
+  const level = !STORE_BUILD && /[?&]boss=hauler\b/.test(location.search) ? (await import('./entities/enemies/hauler/level.js')).withHauler(level0) : level0;
   applyLevel(level);
+  const visualProfile = resolveVisualProfile(location.search, level);
   let ls = null;
   try {
     ls = globalThis.localStorage ?? null;
@@ -83,7 +93,7 @@ async function boot() {
     records = new Records(null);
   }
   const save = new SaveStore(ls);
-  const progression = new Progression(ls);
+  const progression = new Progression(level?.isCinemaWorld ? null : ls);
   const bootSettings = resolveBootSettings(save, location.search);
   const unlocks = new Unlocks(ls, location.search);
   const cosmetics = new Cosmetics(ls, records, location.search, { unlocks });
@@ -93,6 +103,7 @@ async function boot() {
   const metalLook = cosmetics.activeMetal();
   const heroLoadout = cosmetics.activeLoadout();
   const technique = cosmetics.activeTechnique();
+  const subWeapon = cosmetics.activeSubWeapon();
 
   const canvas = document.getElementById('game');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -101,22 +112,130 @@ async function boot() {
 
   const U = createSharedUniforms();
   U.uGlyphAtlas.value = createGlyphAtlas(renderer).texture;
+  U.uSurfaceHero.value = visualProfile.surfaceHero;
+  U.uCinemaHero.value = visualProfile.cinemaHero ?? 0;
+  U.uCinemaPhysics.value = visualProfile.cinemaPhysics ?? 0;
+  U.uCinemaVfx.value = visualProfile.cinemaVfx ?? 0;
+  U.uCinemaMat.value = visualProfile.cinemaMat;
+  U.uDgSuppressGrass.value = visualProfile.suppressGroundGrass ? 1 : 0;
+  U.uCinemaGrass.value = visualProfile.cinemaGrass ? 1 : 0;
 
   const scene = new THREE.Scene();
   const fxScene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(CONFIG.camera.fov, 1, CONFIG.camera.near, CONFIG.camera.far);
+  const camera = new THREE.PerspectiveCamera(CONFIG.camera.fov, 1, CONFIG.camera.near, level.isOpenWorld ? 420 : CONFIG.camera.far);
+  if (level.isOpenWorld && U.uCullDist) U.uCullDist.value = 90;
   const pipeline = new Pipeline(renderer, scene, fxScene, camera, U);
 
   const game = {
     THREE,
     CONFIG,
     level,
+    visualProfile,
+    charStyle: visualProfile.charStyle,
+    cameraPreset: visualProfile.cameraPreset,
+    reflectionQuality: visualProfile.reflectionQuality ?? 'high',
+    weaponEnchant: 'auto',
+    setCinemaHero(enabled) {
+      const on = !!enabled;
+      if (this.U?.uCinemaHero) this.U.uCinemaHero.value = on ? 1 : 0;
+      if (!on && this.U?.uHeroEnchant) this.U.uHeroEnchant.value.set(0, 0, 0, 0);
+      if (this.player?.rig?.loadout) {
+        this.player.setLoadout({ ...this.player.rig.loadout });
+      }
+      return on;
+    },
+    setCinemaPhysics(enabled) {
+      const on = !!enabled;
+      if (this.U?.uCinemaPhysics) this.U.uCinemaPhysics.value = on ? 1 : 0;
+      return on;
+    },
+    setCinemaVfx(enabled) {
+      const on = !!enabled;
+      if (this.U?.uCinemaVfx) this.U.uCinemaVfx.value = on ? 1 : 0;
+      if (!on) this.pipeline?.clearDistortions?.();
+      return on;
+    },
+    setWeaponEnchant(id) {
+      const next = ENCHANT_IDS.includes(id) ? id : 'auto';
+      this.weaponEnchant = next;
+      return next;
+    },
+    activeSpell: 'auto',
+    setSpell(id) {
+      const next = ELDER_SPELL_IDS.includes(id) ? id : 'auto';
+      this.activeSpell = next;
+      this.player?.weaponFx?.setActiveSpell?.(next);
+      return next;
+    },
+    cycleSpell(step = 1) {
+      const idx = Math.max(0, ELDER_SPELL_IDS.indexOf(this.activeSpell || 'auto'));
+      const next = ELDER_SPELL_IDS[(idx + step + ELDER_SPELL_IDS.length) % ELDER_SPELL_IDS.length];
+      return this.setSpell(next);
+    },
+    setCharStyle() {
+      this.charStyle = 'ink';
+      if (this.U?.uSurfaceHero) this.U.uSurfaceHero.value = 0;
+      this.pipeline?.setCharStyle?.('ink');
+      return 'ink';
+    },
+    setReflectionQuality(mode) {
+      const next = REFLECTION_QUALITY_IDS.includes(mode) ? mode : 'high';
+      this.reflectionQuality = next;
+      this.pipeline?.setReflectionQuality?.(next);
+      return next;
+    },
+    setHeightFog(enabled) {
+      return this.pipeline?.setHeightFog?.(enabled ? (this.visualProfile?.heightFog ?? true) : null) ?? false;
+    },
+    spawnStudioAsset(asset, { x, z, scale = 1, yaw = 0 } = {}) {
+      if (!asset || !this.world?.forest?.spawnStudioAsset) return null;
+      const py = this.player?.yaw ?? 0;
+      const px = (x ?? ((this.player?.position?.x ?? 0) + Math.sin(py) * 4.2));
+      const pz = (z ?? ((this.player?.position?.z ?? 0) + Math.cos(py) * 4.2));
+      return this.world.forest.spawnStudioAsset(asset, px, pz, this, { scale, yaw });
+    },
+    clearStudioAssets() {
+      return this.world?.forest?.clearStudioAssets?.(this) ?? 0;
+    },
+    setCameraPreset(presetId, { smooth = true } = {}) {
+      const p = CAMERA_PRESETS[presetId] ?? CAMERA_PRESETS.tactical;
+      this.cameraPreset = p.id;
+      const rig = this.cameraRig;
+      if (rig && !rig.mobile) {
+        const pitchRad = (p.pitchDeg * Math.PI) / 180;
+        if (typeof rig.setFraming === 'function') {
+          rig.setFraming({
+            distance: p.distance,
+            minDistance: p.minDistance,
+            maxDistance: p.maxDistance,
+            pitch: pitchRad,
+            snap: !smooth,
+          });
+        } else {
+          rig.pitch = pitchRad;
+          rig.defaultDistance = p.distance;
+          rig.minDistance = p.minDistance;
+          rig.maxDistance = p.maxDistance;
+          rig.targetDistance = p.distance;
+        }
+        if (!smooth && this.player?.position) rig.snap(this.player.position);
+      }
+      return p.id;
+    },
+    setVisualProfile(profileId, extra = {}) {
+      const id = normalizeProfileId(profileId) ?? 'cinema_world_ascii';
+      location.assign(profileUrl(id, location.href, extra));
+    },
     // the stage picker (title screen, Lab): every level, and a reload into one of them
     levels: LEVELS.map((L) => ({ id: L.id, name: L.name, sub: L.sub, boss: L.boss })),
-    pickLevel(id) {
-      travelNote(id); // the next page's loading screen names where the sword is going (index.html)
-      travelNote(id, getLevel(id)?.name ?? null);
+    arrived: travelArrived(level?.id),
+    pickLevel(id, { begin = true } = {}) {
+      travelNote(id, getLevel(id)?.name ?? null, begin);
       location.assign(levelUrl(id, location.href));
+    },
+    openLab() {
+      travelNote(DEFAULT_LEVEL.id, 'Training Room');
+      location.assign(trainingUrl(location.href));
     },
     // saved records, whether this page's run counts, the boss rush (game/records.js, eligibility.js,
     // rush.js; ADR-179): the flow's recorder reads them, the title shows the bests
@@ -133,6 +252,7 @@ async function boot() {
     metalLook,
     heroLoadout,
     technique,
+    subWeapon,
     // the outfit, slot, metal & sword options: live Armory & Lab switching
     heroLooks: LOOK_IDS.map((id) => ({ id, name: HERO_LOOKS[id].name })),
     pickHeroLook(id, opts = {}) {
@@ -233,6 +353,26 @@ async function boot() {
       }
       return true;
     },
+    pickSubWeapon(id, opts = {}) {
+      if (opts?.fromArmory) {
+        if (!this.cosmetics?.selectSubWeapon?.(id)) return false;
+        this.subWeapon = this.cosmetics.activeSubWeapon();
+      } else {
+        this.subWeapon = id ?? null;
+      }
+      this.player?.sub?.reset?.();
+      try {
+        if (opts?.fromArmory) {
+          const u = new URL(location.href);
+          u.searchParams.delete('sub');
+          u.searchParams.delete('subweapon');
+          history.replaceState(history.state, '', u.toString());
+        }
+      } catch {
+        /* no history */
+      }
+      return true;
+    },
     resetCosmetics() {
       this.cosmetics?.reset?.();
       this.player.look = this.cosmetics?.activeLook?.() ?? 'shroud';
@@ -243,6 +383,8 @@ async function boot() {
       this.metalLook = this.player.metal;
       this.heroLoadout = this.player.loadout;
       this.technique = this.cosmetics?.activeTechnique?.() ?? null;
+      this.subWeapon = this.cosmetics?.activeSubWeapon?.() ?? null;
+      this.player?.sub?.reset?.();
       return true;
     },
     applySavedState() {
@@ -264,12 +406,16 @@ async function boot() {
         this.metalLook = this.player.metal;
         this.heroLoadout = this.player.loadout;
         this.technique = this.cosmetics.activeTechnique();
+        this.subWeapon = this.cosmetics.activeSubWeapon();
+        this.player.sub?.reset?.();
       }
       if (this.audio) {
         this.audio.muted = !!this.settings.muted;
         this.audio._applyMaster?.(0.02);
         this.audio.setMusicVolume?.(this.settings.musicVol);
         this.audio.setSfxVolume?.(this.settings.sfxVol);
+        this.audio.setInGameMusic?.(!!this.settings.inGameMusic);
+        this.audio.setMenuMusic?.(this.settings.menuMusic !== false);
       }
       this.cameraRig?.setShakeScale?.(this.settings.shakeScale);
       this.autoQ?.reset?.();
@@ -292,6 +438,7 @@ async function boot() {
     },
     input: new Input(canvas),
     cameraRig: new CameraRig(camera),
+    prefs: new Prefs(ls),
     lights: new LightPool(U),
     fx: {
       alpha: new GlyphParticles(U, { max: 3000, additive: false }),
@@ -305,14 +452,30 @@ async function boot() {
     debugTimeScale: 1, // Lab-only multiplier on game time
     hitstopTimer: 0,
     hitstopScale: 1,
+    freezeTimer: 0,
+    slowMoTimer: 0,
+    slowMoScale: 1,
+    deviceMode: getDeviceChoice() ?? 'pc',
+    crash: new CrashReporter(),
     mouseGround: new THREE.Vector3(),
+    visualStep: true,
     state: 'title',
-    settings: bootSettings,
-    /** Freeze-frame on impacts: time runs at `scale` for `seconds` of real time. The fighters hold
-     *  the impact's pose; sparks and lights run on at CONFIG.render.fxLive of real time (fxDt). */
+    settings: {
+      ...bootSettings,
+      autoQuality: bootSettings.autoQuality ?? autoFromSearch(location.search),
+      autoShadow: autoShadowFromSearch(location.search),
+      liteAuto: liteAutoFromSearch(location.search),
+      fpsCap: bootSettings.fpsCap ?? capFromSearch(location.search),
+    },
+    /** Freeze-frame on impacts vs cinematic slow-mo: kept cleanly separate while maintaining `hitstopTimer` compat. */
     hitstop(seconds, scale = 0.04) {
-      this.hitstopTimer = Math.max(this.hitstopTimer, seconds);
-      this.hitstopScale = Math.min(this.hitstopScale, scale);
+      if (scale < 0.15) this.freezeTimer = Math.max(this.freezeTimer, seconds);
+      else {
+        this.slowMoTimer = Math.max(this.slowMoTimer, seconds);
+        this.slowMoScale = Math.min(this.slowMoScale, scale);
+      }
+      this.hitstopTimer = Math.max(this.freezeTimer, this.slowMoTimer);
+      this.hitstopScale = this.freezeTimer > 0 ? Math.min(this.hitstopScale, scale) : this.slowMoScale;
     },
     shake(amount) {
       this.cameraRig.addTrauma(amount);
@@ -332,15 +495,24 @@ async function boot() {
   pipeline.registerFire(game.fx.fire);
   game.progression.events = game.events;
   game.events.on('dragon:death', (d) => {
-    if (game.state === 'title') return;
+    if (game.state === 'title' || game.level?.isCinemaWorld) return;
     const isSkel = d?.kind === 'skeleton';
-    const baseExp = isSkel ? 24 : 680;
-    const exp = Number.isFinite(d?.exp) ? d.exp : baseExp;
+    const baseExp = isSkel ? 28 : 680;
+    const baseEchoes = isSkel ? 42 : 480;
+    const rewMult = game.coop?.scaling?.echoRewardMult ?? 1;
+    const rawExp = Number.isFinite(d?.exp) ? d.exp : baseExp;
+    const exp = Math.round(rawExp * rewMult);
+    const echoes = Math.round((Number.isFinite(d?.echoes) ? d.echoes : Math.round(rawExp * 1.15) || baseEchoes) * rewMult);
     game.progression.grantExp(exp, isSkel ? 'skeleton' : 'boss');
+    game.progression.addEchoes?.(echoes, isSkel ? 'skeleton' : 'boss');
     const healFrac = game.player?.progMod?.killHealFrac ?? 0;
     if (healFrac > 0 && game.player?.alive) {
       game.player.hp = Math.min(game.player.maxHp, game.player.hp + Math.round(game.player.maxHp * healFrac));
     }
+    game.applyProgressionToPlayer();
+  });
+  game.events.on('player:weaponUpgrade', () => {
+    game.audio?.playUiConfirm?.();
     game.applyProgressionToPlayer();
   });
   game.events.on('player:levelUp', () => {
@@ -381,6 +553,8 @@ async function boot() {
   game.audio.muted = !!game.settings.muted;
   game.audio.setMusicVolume(game.settings.musicVol);
   game.audio.setSfxVolume(game.settings.sfxVol);
+  game.audio.setInGameMusic?.(!!game.settings.inGameMusic);
+  game.audio.setMenuMusic?.(game.settings.menuMusic !== false);
   game.cameraRig.setShakeScale(game.settings.shakeScale);
   game.player = new Player(game);
   game.fx.streak = new StreakFx(game); // the streak on the hero and in the world (player/streakFx.js)
@@ -393,22 +567,60 @@ async function boot() {
   await step('interface');
   game.armoryPreview = new ArmoryPreview(game);
   game.events.on('state', ({ to }) => {
-    if (to !== 'title') game.armoryPreview?.setActive?.(false);
+    if (to !== 'title' && !game.hud?.armorStandUi?.on) game.armoryPreview?.setActive?.(false);
   });
+  game.coop = new CoopManager(game);
   game.hud = new Hud(game);
+  game.hud._syncCoopBadge?.();
   game.gamepad = new GamepadControls(game); // inert until a pad is connected and used
   game.touch = new TouchControls(game); // inert on desktop; may pick the touch quality preset
+  const chosenDev = getDeviceChoice();
+  if (chosenDev) applyDeviceMode(game, chosenDev, { persist: false });
+  game.setDeviceMode = (mode) => applyDeviceMode(game, mode, { persist: true });
+  wireDeviceHaptics(game);
+  game.crash.attachGlobalListeners();
   game.flow = new GameFlow(game);
   game.lab = new Lab(game);
+  // Seed Prefs audio/shake from SaveStore if saved, then apply prefs live on every change
+  if (Number.isFinite(game.settings.musicVol) && game.prefs.values.music === 1 && game.settings.musicVol !== 1) game.prefs.set('music', Math.round(game.settings.musicVol * 10) / 10);
+  if (Number.isFinite(game.settings.sfxVol) && game.prefs.values.sfx === 1 && game.settings.sfxVol !== 1) game.prefs.set('sfx', Math.round(game.settings.sfxVol * 10) / 10);
+  if (Number.isFinite(game.settings.shakeScale) && game.prefs.values.shake === 1 && game.settings.shakeScale !== 1) game.prefs.set('shake', game.settings.shakeScale);
+  applyPrefs(game);
+  game.prefs.onChange((changedId) => {
+    applyPrefs(game);
+    if (changedId === 'music' || changedId === null) {
+      const m = game.prefs.get('music');
+      game.settings.musicVol = m;
+      game.save?.saveSettings?.({ musicVol: m });
+    }
+    if (changedId === 'sfx' || changedId === null) {
+      const s = game.prefs.get('sfx');
+      game.settings.sfxVol = s;
+      game.save?.saveSettings?.({ sfxVol: s });
+    }
+    if (changedId === 'shake' || changedId === null) {
+      const k = game.prefs.get('shake');
+      game.settings.shakeScale = k;
+      game.save?.saveSettings?.({ shakeScale: k });
+    }
+  });
+  if (!STORE_BUILD && /[?&]hauler\b/.test(location.search)) {
+    const { HaulerShow, haulerFromSearch } = await import('./dev/haulerShow.js');
+    game.hauler = new HaulerShow(game, haulerFromSearch(location.search));
+  }
 
   // AUTO quality (render/autoQuality.js, ADR-200): the render scale follows the frame time
   const screenRatio = () => Math.min(devicePixelRatio || 1, CONFIG.render.maxPixelRatio);
-  game.autoQ = new AutoQuality(CONFIG.autoQuality, { cap: screenRatio(), floor: floorFromSearch(location.search) });
+  game.autoQ = new AutoQuality(CONFIG.autoQuality, { cap: screenRatio(), floor: floorFromSearch(location.search), autoShadow: game.settings.autoShadow });
+  let lastGrass = -1;
   const applyQuality = () => {
     const auto = game.settings.autoQuality ? game.autoQ : null;
     auto?.setCap(screenRatio());
     const q = auto ? auto.step : CONFIG.quality[game.settings.quality];
-    game.world.setGrassQuality?.(q.grass);
+    if (q.grass !== lastGrass) {
+      lastGrass = q.grass;
+      game.world.setGrassQuality?.(q.grass);
+    }
     pipeline.setShadowSize(q.shadow ?? CONFIG.render.shadowSize);
     const dpr = auto ? auto.scale : Math.min(q.dpr, devicePixelRatio || 1, CONFIG.render.maxPixelRatio);
     pipeline.setSize(innerWidth, innerHeight, dpr);
@@ -421,6 +633,8 @@ async function boot() {
   };
   game.applyQuality = applyQuality;
   applyQuality();
+  pipeline.applyProfile?.(visualProfile);
+  if (visualProfile.id !== 'hybrid_classic' && visualProfile.cameraPreset) game.setCameraPreset?.(visualProfile.cameraPreset, { smooth: false });
   addEventListener('resize', applyQuality);
 
   game.cameraRig.snap(game.player.position);
@@ -436,7 +650,17 @@ async function boot() {
     game.precompiled = { programs: n + nf, ms: Math.round(performance.now() - pc0) };
   }
   // the remains a break shows (a cracked floor, cut bamboo): on the GPU now, not in the fight (ADR-209)
-  if (lookOf('warm', 'a') !== '0') game.warmed = warmDraw(game.renderer, game.scene, game.camera);
+  if (lookOf('warm', 'a') !== '0') {
+    game.warmed = warmDraw(game.renderer, game.scene, game.camera);
+    game.warmedFx = warmMidFightFx(game.renderer, game.scene, game.camera, game);
+  }
+  pipeline.onContextRestored = () => {
+    if (lookOf('precompile', 'a') !== '0') precompile(game.renderer, game.scene, game.camera, game.pipeline);
+    if (lookOf('warm', 'a') !== '0') {
+      game.warmed = warmDraw(game.renderer, game.scene, game.camera);
+      game.warmedFx = warmMidFightFx(game.renderer, game.scene, game.camera, game);
+    }
+  };
 
   // --- per-frame helpers
   const ray = new THREE.Raycaster();
@@ -444,6 +668,7 @@ async function boot() {
   const ndc = new THREE.Vector2();
   const focus = new THREE.Vector3();
   const tmp = new THREE.Vector3();
+  const tmp2 = new THREE.Vector3();
   const camFwd = new THREE.Vector3();
   const lock = new THREE.Vector3();
 
@@ -527,14 +752,14 @@ async function boot() {
     tmp.copy(game.player.position);
     tmp.y += 1.0;
     camera.getWorldDirection(camFwd);
-    const depth = tmp.clone().sub(camera.position).dot(camFwd);
+    const depth = tmp2.subVectors(tmp, camera.position).dot(camFwd);
     tmp.project(camera);
     U.uPlayerScreen.value.set(tmp.x * 0.5 + 0.5, tmp.y * 0.5 + 0.5, depth, 0);
     // ... and the boss's root (the wyrm's letter grid travels with it)
     const bp = game.dragon?.position;
     if (bp && Number.isFinite(bp.x + bp.y + bp.z)) {
       tmp.copy(bp);
-      const bd = tmp.clone().sub(camera.position).dot(camFwd);
+      const bd = tmp2.subVectors(tmp, camera.position).dot(camFwd);
       tmp.project(camera);
       if (Number.isFinite(tmp.x + tmp.y)) U.uBossScreen.value.set(tmp.x * 0.5 + 0.5, tmp.y * 0.5 + 0.5, bd, 1);
     } else U.uBossScreen.value.w = 0;
@@ -558,10 +783,12 @@ async function boot() {
       // drawn like the hero (ADR-220, duelist/heroPrint.js, the level's `?<boss>Hero=`): shaded as he is
       // (U.uBossHero.x), outlined at his line width (uBossLike.z)
       const hp = heroPrint(level.id);
-      pipeline.asciiMat?.uniforms?.uBossLike?.value.set(on, on, on && hp.lines ? 1 : 0, 0);
+      const kit = game.dragon?.kit;
+      const lines = hp.lines || !!kit?.heroLines;
+      pipeline.asciiMat?.uniforms?.uBossLike?.value.set(on, on, on && lines ? 1 : 0, 0);
       // (a kit may keep his cloth's own dark fill instead of the lift, and ask for the shading: `kit.printOwn`,
       // `kit.printShade`, 0..1, read live; undefined = 0 / the level's switch; Xin Yi's ?oneRef ink, ADR-298)
-      const kit = game.dragon?.kit, own = +(kit?.printOwn ?? 0) || 0, shade = Math.max(hp.shade, +(kit?.printShade ?? 0) || 0);
+      const own = +(kit?.printOwn ?? 0) || 0, shade = Math.max(hp.shade, +(kit?.printShade ?? 0) || 0);
       U.uBossHero.value.set(on ? shade : 0, on ? own : 0, 0, 0);
     }
   };
@@ -576,28 +803,38 @@ async function boot() {
   // frames settle, then the median of `frames`)
   const gl = game.renderer.getContext();
   const gpuT = gpuTimer(gl);
-  const syncPx = new Uint8Array(4);
-  const syncGpu = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, syncPx);
-  let bench = game.settings.autoQuality ? { n: 0, ms: [] } : null;
+  const asyncBench = asyncBenchFromSearch(location.search);
+  let inAutoStep = false;
+  let bench = game.settings.autoQuality
+    ? createAutoBench({
+        cfg: CONFIG.autoQuality,
+        gl,
+        gpuT,
+        async: asyncBench,
+        guard: (fn) => (inAutoStep ? fn() : safe('autoQuality', fn)),
+        onDone: (ms, aq) => {
+          const at = aq.index;
+          game.autoBench = { ms: +ms.toFixed(2), at: aq.scale };
+          if (aq.pick(ms, at) !== at) applyQuality();
+        },
+      })
+    : null;
   const CALM = new Set(['title', 'explore', 'paused', 'dead', 'victory']); // no fight on screen
   const autoStep = (rawDt, t0) => {
     const aq = game.autoQ;
     if (!game.settings.autoQuality) {
+      bench?.stop();
       bench = null;
       return;
     }
-    if (bench) {
-      if (pipeline.width * pipeline.height < 4096) return; // a hidden pane (0 x 0): no reading
-      syncGpu();
-      const B = CONFIG.autoQuality.bench;
-      if (bench.n++ >= B.warm) bench.ms.push(performance.now() - t0);
-      if (bench.n >= B.warm + B.frames) {
-        const ms = bench.ms.sort((a, b) => a - b)[bench.ms.length >> 1], at = aq.index; // the median
-        game.autoBench = { ms: +ms.toFixed(2), at: aq.scale };
-        bench = null;
-        if (aq.pick(ms, at) !== at) applyQuality();
-        aq.reset();
+    if (bench?.active) {
+      inAutoStep = true;
+      try {
+        bench.step(aq, rawDt, t0, pipeline.width * pipeline.height);
+      } finally {
+        inAutoStep = false;
       }
+      if (!bench?.active) bench = null;
       return;
     }
     const gpu = gpuT ? gpuT.poll() : null;
@@ -611,12 +848,13 @@ async function boot() {
     const v = new URLSearchParams(location.search).get('lite');
     return v === '1' ? true : v === '0' ? false : null;
   })();
+  game.liteForce = liteForce;
   game.liteWorld = liteForce ?? false;
   // the performance readout (`?perf`, dev/perfReadout.js, ADR-209): every part of each drawn frame timed;
   // null (and nothing timed) without it
   const perf = perfFromSearch(location.search) ? new PerfReadout(game) : null;
   game.perf = perf;
-  window.__perfReport = () => perf?.report() ?? 'add ?perf to the address';
+  if (!STORE_BUILD) window.__perfReport = () => perf?.report() ?? 'add ?perf to the address';
   const frame = (now) => {
     requestAnimationFrame(frame);
     pacer.on = fpsCapOn(game);
@@ -639,7 +877,8 @@ async function boot() {
     if (shown) safe('autoQuality', () => autoStep(rawDt, t0));
     // the lite world (ADR-216, the owner's pick): on a touch device once AUTO has no step left to give
     // (world/groundFx.js); `?lite=1` always, `?lite=0` never
-    game.liteWorld = liteForce ?? (!!game.touch?.active && !!game.settings.autoQuality && !!game.autoQ?.wantsLess);
+    const liteAllowed = !!game.settings.liteAuto || !!game.touch?.active;
+    game.liteWorld = game.liteForce ?? (liteAllowed && !!game.settings.autoQuality && !!game.autoQ?.wantsLess);
     perf?.endFrame(rawDt, performance.now() - t0);
     if (!shown) {
       shown = true;
@@ -667,9 +906,15 @@ async function boot() {
   // then the frame presents once.
   let lightsAt = null; // where the light pool looked last frame (the view override's focus, if any)
   let worldDt = 0, worldFxDt = 0, worldRealDt = 0; // the time the world has yet to live (simulateWorld)
-  const simulate = (stepDt) => {
+  const simulate = (stepDt, stepIdx = 0, stepCount = 1) => {
+    game.visualStep = stepIdx >= stepCount - 1;
     let scale = game.timeScale;
     let fxScale = scale;
+    if (game.freezeTimer > 0) game.freezeTimer = Math.max(0, game.freezeTimer - stepDt);
+    if (game.slowMoTimer > 0) {
+      game.slowMoTimer = Math.max(0, game.slowMoTimer - stepDt);
+      if (game.slowMoTimer <= 0) game.slowMoScale = 1;
+    }
     if (game.hitstopTimer > 0) {
       game.hitstopTimer -= stepDt;
       scale *= game.hitstopScale;
@@ -695,6 +940,7 @@ async function boot() {
     safe('flow', () => game.flow.update(dt, stepDt));
     safe('player', () => game.player.update(dt));
     safe('dragon', () => game.dragon.update(dt));
+    if (game.hauler) safe('hauler', () => game.hauler.update(dt));
   };
 
   // The world's step: everything the fighters' steps since the last one left to live, in one go (what
@@ -747,6 +993,7 @@ async function boot() {
     const tu = perf ? performance.now() : 0;
     updateSharedUniforms(viewAt);
     if (perf) perf.add('uniforms', performance.now() - tu);
+    safe('coop', () => game.coop?.update?.(realDt));
     safe('hud', () => game.hud.update(realDt));
     safe('audio', () => game.audio.update(realDt));
 
@@ -763,7 +1010,7 @@ async function boot() {
   // window.__tick(1 / 60, 120) runs two seconds of game time. Each frame is ONE step of dt (a film
   // strip's exact step); `asFrame`: each is a rendered frame of dt, cut into steps as the real loop
   // cuts it (window.__tick(1 / 30, 30, true): a second at 30 fps, two steps a frame).
-  window.__tick = (dt = 1 / 60, frames = 1, asFrame = false) => {
+  if (!STORE_BUILD) window.__tick = (dt = 1 / 60, frames = 1, asFrame = false) => {
     game.eligibility?.void?.('tick'); // a run stepped by hand is not a record (game/eligibility.js)
     for (let i = 0; i < frames; i++) tick(Math.min(asFrame ? FRAME_MAX : 0.05, dt), !asFrame);
     return { state: game.state, time: +game.time.toFixed(2), steps: game.simSteps };
@@ -772,7 +1019,7 @@ async function boot() {
   // Dev aid: window.__telemetry() prints and returns this level's stored move table (what each boss
   // move did to the hero, every attempt added up; game/telemetry.js), the deadliest move first.
   // __telemetry('all') returns every level's raw totals; __telemetry('clear') forgets them.
-  window.__telemetry = (cmd) => {
+  if (!STORE_BUILD) window.__telemetry = (cmd) => {
     const M = game.flow.moves;
     if (cmd === 'clear') {
       M.clear();
@@ -797,7 +1044,7 @@ async function boot() {
       c.getContext('2d').drawImage(renderer.domElement, x, y, w, h, 0, 0, w, h);
     },
   };
-  window.__inspect = (x, y, w, h) => {
+  if (!STORE_BUILD) window.__inspect = (x, y, w, h) => {
     if (x === undefined) {
       inspect.rect = null;
       inspect.canvas?.remove();
@@ -812,7 +1059,7 @@ async function boot() {
     inspect.rect = [x, y, w, h];
     return [renderer.domElement.width, renderer.domElement.height];
   };
-  window.__game = game; // handy for debugging in the console
+  if (!STORE_BUILD) window.__game = game; // handy for debugging in the console
 }
 
 boot().catch((err) => {

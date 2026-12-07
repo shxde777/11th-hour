@@ -1,5 +1,4 @@
 import { CONFIG } from '../core/config.js';
-import { DEFENSE } from '../combat/rules.js';
 import { riposteMode, setRiposteMode } from '../entities/player/riposteCut.js';
 import { dbLockMode, setDbLock } from '../entities/player/deathblow.js';
 import { ARTS } from '../entities/player/flurry.js';
@@ -68,7 +67,9 @@ const ROLES = {
   // Bai Wuji (the Veiled Crossing): no blade lock, no perilous thrust (core's working set; the melee agent
   // brings the roles up to date with his moves)
   veil: { single: 'palm', string: 'threeCount', long: 'tooSlow', red: 'longStep' },
-  // Anselm, the False Saint (the Last Foundry): his phase-1 moves
+  // the False Saint (the Last Foundry; the tuning pass): his phase-1 moves (a role's move is not put in its
+  // phase): the counter's elbow (blue), Benediction, his flurry; red Laying On of Hands (the grab: a hit is
+  // the catch, then the throw)
   foundry: { single: 'rebuke', blue: 'rebuke', string: 'benediction', long: 'litany', red: 'layHands' },
 };
 
@@ -117,7 +118,7 @@ add('HERO ARTS', [
 
 add('PARRY & RIPOSTE', [
   { id: 'parry', name: 'Parry a single blow', boss: 'any', streak: 0, role: 'single', answer: 'parry', riposte: 'old', desc: 'A single blow parried with the old riposte (?parryRiposte=old): the clash, then one flash cut and back where you stood. Today a duelist recoils instead and your own counter cut is open (see Parry a string).', expect: ['player:parry', 'player:flurryEnd'] },
-  { id: 'perfectParry', name: 'Perfect parry', boss: 'any', streak: 0, role: 'single', answer: 'perfect', desc: `Pressed within ${DEFENSE.perfectParryWindow} s of the impact: the gold clash and a beat of slow motion.`, expect: ['player:parry'] },
+  { id: 'perfectParry', name: 'Perfect parry', boss: 'any', streak: 0, role: 'single', answer: 'perfect', desc: 'Every parry is perfect (?parry=one): the clash at the blades and a beat of slow motion. With ?parry=two only a press within 0.2 s of the impact.', expect: ['player:parry'] },
   ...[3, 7].map((n) => ({ id: `riposte${n}`, name: `Riposte ${N(n)} (old)`, boss: 'any', streak: n - 1, role: 'single', answer: 'parry', riposte: 'old', desc: `A parry at a streak of ${n}: ${n} flash cuts.`, expect: ['player:flurryEnd'] })),
   // the deathblow combo (?parryRiposte=deathblow): a parry that breaks his posture, or one of a blue blow, is answered by N blows
   ...[3, 7].map((n) => ({ id: `deathblow${n}`, name: `Deathblow ${N(n)}`, boss: 'duel', streak: 0, role: 'single', answer: 'perfect', riposte: 'deathblow', parryRun: n - 1, postureNear: true, desc: `${n - 1} perfect parries behind him, his posture one parry from breaking: the perfect parry breaks it and a planted combo of ${n} blows follows, every one another clip of your own, the last the heaviest (${(22 + 2 * n) * (n - 1) + 40 + 15 * n} damage).`, expect: ['player:parry', 'player:flurryEnd'] })),
@@ -158,7 +159,7 @@ add('OFFENCE', [
   ...[
     ['Piercing Gale', 'Heavy on its own: a dashing two-handed thrust that closes the gap.'],
     ['Rising Crescent', 'Light, then heavy: a two-handed rising cut that staggers a duelist.'],
-    ['Whirling Tempest', 'Two lights, then heavy: a full two-handed turn, the blade all round him.'],
+    ['Horizon Cleave', 'Two lights, then heavy: a wide level two-handed sweep across his front.'],
     ['Mountain Splitter', 'Three lights, then heavy: a falling cut from over the left shoulder that crushes a raised guard.'],
     ['Earthbreaker', 'Four lights, then heavy: the slam with a higher leap and a wider ring of shards.'],
   ].map(([name, desc], n) => ({
@@ -225,7 +226,7 @@ add('THE THOUSAND-BODY FOX', [
   { id: 'foxPearlBurst', name: 'The Pearl · burst it in his hand', boss: 'fox', dist: 2.6, answer: 'none', desc: 'He steps back and shapes the Pearl in his palm: his guard is down (the selves that drop in to harry you are popped here). Close in and cut him twice while it charges: it bursts in his hand and he reels.', go: (T) => T.d.debug.trigger('foxPearl'), tick: (T) => { for (const c of T.d.clones?.list ?? []) if (c.alive && c.state === 'pack') T.d.clones.popAt(c.i, NaN, 0, NaN, false, 'cut'); if (T.d.pearl?.charging) { foxClose(T); if (T.d.pearl.u > 0.15 && T.d.pearl.u < 0.92) T.every(0.3, 99, () => T.tap('@attack'), 'foxCut'); } else T._axis(0, 0); }, until: (T) => T.t > 1 && !T.moving() && T.heroFree(), max: 10, expect: ['dragon:stagger'] },
 ]);
 
-// Xin Yi, the One Who Woke (ADR-156): his five lessons. His shots and the front cue themselves (bullet /
+// Xin Yi, the Keeper of the Page (ADR-156): his five lessons. His shots and the front cue themselves (bullet /
 // hazard flashes, which the toolbar's answer leaves alone): those two lessons answer them here.
 /** A perfect parry as each heavy shot of his is about to meet the hero (its own flight). */
 const wokeShot = (T) => {
@@ -253,8 +254,8 @@ const wokeFront = (T) => {
     T.later(0.12, () => T._answer('dodge'));
   }
 };
-// Xin Yi, the One Who Woke (ADR-156): his five lessons
-add('THE ONE WHO WOKE', [
+// Xin Yi, the Keeper of the Page (ADR-156): his five lessons
+add('KEEPER OF THE PAGE', [
   { id: 'wokeLesson', name: 'The First Lesson · parry all five', boss: 'woke', move: 'lesson', phase: 1, answer: 'parry', dist: 2.4, desc: 'The beckon is its sign: the long string comes. One hand, feet planted, five blows; the last is the blue flare. Parry all five: the full deflect.', expect: ['player:parry'] },
   { id: 'wokeRain', name: 'Iron Rain · use the pillar', boss: 'woke', move: 'ironRain', phase: 2, answer: 'none', dist: 8, pieces: true, desc: 'He strafes round you firing from both hands. A pillar between you takes the shots (each takes its letters off); a held guard pays guard, never health.', go: (T) => { const W = T.game.world?.destructibles, pl = W?.list?.find((b) => b.kind === 'pillar' && !b.absent && b.state === 0); if (pl) { T.p.debug.teleport(pl.x - 1.2, pl.z); T.d.position.set(pl.x + 7, 0, pl.z); } T.d.debug.trigger('ironRain'); }, expect: [] },
   { id: 'wokeThunder', name: 'Two Thunders · send one back', boss: 'woke', answer: 'none', go: (T) => { if (T.d.phase !== 2) T.d.debug.setPhase(2); T.d.position.set(0, 0, -7); T.d.yaw = 0; T.p.debug.teleport(0, -1); T.d.debug.trigger('twoThunders'); }, tick: wokeShot, desc: 'Two heavy shots. A perfect parry sends one back: he bends under it (time slows), open for a second; the first cut crits. Send both: he cannot bend twice.', expect: ['player:parry'] },
@@ -275,7 +276,7 @@ add('BOSS STATES', [
   { id: 'phase3h', name: 'No One Is Watching', boss: 'halcyon', desc: 'His third phase: he burns out every screen; the city goes dark.', go: (T) => duelChange(T, 3), until: (T) => T.t > 1 && !T.moving(), max: 14, expect: ['dragon:phase3'] },
   { id: 'phase3f', name: 'The Fox-Fire Mantle', boss: 'fox', desc: 'His third phase: his selves burn up into him and the mantle lights.', go: (T) => duelChange(T, 3), until: (T) => T.t > 1 && !T.moving(), max: 10, expect: ['dragon:phase3'] },
   { id: 'phase3l', name: 'Form 3', boss: 'lord', desc: 'His third blade form ignites.', go: (T) => duelChange(T, 3), until: (T) => T.t > 1 && !T.moving(), max: 10, expect: ['dragon:phase3'] },
-  { id: 'form2a', name: 'Golden Ascension', boss: 'asc', desc: 'His second form: the transformation.', go: (T) => duelChange(T, 2), until: (T) => T.t > 1 && !T.moving(), max: 10, expect: ['dragon:phase2'] },
+  { id: 'form2a', name: 'Sunfire Ascension', boss: 'asc', desc: 'His second form: the transformation.', go: (T) => duelChange(T, 2), until: (T) => T.t > 1 && !T.moving(), max: 10, expect: ['dragon:phase2'] },
   { id: 'form3a', name: 'Thunder Ascension', boss: 'asc', desc: 'His third form: the transformation.', go: (T) => duelChange(T, 3), until: (T) => T.t > 1 && !T.moving(), max: 10, expect: ['dragon:phase3'] },
   { id: 'phase4', name: 'Form 4', boss: 'lord', desc: 'His fourth form: the Void answers him.', go: (T) => duelChange(T, 4), until: (T) => T.t > 1 && !T.moving(), max: 10, expect: ['dragon:phase4'] },
   { id: 'bossDeath', name: 'His death', boss: 'any', desc: 'The killing blow (the next situation wakes him again).', go: (T) => T.d.debug.kill(), until: (T) => T.t > 4, expect: [] },
@@ -357,6 +358,33 @@ add('TERRAIN', [
 export const SITUATIONS = Object.freeze(S);
 export const CATEGORIES = Object.freeze([...new Set(S.map((s) => s.cat)), 'BOSS MOVES']);
 
+/** His health refilled below this share (the dummy never dies of the hero's cuts). */
+const DUMMY_REFILL = 0.3;
+/**
+ * The target dummy (ADR-review-links; `?show=dummy`, Training's DUMMY): the boss loaded stands still
+ * (AI off), takes every cut with his real reactions and never dies; the hero (god mode) is placed in
+ * front of him and is the player's own: free aim, free moves, no auto-answers. It never ends (Esc or
+ * another situation stops it), so it is not in `SITUATIONS` (the suites play every one of those to its end).
+ */
+export const DUMMY = Object.freeze({
+  id: 'dummy', cat: 'FREE PLAY', name: 'Target dummy', boss: 'any', free: true, god: true, clear: true, dist: 1.9, wyrmDist: 3.2,
+  tail: 0, max: Infinity, answer: 'none', expect: [],
+  desc: 'He stands still and takes your cuts (his real reactions), and never dies: try any attack on him. Stop it from the Training menu (F4: ■ or Esc).',
+  go: (T) => T._guardDown(true), // (a duelist's idle guard would turn every cut aside: the dummy takes them)
+  tick: (T) => {
+    const d = T.d;
+    if (!d) return;
+    // (a killing blow all the same: an execution, a deathblow): the fight is set up again
+    if (DOWN.has(d.state)) {
+      T.run(DUMMY);
+      return;
+    }
+    if (Number.isFinite(d.hp) && Number.isFinite(d.maxHp) && d.hp < d.maxHp * DUMMY_REFILL) d.hp = d.maxHp;
+    if (d.debug?.aiEnabled) d.debug.setAI?.(false); // (a phase change may wake him)
+  },
+  until: () => false,
+});
+
 // ------------------------------------------------------------------ the runner
 export class Training {
   constructor(game) {
@@ -424,6 +452,7 @@ export class Training {
   }
 
   find(id) {
+    if (id === DUMMY.id) return DUMMY;
     return this.list().find((s) => s.id === id) ?? null;
   }
 
@@ -441,8 +470,10 @@ export class Training {
 
   /** Stop the situation running (inputs released; it stays selected for a replay). */
   stop(changed = true) {
+    this._guardDown(false);
     this._release();
     this._restoreRiposte();
+    this._restoreDbLock();
     this.ph = 'idle';
     if (changed) this._changed();
   }
@@ -473,9 +504,10 @@ export class Training {
         this.timers.splice(i, 1);
         fn();
       }
-      // aim at him: the swings and the facing follow the mouse ray
+      // aim at him: the swings and the facing follow the mouse ray (a free situation, the dummy, leaves
+      // the aim to the player's own mouse once the hero is placed)
       const dp = this.d?.position;
-      if (dp && g.mouseGround?.set) g.mouseGround.set(dp.x, 0, dp.z);
+      if (dp && g.mouseGround?.set && !(s.free && this.ph === 'run')) g.mouseGround.set(dp.x, 0, dp.z);
       switch (this.ph) {
         case 'prep':
           this._prep();
@@ -513,6 +545,7 @@ export class Training {
       console.error('[training] situation failed', s?.id, err);
       this._release();
       this._restoreRiposte();
+      this._restoreDbLock();
       this.ph = 'done';
       this.lastResult = { id: s?.id, ok: false, missing: ['(error)'], secs: this.t };
       this._changed();
@@ -528,11 +561,23 @@ export class Training {
     }
   }
 
-  /** A situation's own riposte mode (`s.riposte`) ends with it: the mode before it comes back. */
-  _restoreRiposte() {
-    if (this._riposteSaved == null) return;
-    setRiposteMode(this._riposteSaved);
-    this._riposteSaved = null;
+  /**
+   * The dummy's guard (ADR-review-links): `on` holds a duelist's guard down (his brain's guardUp answers
+   * false on this one boss object) until `_guardDown(false)` gives his own back. A boss without a guard: nothing.
+   */
+  _guardDown(on) {
+    const b = this.d?.brain;
+    if (on) {
+      if (!b || typeof b.guardUp !== 'function' || this._guardSaved) return;
+      this._guardSaved = { b, own: Object.prototype.hasOwnProperty.call(b, 'guardUp'), fn: b.guardUp };
+      b.guardUp = () => false;
+      return;
+    }
+    const S = this._guardSaved;
+    if (!S) return;
+    this._guardSaved = null;
+    if (S.own) S.b.guardUp = S.fn;
+    else delete S.b.guardUp;
   }
 
   /** A situation's own `?dbLock=` (`s.dbLock`; ADR-280) ends with it, as its riposte mode does. */
@@ -540,6 +585,13 @@ export class Training {
     if (this._dbLockSaved == null) return;
     setDbLock(this._dbLockSaved);
     this._dbLockSaved = null;
+  }
+
+  /** A situation's own riposte mode (`s.riposte`) ends with it: the mode before it comes back. */
+  _restoreRiposte() {
+    if (this._riposteSaved == null) return;
+    setRiposteMode(this._riposteSaved);
+    this._riposteSaved = null;
   }
 
   _changed() {
@@ -742,6 +794,7 @@ export class Training {
       if (this.afterT < 0) this.afterT = this.t;
       s.after(this, dt);
     }
+    if (s.free || this.cur !== s || this.ph !== 'run') return; // (the dummy runs until stopped; its tick may have restarted it)
     const done = typeof s.until === 'function' ? s.until(this) : this.t > 0.6 && !this.moving() && this._heroFree() && !this.pending.length;
     if (done || this.t > fin(s.max, 12)) {
       this._release();

@@ -311,6 +311,9 @@ const skyStrafe = {
         pose.glide = 0.35 * (1 - u);
         pose.airReach = smoothstep(0.2, 0.8, u);
         pose.pitch = -0.14;
+        pose.head = pose.headTarget.copy(pt.neckBase).addScaledVector(f, 2.3 * S);
+        pose.head.y += 0.2 * S;
+        pose.headRate = 10;
         d.rootPt(pose.look, 0, 0, 12);
         if (u >= 1) {
           a.landed = true;

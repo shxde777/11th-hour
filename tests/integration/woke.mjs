@@ -1,11 +1,11 @@
-// The Hall of Falling Script and Xin Yi, the One Who Woke, headless (ADR-156 - ADR-158): the REAL
+// The Hall of Falling Script and Xin Yi, the Keeper of the Page, headless (ADR-156 - ADR-158): the REAL
 // Player, WokenOne, Hud, GameFlow, AudioEngine and Lab (+ real LightPool, GlyphParticles, FireField,
 // CameraRig, Events) wired like src/main.js for `?level=code`; the world is a light mock on the real
 // Colliders, filled by the level's set (world/scriptHall.js), or the real set with its breakables and
 // its scenes. A bot drives the input. The harness is fox.mjs's (its build, bots, helpers).
 // usage: node woke.mjs <repoRoot> [scenario]   (env: GCD_SEED=n reseeds the AI)
 //   scenario: levels | data | timing | scenes | cover | bend | stop | stance | flight | rising | dejavu |
-//             reward | flow | looks | herolike | flurry | nolock | wall | gear | training | pace | win | motionfix | pursuit | all
+//             reward | flow | looks | herolike | flurry | nolock | wall | gear | training | pace | win | motionfix | pursuit | oneref | all
 //             (opt-in: smoke, strategy, cost, audit)
 //   env GCD_LOOKS=oneMoves=a,oneBody=b sets look switches for the whole run (the audit of a redraw)
 import fs from 'node:fs';
@@ -13,6 +13,9 @@ import { pathToFileURL } from 'node:url';
 import { ui, AUDIO, resetWindow } from './shim.mjs';
 import { attachMarks, marksCheck } from './marks.mjs';
 
+// (the lead of the glint just fired: its beat's own impact - flash (a quick jab's is its windup, a string's cue may be held
+// after the blow before it lands: duelist/realise.js cueBeat, ADR-combat-standard); a bullet's or a spell's: `dflt`)
+const cueLeadNow = (G, dflt) => { const b = G?.game?.dragon?.brain?.act?.beats?.filter((x) => x.flashed && !x.done && !x.feint).pop(); const l = b ? b.impact - b.flash : NaN; return Number.isFinite(l) && l > 0 ? l : dflt; };
 const ROOT = process.argv[2];
 const SCEN = process.argv[3] || 'all';
 const imp = (p) => import(pathToFileURL(`${ROOT}/${p}`).href);
@@ -26,6 +29,7 @@ const { GlyphParticles } = await imp('src/render/particles.js');
 const { FireField } = await imp('src/render/fireField.js');
 const { Colliders } = await imp('src/world/colliders.js');
 const { TELL, RESULT, POSTURE, DEFENSE } = await imp('src/combat/rules.js');
+const AIR = await imp('src/combat/air.js');
 const DEFENSE_GHOST = DEFENSE.ghostep.slowmoTime;
 const UNLOCKS = await imp('src/game/unlocks.js');
 const { LEVELS, getLevel, levelFromSearch, applyLevel } = await imp('src/levels/index.js');
@@ -33,7 +37,7 @@ const { createScriptHall, HALL, SLOTS, SCENES } = await imp('src/world/scriptHal
 const { Destructibles } = await imp('src/world/destructibles.js');
 const { Scars } = await imp('src/world/scars.js');
 const { Player } = await imp('src/entities/player/player.js');
-const { WokenOne } = await imp('src/entities/enemies/wokenOne/wokenOne.js');
+const { WokenOne, WOKEN_KIT } = await imp('src/entities/enemies/wokenOne/wokenOne.js');
 const { MOVES, MOVE_NAMES, CLIP, TRANSITIONS, realise, DEJAVU_MOVES } = await imp('src/entities/enemies/wokenOne/moves.js');
 const { TUNING } = await imp('src/entities/enemies/wokenOne/tuning.js');
 const { Hud } = await imp('src/ui/hud.js');
@@ -392,7 +396,7 @@ async function scenarioLevels() {
   assert(d instanceof WokenOne && d.kind === 'duelist' && d.name === TUNING.name && d.kit.id === 'wokenOne', `the boss is his own duelist: ${d.name}`);
   assert(d.maxHp === TUNING.hp && d.lives.total === 2 && d.lives.left === 2 && TUNING.phaseAt.length === 3, 'two bars, three phases: bar 1 full');
   assert(d.mode === 'sleep' && d.brain.clip === d.brain.C.meditate && d.phase === 1 && Math.abs(Math.cos(d.yaw) + 1) < 1e-6, 'he waits with his back to the path (meditate)');
-  for (const L of LEVELS) if (L !== LVL) assert(!/one who woke|falling script/i.test(JSON.stringify(L.text)), `${L.id}: none of his lines`);
+  for (const L of LEVELS) if (L !== LVL) assert(!/keeper of the page|falling script/i.test(JSON.stringify(L.text)), `${L.id}: none of his lines`);
 }
 
 // ================================================================== scenario: data (the move rules)
@@ -481,18 +485,20 @@ async function scenarioTiming() {
     G.game.player.debug.god = true;
     const flashes = [], contacts = [], later = [];
     // (a flurry burst's later blows share its ONE cue, ADR-168: only its first contact is timed)
-    G.watch = (n, e) => { if (n === 'combat:flash' && e?.source === 'dragon') flashes.push(G.game.time); if (n === 'dragon:burst' && e?.i > 0) later.push(G.game.time); };
+    G.watch = (n, e) => { if (n === 'combat:flash' && e?.source === 'dragon') { flashes.push([G.game.time, cueLeadNow(G, TUNING.flashLead)]); if (only) out(`       ${G.game.time.toFixed(3)} flash ${e.attack} lead ${flashes.at(-1)[1].toFixed(3)}`); } if (n === 'dragon:burst' && e?.i > 0) later.push(G.game.time); };
     const h0 = G.hits.length;
     if (!d.debug.trigger(name)) { assert(false, `${name} P${f}: starts`); continue; }
     run(G, 9, null, () => quiet(d));
     // (and a bullet burst's later slugs, 0.09 s apart, share its one glint: ADR-169)
     let lastShot = -9;
-    for (const h of G.hits.slice(h0)) if (h.r !== RESULT.IGNORED && !later.some((t) => Math.abs(t - h.t) < 1e-6) && !(h.kind === 'shot' && h.t - lastShot < 0.25 && (lastShot = h.t))) { if (h.kind === 'shot') lastShot = h.t; contacts.push(h.t); if (only) out(`       ${h.t.toFixed(3)} contact ${h.attack} ${h.r}`); }
+    const shotAt = new Set(); // (a shot fired from close in glints as it leaves the muzzle: under the lead; docs/AFTER-LAUNCH.md)
+    for (const h of G.hits.slice(h0)) if (h.r !== RESULT.IGNORED && !later.some((t) => Math.abs(t - h.t) < 1e-6) && !(h.kind === 'shot' && h.t - lastShot < 0.25 && (lastShot = h.t))) { if (h.kind === 'shot') { lastShot = h.t; shotAt.add(h.t); } if (h.kind === 'thrown') shotAt.add(h.t); contacts.push(h.t); if (only) out(`       ${h.t.toFixed(3)} contact ${h.attack} ${h.kind} ${h.r}`); }
     let w = 0;
     for (const c of contacts) {
       // (the cue that belongs to it: the nearest to flashLead before it, so a stream's next shot's cue is not taken for it)
       let best = Infinity;
-      for (const t of flashes) if (t <= c + 1e-6) best = Math.min(best, Math.abs(c - t - TUNING.flashLead));
+      for (const [t, L] of flashes) if (t <= c + 1e-6) best = Math.min(best, Math.abs(c - t - L), Math.abs(c - t - TUNING.flashLead));
+      if (shotAt.has(c)) for (const [t, L] of flashes) if (t <= c + 1e-6 && c - t >= 0.15 && c - t <= L) best = 0;
       w = Math.max(w, best);
     }
     worst = Math.max(worst, Number.isFinite(w) ? w : 9);
@@ -1119,7 +1125,9 @@ async function scenarioPace() {
         }
         game.mouseGround.set(d.position.x, 0, d.position.z);
         G.tick(DT);
-        // (THE BEND, phase 2: a parried shot sent back makes him bend under it, and he cues nothing meanwhile)
+        // (THE BEND, phase 2: a parried shot sent back makes him bend under it, and he cues nothing meanwhile. Since
+        // one parry (ADR-279) every parried shot comes back, so the bend is the hero's answer, not his pace: its
+        // time is busy for the gaps and left out of his cues a minute)
         if (d.brain.react?.kind === 'bend') {
           bent += DT;
           if (frames % 6 === 0) busyT.push(game.time);
@@ -1263,6 +1271,8 @@ async function scenarioRebuild() {
   const LS = await imp('src/entities/enemies/duelist/lookSwitch.js');
   const MM = await imp('src/entities/enemies/wokenOne/moves.js');
   const LK = await imp('src/entities/enemies/wokenOne/look.js');
+  // (the moves and figures this checks as built, under the reference pack's pose and look layer: that layer is
+  // ONEREF's, ADR-296 / ADR-298, his default since the owner's pick)
   LS.setLook('oneRef', '0');
   LS.setLook('oneRefMove', '0');
   assert(LS.PICKED?.oneBody === 'b' && !LS.PENDING.includes('oneBody'), '?oneBody= is the owner\'s pick, b, the open coat (PICKED, not PENDING; 2026-11-26)');
@@ -1353,8 +1363,8 @@ async function scenarioRebuild() {
       LS.setLook('oneMoves', 'a');
       const S = realise('snapHands', 3, () => 0.5), Q = realise('quickFoot', 3, () => 0.5);
       const gaps = (A) => A.beats.slice(1).map((b, i) => b.impact - A.beats[i].impact);
-      assert(w1 > 0 && w0 === 0 && Math.abs(S.beats[0].impact - TUNING.fast.first) < 1e-6 && gaps(S).every((g) => g >= TUNING.minHitGap) && gaps(Q).every((g) => g >= TUNING.minHitGap) && S.beats.every((b) => b.flash >= b.tellAt),
-        `the fast strings: only on the rebuild (weight ${w0} → ${w1.toFixed(2)}), ${TUNING.fast.first} s then ${TUNING.fast.next} s in phase 3 too, impacts ${gaps(S).map((g) => g.toFixed(2)).join(' / ')} s apart, the glint after the tell`);
+      assert(w1 > 0 && w0 === 0 && S.beats[0].impact >= Math.max(TUNING.fast.first, TUNING.pace.first * (Array.isArray(TUNING.windupScale) ? TUNING.windupScale[2] : TUNING.windupScale ?? 1)) - 1e-6 && gaps(S).every((g) => g >= TUNING.minHitGap) && gaps(Q).every((g) => g >= TUNING.minHitGap) && S.beats.every((b) => b.flash >= b.tellAt),
+        `the fast strings: only on the rebuild (weight ${w0} → ${w1.toFixed(2)}), the first at ${S.beats[0].impact.toFixed(2)} s (authored ${TUNING.fast.first}, held to the readable pace: ADR-combat-standard) then ${TUNING.fast.next} s windups, impacts ${gaps(S).map((g) => g.toFixed(2)).join(' / ')} s apart, the glint after the tell`);
     }
     // straight kicks and long punches (the owner, 2026-11-26: "a straight line when his kick is out")
     {
@@ -1443,6 +1453,178 @@ async function scenarioRebuild() {
   LS.setLook('oneRefMove', null);
 }
 
+// ================================================================== scenario: oneref (ADR-296: the reference pack)
+/**
+ * ONEREF (ADR-296): Xin Yi after the reference pack behind `?oneRef=a` (the look) and `?oneRefMove=a` (the
+ * poses). The poses never move a time: every move, phase (and phase 1's gear 2), branch, hold draw, mirror
+ * and flurry count realises the same beats with the switch off and on, under each of `?oneMoves=0|a|b`. The
+ * same seeded fight in each phase lands the same blows at the same times, fires every effect of his at the
+ * same time (each fx call by name), every gun shot and palm bolt born at the same time, its speed and heading
+ * the same, its first point within a few cm (it leaves from the hand as drawn); the phase-1 gear-1 left hand
+ * behind his back through every key and clip. The look builds in every phase, nothing NaN.
+ */
+async function scenarioOneRef() {
+  out('\n== scenario ONEREF (ADR-296: ?oneRef / ?oneRefMove: the reference pack\'s look and poses, never a time or an effect) ==');
+  const LS = await imp('src/entities/enemies/duelist/lookSwitch.js');
+  const MM = await imp('src/entities/enemies/wokenOne/moves.js');
+  const PS = await imp('src/entities/enemies/wokenOne/poses.js');
+  const GR = await imp('src/entities/enemies/wokenOne/tuning.js');
+  const rnd = (s) => () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const key = (A) => JSON.stringify([A.end, A.recoveryStart, A.hits, A.beats.map((b) => [b.index, b.start, b.impact, b.end, b.W, b.H, b.A, b.S, b.F, b.close, b.flash, b.feint, b.last, b.def.windup, b.def.tell, b.def.damage, b.def.zone, b.def.dash, b.def.travel, b.def.lift])]);
+  let n = 0;
+  const diff = [];
+  for (const mv of ['0', 'a', 'b']) {
+    LS.setLook('oneMoves', mv);
+    for (const name of MOVE_NAMES) {
+      const def = MOVES[name];
+      for (const [ph, gear] of [[1, 1], [1, 2], [2, 1], [3, 1]]) {
+        if (def.transition && ph !== def.phase) continue;
+        for (let s = 1; s <= 4; s++) {
+          const opts = def.streak ? { count: 2 + s } : null;
+          GR.GEARED.now = gear;
+          LS.setLook('oneRefMove', '0');
+          const a = realise(name, ph, rnd(s * 7919), opts);
+          LS.setLook('oneRefMove', 'a');
+          const b = realise(name, ph, rnd(s * 7919), opts);
+          if (!a || !b) continue;
+          n++;
+          if (key(a) !== key(b) || JSON.stringify(a.draws) !== JSON.stringify(b.draws)) diff.push(`${name} p${ph}g${gear} ${mv} s${s}`);
+        }
+      }
+    }
+  }
+  GR.GEARED.now = 1;
+  LS.setLook('oneRefMove', null);
+  LS.setLook('oneMoves', null);
+  assert(!diff.length && n > 1500, `${n} realisations (every move, phase, gear, branch, hold draw, mirror and flurry count, under ?oneMoves=0, a and b) time every beat the same with ?oneRefMove on and off: the same windups, holds, impacts, flashes, active windows, zones, dashes and lifts (${diff.slice(0, 6).join(', ') || 'none differ'})`);
+  // phase 1, gear 1: the left hand behind his back in every key of every move and every clip
+  {
+    LS.setLook('oneRefMove', 'a');
+    GR.GEARED.now = 1;
+    const bad = [];
+    for (const name of MOVE_NAMES) {
+      const def = MOVES[name];
+      if (def.transition || def.twoHand || def.gear === 2 || !(Array.isArray(def.weight) ? def.weight[0] > 0 : def.phase === 1)) continue;
+      const A = realise(name, 1, rnd(5));
+      for (const k of A?.clip?.keys ?? []) if (k.lH && (Math.abs(k.lH[0] - PS.BEHIND.lH[0]) > 1e-6 || Math.abs(k.lH[2] - PS.BEHIND.lH[2]) > 1e-6)) { bad.push(name); break; }
+    }
+    const C1 = MM.clipsOf(1, 1);
+    for (const [k, c] of Object.entries(C1)) {
+      if (k === 'meditate' || k === 'intro') continue;
+      if ((c.keys ?? []).some((q) => q.lH && Math.abs(q.lH[2] - PS.BEHIND.lH[2]) > 1e-6)) bad.push(`clip ${k}`);
+    }
+    LS.setLook('oneRefMove', null);
+    assert(!bad.length, `?oneRefMove=a, phase 1 gear 1: the left hand behind his back in every key of every move and reaction clip (${bad.slice(0, 6).join(', ') || 'all'})`);
+  }
+  // the same seeded fight per phase: the same blows, the same effects at the same times
+  const fightOf = (on, ph, gear) => {
+    LS.setLook('oneRefMove', on ? 'a' : '0');
+    LS.setLook('oneRef', on ? 'a' : '0');
+    const G = build(SEED + 17 * ph + gear);
+    duel(G, { dist: 3.4, ai: true, form: ph });
+    const d = G.game.dragon;
+    if (ph === 1 && gear === 2) d.debug.setGear(2, true);
+    const fxCalls = [], births = [];
+    const seenShots = new Set();
+    const names = [];
+    for (let o = Object.getPrototypeOf(d.fx); o && o !== Object.prototype; o = Object.getPrototypeOf(o)) names.push(...Object.getOwnPropertyNames(o));
+    // (the calls INTO his effects from outside them: what fires an effect and when; the calls an effect
+    // makes inside itself, its particles, follow the limb it is drawn from)
+    let depth = 0;
+    for (const m of new Set(names)) {
+      if (m === 'constructor' || typeof d.fx[m] !== 'function' || /^(update|draw|reset|step|tick)/.test(m)) continue;
+      const f = d.fx[m].bind(d.fx);
+      d.fx[m] = (...a) => {
+        if (depth === 0 && !m.startsWith('_')) fxCalls.push(`${G.game.time.toFixed(3)} ${m}`);
+        depth++;
+        try { return f(...a); } finally { depth--; }
+      };
+    }
+    G.defend = makeDefender(G, { rng: mulberry32(SEED + ph) });
+    const h0 = G.hits.length;
+    run(G, 20, () => {
+      G.defend.act();
+      for (const s of d.fx.shots ?? []) {
+        if (!s.alive || seenShots.has(s)) continue;
+        seenShots.add(s);
+        births.push({ t: G.game.time, x: s.x, y: s.y, z: s.z, dx: s.dx, dz: s.dz, v: s.speed, iron: !!s.iron, heavy: !!s.heavy });
+      }
+    });
+    const nan = ![d.position.x, d.position.z, d._tip.x, d._tip.y, d._hand.x].every(Number.isFinite);
+    LS.setLook('oneRefMove', null);
+    LS.setLook('oneRef', null);
+    return { hits: G.hits.slice(h0).map((h) => `${h.t.toFixed(3)} ${h.attack} ${h.r} ${h.damage}`), fxCalls, births, nan };
+  };
+  const report = [];
+  for (const [ph, gear] of [[1, 1], [1, 2], [2, 1], [3, 1]]) {
+    const A = fightOf(false, ph, gear), B = fightOf(true, ph, gear);
+    const tag = `phase ${ph}${ph === 1 ? ` gear ${gear}` : ''}`;
+    const fd = A.hits.findIndex((h, i) => h !== B.hits[i]);
+    const xd = A.fxCalls.findIndex((c, i) => c !== B.fxCalls[i]);
+    let far = 0, dirOk = true, tOk = A.births.length === B.births.length, bd = '';
+    for (let i = 0; tOk && i < A.births.length; i++) {
+      const a = A.births[i], b = B.births[i];
+      if (Math.abs(a.t - b.t) > 1e-6 || a.iron !== b.iron || a.heavy !== b.heavy || Math.abs((a.v ?? 0) - (b.v ?? 0)) > 1e-6) {
+        tOk = false;
+        bd = `; #${i} differs: t ${a.t.toFixed(3)} / ${b.t.toFixed(3)}, v ${a.v} / ${b.v}, heavy ${a.heavy} / ${b.heavy}`;
+      }
+      far = Math.max(far, Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z));
+      const ha = Math.atan2(a.dx ?? 0, a.dz ?? 1), hb = Math.atan2(b.dx ?? 0, b.dz ?? 1);
+      if (Math.abs(Math.atan2(Math.sin(ha - hb), Math.cos(ha - hb))) > 0.06) dirOk = false;
+    }
+    report.push(`${tag}: ${A.births.length} shots/bolts, ${(far * 100).toFixed(1)} cm`);
+    assert(A.hits.length >= 3 && A.hits.length === B.hits.length && fd < 0 && !A.nan && !B.nan,
+      `${tag}: a seeded 20 s fight against the defender: ${A.hits.length} blows off, ${B.hits.length} on, the same times, moves, results and damage${fd >= 0 ? ` (first differs: ${A.hits[fd]} / ${B.hits[fd]})` : ''}; nothing NaN`);
+    assert(A.fxCalls.length === B.fxCalls.length && xd < 0,
+      `${tag}: every effect of his fires at the same time (${A.fxCalls.length} fx calls off, ${B.fxCalls.length} on${xd >= 0 ? `; first differs: ${A.fxCalls[xd]} / ${B.fxCalls[xd]}` : ''})`);
+    assert(tOk && dirOk && far <= 0.08,
+      `${tag}: ${A.births.length} shots / bolts born at the same times, kinds and speeds, the same heading (${dirOk}), the first point at most ${(far * 100).toFixed(1)} cm apart (<= 8: it leaves from the hand as drawn)${bd}`);
+  }
+  // the look: builds in every phase, the pieces it adds, nothing NaN
+  {
+    LS.setLook('oneRef', 'a');
+    LS.setLook('oneRefMove', 'a');
+    const G = build(SEED + 5);
+    duel(G, { dist: 4, ai: true, form: 1 });
+    const d = G.game.dragon;
+    const D = d.rig.root.userData.dress;
+    const seen = [];
+    for (const ph of [1, 2, 3]) {
+      d.debug.setPhase(ph);
+      run(G, 1.5);
+      seen.push([d.position.x, d.position.z, d._tip.x, d._hand.y].every(Number.isFinite));
+    }
+    d.debug.setPhase(1);
+    d.debug.setAI(false);
+    run(G, 2);
+    const low = Math.min(...d.rig.coat.map((C) => { C.segs[1].updateWorldMatrix(true, true); return new THREE.Box3().setFromObject(C.segs[1]).min.y; }));
+    LS.setLook('oneRef', null);
+    LS.setLook('oneRefMove', null);
+    assert(seen.every(Boolean) && D.ref === true && D.guns.length === 4 && low > 0.02 && low < 0.2,
+      `?oneRef=a builds and fights in phases 1 - 3 (nothing NaN); the reference's pieces on (${D.ref}); four gun pieces kept (${D.guns.length}); standing, the coat's hem ${low.toFixed(2)} m over the floor (0.02 - 0.2: to the floor, not through it)`);
+  }
+  assert(LS.PICKED.oneRef === 'a' && LS.PICKED.oneRefMove === 'a' && !LS.PENDING.includes('oneRef') && !LS.PENDING.includes('oneRefMove'), `the reference look and motion are his default, the owner's pick (${LS.PICKED.oneRef}, ${LS.PICKED.oneRefMove}; ADR-298)`);
+  assert(LS.PICKED.oneRefInk === 'b' && LS.PICKED.oneRefBuild === 'a' && !LS.PENDING.includes('oneRefInk') && !LS.PENDING.includes('oneRefBuild'), `his ink and build on the reference look are the owner's picks, b Charcoal lit and a the fuller build (${LS.PICKED.oneRefInk}, ${LS.PICKED.oneRefBuild}; ADR-298)`);
+  // (ADR-298) his ink keeps his own dark fill only on the reference look: off, the kit asks for nothing
+  {
+    const K = WOKEN_KIT;
+    LS.setLook('oneRef', '0');
+    const off = [K.printOwn, K.printShade];
+    LS.setLook('oneRef', 'a');
+    const on = [K.printOwn, K.printShade];
+    LS.setLook('oneRefInk', 'a');
+    const flat = [K.printOwn, K.printShade];
+    LS.setLook('oneRefInk', 'b');
+    const lit = [K.printOwn, K.printShade];
+    LS.setLook('oneRefInk', '0');
+    const silver = [K.printOwn, K.printShade];
+    LS.setLook('oneRefInk', null);
+    LS.setLook('oneRef', null);
+    assert(off.join() === '0,0' && on.join() === '1,1' && flat.join() === '1,0' && lit.join() === '1,1' && silver.join() === '0,0',
+      `?oneRefInk (ADR-298): his own dark fill only on ?oneRef=a (off ${off}, the pick ${on}, a ${flat}, b ${lit}, 0 ${silver})`);
+  }
+}
+
 // ================================================================== scenario: looks
 async function scenarioLooks() {
   out('\n== scenario LOOKS (each ?oneLook= builds; his body dressed by phase: the coat, the guns, the edge) ==');
@@ -1502,7 +1684,17 @@ async function scenarioScenes() {
   out('\n== scenario SCENES (the hall, the dojo, the Source on the same slots; the morph) ==');
   const { STATE } = await imp('src/world/destructibles.js');
   const { BLOW } = await imp('src/world/breakTuning.js');
+  const LS = await imp('src/entities/enemies/duelist/lookSwitch.js');
+  // (the default builds no watchers: the owner's pick, 2026-12-01, ?watcher=off)
+  {
+    const G0 = build(SEED, true);
+    const nw = G0.game.world.destructibles.list.filter((b) => b.kind === 'watcher').length;
+    assert(nw === 0, `by default the hall has no watchers (${nw}); ?watcher=0 brings the men back, as below`);
+  }
+  // (the scenes' rules for pieces that stand in more than one scene are tested on the watchers of ?watcher=0)
+  LS.setLook('watcher', '0');
   const G = build(SEED, true);
+  LS.setLook('watcher', null);
   const { game } = G;
   const W = game.world, D = W.destructibles, S = W.forest.scenes, U = game.U;
   run(G, 0.2);
@@ -2527,6 +2719,8 @@ function gunAudit(list = ['twoThunders', 'ironRain', 'ironLeap', 'closeIron', 't
 async function scenarioLine() {
   out('\n== scenario LINE (?oneMoves=b: straight blows on the line, kicks held straight, short blows that reach, the sweep, the guns) ==');
   const LS = await imp('src/entities/enemies/duelist/lookSwitch.js');
+  // (the moves and figures this checks as built, under the reference pack's pose and look layer: that layer is
+  // ONEREF's, ADR-296 / ADR-298, his default since the owner's pick)
   LS.setLook('oneRef', '0');
   LS.setLook('oneRefMove', '0');
   try {
@@ -2579,7 +2773,8 @@ async function scenarioLine() {
     }
     // the guns: every shot from the drawn muzzle, its barrel on the line of fire
     const gun = gunAudit(['twoThunders', 'ironRain', 'closeIron', 'turningWheel']).flatMap((r) => r.shots ?? []).filter((s) => s.kind !== 'flash' || s.muzzleGap < 0.5);
-    const firing = gun.filter((s) => !(s.barrel <= 20 && s.muzzleGap <= 0.32 && s.elbow >= 150));
+    // (a glint comes the cue lead, 0.35 s, before its shot: the arm may still be coming up to the line then, ADR-combat-standard)
+    const firing = gun.filter((s) => !(s.kind === 'flash' ? s.barrel <= 45 && s.muzzleGap <= 0.32 && s.elbow >= 110 : s.barrel <= 20 && s.muzzleGap <= 0.32 && s.elbow >= 150));
     assert(gun.length >= 14 && !firing.length, `every shot leaves the drawn muzzle with the barrel on its line: ${gun.length} shots, barrels at most ${Math.max(...gun.map((s) => s.barrel))} deg off, at most ${Math.max(...gun.map((s) => s.muzzleGap)).toFixed(2)} m from the fist, elbows >= ${Math.min(...gun.map((s) => s.elbow))}${firing.length ? ' OFF: ' + firing.map((s) => `${s.kind}${s.hand} ${s.barrel}deg ${s.muzzleGap}m e${s.elbow}`).join(', ') : ''}`);
     // on a: the guns as built, the shots as they were
     LS.setLook('oneMoves', 'a');
@@ -2703,10 +2898,13 @@ async function scenarioMotionFix() {
   // further, the spin kick after a straight kick jolts more)
   for (const mv of ['0', 'a']) {
     LS.setLook('oneMoves', mv);
+    // (the moves before the rebuild as they shipped: without the readable pace, whose held cock they were not keyed for; ADR-combat-standard)
+    LS.setLook('pace', mv === '0' ? '0' : null);
     out(`   -- ?oneMoves=${mv}`);
     await motionFixRun(mv);
   }
   LS.setLook('oneMoves', null);
+  LS.setLook('pace', null);
 }
 async function motionFixRun(mv) {
   const JOLT = mv === 'a' ? 700 : 480, ELBOW = mv === 'a' ? 145 : 140;
@@ -2785,8 +2983,12 @@ const meleeBeat = (b) => !b.feint && !!b.def.zone && !b.def.cast && !b.def.selfH
  *  glint: a blow once cued is thrown), the glints with no blow after them (the move left before the
  *  impact with him not hit out of it), the break-offs. `pursue: false`: the kit without pressure.pursue. */
 function whiffRun(seed, ph, mode, secs, pursue = true) {
-  const PU = TUNING.pressure.pursue;
-  if (!pursue) delete TUNING.pressure.pursue;
+  const PU = TUNING.pressure.pursue, air0 = AIR.airMode();
+  // (without the pursuit, as on main: the air watch off too, ADR-301; with it on every boss watches)
+  if (!pursue) {
+    delete TUNING.pressure.pursue;
+    AIR.setAirMode('0');
+  }
   try {
     const G = build(seed, true);
     const { game } = G;
@@ -2854,7 +3056,10 @@ function whiffRun(seed, ph, mode, secs, pursue = true) {
     d.hitPlayer = hp;
     return R;
   } finally {
-    if (!pursue) TUNING.pressure.pursue = PU;
+    if (!pursue) {
+      TUNING.pressure.pursue = PU;
+      AIR.setAirMode(air0);
+    }
   }
 }
 
@@ -2865,8 +3070,12 @@ function whiffRun(seed, ph, mode, secs, pursue = true) {
  * in the `after` s that followed. `pursue: false`: the kit without pressure.pursue.
  */
 function chaseCase(name, { ph = 1, dist = 1.8, hero = null, pursue = true, after = 1.5 } = {}) {
-  const PU = TUNING.pressure.pursue;
-  if (!pursue) delete TUNING.pressure.pursue;
+  const PU = TUNING.pressure.pursue, air0 = AIR.airMode();
+  // (without the pursuit, as on main: the air watch off too, ADR-301; with it on every boss watches)
+  if (!pursue) {
+    delete TUNING.pressure.pursue;
+    AIR.setAirMode('0');
+  }
   try {
     const G = build(SEED, true);
     const { game } = G;
@@ -2901,7 +3110,10 @@ function chaseCase(name, { ph = 1, dist = 1.8, hero = null, pursue = true, after
     d.hitPlayer = hp;
     return { G, d, A, flashes, hits: G.hits.slice(h0).filter((h) => h.attack === name), stops: (d.brain.stats.stops ?? 0) - s0, stopAt, stopDist, closest, air };
   } finally {
-    if (!pursue) TUNING.pressure.pursue = PU;
+    if (!pursue) {
+      TUNING.pressure.pursue = PU;
+      AIR.setAirMode(air0);
+    }
   }
 }
 
@@ -2939,7 +3151,8 @@ async function scenarioPursuit() {
   out(`     Idle Hand rolled out of: broken off at ${jab.stopAt?.toFixed(2)} s with the hero ${jab.stopDist.toFixed(1)} m off, the closest he came in 1.5 s ${jab.closest.toFixed(1)} m; without the pursuit: ${jab0.flashes.length} glints, ${jab0.air} at air`);
   assert(jab.stops === 1 && !jab.flashes.length && !jab.hits.length && jab.air === 0 && jab.closest < jab.stopDist - 1.5,
     `Idle Hand, the hero rolls out of its first windup from 3 m: broken off (${jab.stops}), no glint (${jab.flashes.length}), no hit (${jab.hits.length}), and he chases: ${jab.stopDist.toFixed(1)} → ${jab.closest.toFixed(1)} m`);
-  assert(jab0.stops === 0 && jab0.flashes.length >= 1 && jab0.air >= 1, `without TUNING.pressure.pursue (as on main): thrown at air (${jab0.flashes.length} glints, ${jab0.air} at air)`);
+  // (at the readable pace the held jab's step-in may still catch the runner: thrown either way, never broken off; ADR-combat-standard)
+  assert(jab0.stops === 0 && jab0.flashes.length >= 1, `without TUNING.pressure.pursue (as on main): thrown anyway, never broken off (${jab0.flashes.length} glints, ${jab0.air} at air)`);
   // 2. ... and a hero who stays is hit as before; a string on a hero who guards in reach is thrown whole
   const stay = chaseCase('idleHand');
   const real = stay.A.beats.filter((b) => !b.feint).length;
@@ -3003,58 +3216,35 @@ const S = {
   smoke: scenarioSmoke,
   looks: scenarioLooks,
   rebuild: scenarioRebuild,
-  herolike: scenarioHeroLike,
   oneref: scenarioOneRef,
+  herolike: scenarioHeroLike,
   scenes: scenarioScenes,
 };
-
-async function scenarioOneRef() {
-  out('\n== scenario ONEREF (ADR-296: ?oneRef / ?oneRefMove: the reference pack\'s look and poses, never a time or an effect) ==');
-  const LS = await imp('src/entities/enemies/duelist/lookSwitch.js');
-  const { WOKEN_KIT } = await imp('src/entities/enemies/wokenOne/wokenOne.js');
-  const MM = await imp('src/entities/enemies/wokenOne/moves.js');
-  const PS = await imp('src/entities/enemies/wokenOne/poses.js');
-  const GR = await imp('src/entities/enemies/wokenOne/tuning.js');
-  const rnd = (s) => () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
-  const key = (A) => JSON.stringify([A.end, A.recoveryStart, A.hits, A.beats.map((b) => [b.index, b.start, b.impact, b.end, b.W, b.H, b.A, b.S, b.F, b.close, b.flash, b.feint, b.last, b.def.windup, b.def.tell, b.def.damage, b.def.zone, b.def.dash, b.def.travel, b.def.lift])]);
-  let n = 0; const diff = [];
-  for (const mv of ['0', 'a', 'b']) {
-    LS.setLook('oneMoves', mv);
-    for (const name of MOVE_NAMES) {
-      const def = MOVES[name];
-      for (const [ph, gear] of [[1, 1], [1, 2], [2, 1], [3, 1]]) {
-        if (def.transition && ph !== def.phase) continue;
-        for (let s = 1; s <= 4; s++) {
-          const opts = def.streak ? { count: 2 + s } : null;
-          GR.GEARED.now = gear;
-          LS.setLook('oneRefMove', '0'); const a = realise(name, ph, rnd(s * 7919), opts);
-          LS.setLook('oneRefMove', 'a'); const b = realise(name, ph, rnd(s * 7919), opts);
-          if (!a || !b) continue; n++;
-          if (key(a) !== key(b) || JSON.stringify(a.draws) !== JSON.stringify(b.draws)) diff.push(`${name} p${ph}g${gear}`);
-        }
-      }
-    }
-  }
-  GR.GEARED.now = 1; LS.setLook('oneRefMove', null); LS.setLook('oneMoves', null);
-  assert(!diff.length && n > 1500, `${n} realisations time identically with ?oneRefMove on and off`);
-  LS.setLook('oneRef', 'a'); LS.setLook('oneRefMove', 'a');
-  const G = build(SEED + 5); duel(G, { dist: 4, ai: true, form: 1 });
-  const d = G.game.dragon; const D = d.rig.root.userData.dress; const seen = [];
-  for (const ph of [1, 2, 3]) { d.debug.setPhase(ph); run(G, 1.5); seen.push([d.position.x, d.position.z, d._tip.x, d._hand.y].every(Number.isFinite)); }
-  d.debug.setPhase(1); d.debug.setAI(false); run(G, 2);
-  const low = Math.min(...d.rig.coat.map((C) => { C.segs[1].updateWorldMatrix(true, true); return new THREE.Box3().setFromObject(C.segs[1]).min.y; }));
-  LS.setLook('oneRef', null); LS.setLook('oneRefMove', null);
-  assert(seen.every(Boolean) && D.ref === true && D.guns.length === 4 && low > 0.02 && low < 0.2, `?oneRef=a builds clean (guns ${D.guns.length}, hem ${low.toFixed(2)} m)`);
-  const K = WOKEN_KIT;
-  LS.setLook('oneRef', '0'); const off = [K.printOwn, K.printShade];
-  LS.setLook('oneRef', 'a'); const on = [K.printOwn, K.printShade];
-  LS.setLook('oneRefInk', 'a'); const flat = [K.printOwn, K.printShade];
-  LS.setLook('oneRefInk', 'b'); const lit = [K.printOwn, K.printShade];
-  LS.setLook('oneRefInk', '0'); const silver = [K.printOwn, K.printShade];
-  LS.setLook('oneRefInk', null); LS.setLook('oneRef', null);
-  assert(off.join() === '0,0' && on.join() === '1,1' && flat.join() === '1,0' && lit.join() === '1,1' && silver.join() === '0,0', `?oneRefInk controls printOwn/printShade`);
-}
-const OPT_IN = new Set(['smoke', 'cost', 'strategy', 'audit', 'guns', 'probe']);
+// the reach audit (ADR-304, ?reach=): every move's landed blows, the drawn striker's gap to the hero (opt-in, printed)
+// the reach bar (ADR-304; tests/run.mjs runs it as a task of its own): no blow of his lands drawn short of the hero
+const scenarioReachBar = async () => {
+  out('\n== scenario REACHBAR (no blow lands more than 0.25 m short of the hero, the median under 0.1 m; ADR-304) ==');
+  const { reachBar } = await import('./contactCheck.mjs');
+  return reachBar({ THREE, imp, build, duel, place, run, settle, DT, out, RESULT, assert, boss: 'woke', level: 'code' });
+};
+const scenarioReach = async () => {
+  out('\n== scenario REACH (every move: the drawn striker against the hero on the frame a blow lands; ADR-304) ==');
+  const { reachAudit, reachTable } = await import('./reachAudit.mjs');
+  const R = await reachAudit({ THREE, imp, build, duel, place, run, settle, DT, out, RESULT, boss: 'woke', reach: process.env.GCD_REACH ?? null });
+  reachTable(R.rows, out);
+  if (process.env.GCD_REACH_OUT) fs.writeFileSync(process.env.GCD_REACH_OUT, JSON.stringify(R.rows));
+  return R.G;
+};
+// (BOSSMOTION, opt-in; ADR-302: every move, the stand, the footwork, his reactions and the death on the rig, motionAudit.mjs)
+S.bossmotion = async () => { const { bossMotion } = await import('./motionAudit.mjs'); await bossMotion({ THREE, imp, build, duel, place, run, DT, out, assert, boss: 'Xin Yi' }); };
+const OPT_IN = new Set(['bossmotion', 'smoke', 'cost', 'strategy', 'audit', 'guns', 'probe']);
+S.reach = scenarioReach;
+OPT_IN.add('reach');
+S.reachbar = scenarioReachBar;
+OPT_IN.add('reachbar');
+// (the bench, tests/integration/bench.mjs: the same mortal bots as veil.mjs, opt-in; ADR-304 measured the reach pass on it)
+S.bench = async () => (await import('./bench.mjs')).benchScenario({ build, duel, run, TUNING, TELL, DT, THREE, out, mulberry32 }, 'woke');
+OPT_IN.add('bench');
 const list = SCEN === 'all' ? Object.keys(S).filter((k) => !OPT_IN.has(k)) : SCEN.split(',');
 if (process.env.GCD_LOOKS) {
   const { setLook } = await imp('src/entities/enemies/duelist/lookSwitch.js');

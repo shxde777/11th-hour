@@ -4,6 +4,13 @@
 // in CHANGELOG.md → [Unreleased] has an entry here with the same title, so a session that adds a
 // CHANGELOG entry adds one here too. Notes are plain text: no markup, no ADR numbers, no URLs.
 
+let FROM_CHANGES = [];
+try {
+  FROM_CHANGES = (await import('./whatsNew.gen.js')).ENTRIES ?? [];
+} catch {
+  FROM_CHANGES = [];
+}
+
 /** The version the game calls itself (package.json `version`). */
 export const GAME_VERSION = '0.4.0';
 
@@ -17,6 +24,62 @@ export const RELEASES = [
     label: 'LATEST',
     summary: 'Everything since 0.4.0. It reaches the site as each piece lands.',
     entries: [
+      ...FROM_CHANGES,
+      {
+        date: '2026-12-06',
+        title: 'Polish P1-P4: Sweep Jump-Kick, Bilateral Split Cuts, Wyrm/Duelist Motion, Far Skylines & House Style Sheet',
+        notes: [
+          'Added remappable KeyZ on-foot jumping over low unblockable sweeps with an aerial head-kick posture rebound and audio/HUD callouts across duelists and the Cinder Wyrm.',
+          'Added bilateral split-letter bursts on heavy, critical, cleave, and execution sword blows along the cut plane.',
+          'Polished duelist footwork step handoffs, Starless Night wrist casts, 8-point sweeps, and Cinder Wyrm wing articulation, foreleg softening, and flight neck clamping.',
+          'Added distant realm-specific ASCII horizon silhouettes around arenas with zero extra shadow cost, phase-matched foxfire and grove wisps, and an automated 720p and mobile House ASCII audit sheet.',
+        ],
+      },
+      {
+        date: '2026-12-06',
+        title: 'Mounted Saddle Seat, Flowing Warhorse Hair Physics & Armory Shader/Detail Upgrades',
+        notes: [
+          'Fixed the Warhorse rider pose so your character sits firmly in the leather saddle with bent knees wrapped into the stirrups instead of standing upright over the mount.',
+          'Gave the Warhorse thicker layered silver mane plumes, sweeping brow forelocks, and a denser cascading tail driven by turn whip and gallop wind Verlet physics.',
+          'Upgraded the Craft Armory viewport with closer default framing, finer monospace ASCII cell resolution, deeper silhouette contrast, and detailed chainmail, brushed metal, embroidered cloth, and etched blade rune shading.',
+        ],
+      },
+      {
+        date: '2026-12-06',
+        title: 'Sub-Weapons & Swap Strikes, Automated Boss ASCII Audit, Arena Phase/Collapse FX, WebGL Restore Hardening & Original Ink Character Lock',
+        notes: [
+          'Defeating Cinderwood, Ashfall, or the Starless Lord now awards sub-weapons (Cinder Fang, Ashbound Kunai, Starless Fang) usable from KeyX or D-pad Left to unleash a Swap Strike with limited fight charges that rapidly refills Guard.',
+          'All characters and bosses are now locked strictly to the Original Ink character style while preserving cinema world lighting, cloth physics, spells, and environmental effects.',
+          'All bosses, duelists, Cinder Wyrm, Hauler, Skeletons, and fire palettes are verified continuously by an automated ASCII shader and geometry audit, while Starfall Crater vents, Ashfall squalls, Cinderwood embers, and heavy structure collapses escalate dynamically by boss phase.',
+          'Xin Yi sweep knee height, hook reach, and dual-pistol stagger plus Bai Wuji kick blinks are fixed, and WebGL context restore now cleanly re-uploads atlases, invalidates cached shadow maps, and re-warms shaders.',
+        ],
+      },
+      {
+        date: '2026-12-05',
+        title: 'Break Finisher Choice (Head vs Leg Cut) & Boss Motion Fixes',
+        notes: [
+          'Against a posture-broken boss, light attack delivers a full-damage Head Cut while heavy attack sweeps the legs for lighter damage and instant Guard recovery.',
+          'Starless Lord Grasp and Sever now dashes through its chop instead of skating when its Void pull is rolled, Bai Wuji keeps feet grounded across blinks and transitions smoothly out of clip steps, and the Cinder Wyrm keeps its head forward while landing a strafe.',
+        ],
+      },
+      {
+        date: '2026-12-05',
+        title: 'Cinder Wyrm Neck & Collar Polish, Plus Hauler Stomp Wind-Up',
+        notes: [
+          'The Cinder Wyrm now joins its neck cleanly into its chest with a seamless lava-throated collar, carries head-led bites and breaths through its chest, holds its gaze steady through flash-cut hitstops, and stops twisting its neck round when you blink behind it or launch it with a perfect dodge.',
+          'All ground spin attacks now carry the head with the body turn while limiting neck roll speed across moves other than flights.',
+          'The Hauler black Stomp now sinks its weight onto its planted standing leg before driving its knee high and slamming down.',
+        ],
+      },
+      {
+        date: '2026-12-05',
+        title: 'Combat Standard Across All Bosses & Guard With Stakes',
+        notes: [
+          'Every boss attack cue now lands a fair 0.35 s beat before impact, first blows hold at least 0.7 s in phase 1, and combo strings space blows at least 0.45 s apart while preserving quick close-range jabs.',
+          'Bai Wuji Axe Heel, Anselm The Long Walk (with a drawn-bow wind-up and straight punch), and the Hauler Stomp are now full black charged attacks that punish passive blocking.',
+          'Guard now carries real stakes: it refills slowly once you lower your guard and stop swinging, refills +15 on perfect dodges and +28/+45 on parries, and a broken guard leaves you open up to 2.4 s for one follow-up capped at 20 percent HP before restoring 40 guard.',
+        ],
+      },
       {
         date: '2026-11-29',
         title: 'Hero Combo Polish, Middle Guard Stance & Touch Swipe/Block Controls',

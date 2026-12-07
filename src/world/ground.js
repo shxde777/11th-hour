@@ -68,17 +68,37 @@ const BAKE = (() => {
  * float textures (or has no context: the headless tests). `targets`: the two render targets of an
  * earlier bake, drawn again (a restored context).
  */
-function bakeRelief(renderer, mat, targets = null) {
+/** `?reliefHalf=1`: bake the ground relief into RGBA16F half floats instead of RGBA32F (default false; ADR-adaptive-shadows). */
+export function reliefHalfMode(search = globalThis.location?.search ?? '') {
+  try {
+    const q = new URLSearchParams(search ?? '');
+    const v = (q.get('reliefHalf') ?? q.get('reliefhalf'))?.toLowerCase() ?? null;
+    return v !== null && v !== '0' && v !== 'off' && v !== 'false' && v !== 'no';
+  } catch {
+    return false;
+  }
+}
+
+function bakeRelief(renderer, mat, targets = null, preferHalf = false) {
   const gl = renderer?.getContext?.();
   const ext = renderer?.extensions;
   if (!gl || typeof gl.checkFramebufferStatus !== 'function' || typeof ext?.has !== 'function') return null;
   // (32-bit floats where the renderer can draw into them: the picture is then the unbaked one to the pixel;
-  // half floats keep one part in 2000 of each step, and about 0.04 % of the ground's pixels print a
-  // neighbouring digit)
+  // half floats (?reliefHalf=1, ADR-adaptive-shadows) halve VRAM from 54 -> 27 MB and fetch bandwidth with ~0.04 %
+  // 1-digit difference, ADR-199)
   const full = ext.has('EXT_color_buffer_float');
-  if (!full && !ext.has('EXT_color_buffer_half_float')) return null;
-  const opts = { type: full ? THREE.FloatType : THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, stencilBuffer: false, generateMipmaps: false };
-  const rts = targets ?? [new THREE.WebGLRenderTarget(BAKE.cols, BAKE.rows, opts), new THREE.WebGLRenderTarget(BAKE.cols, BAKE.rows, opts)];
+  const hasHalf = full || ext.has('EXT_color_buffer_half_float');
+  if (!hasHalf) return null;
+  const makeOpts = (half) => ({
+    type: half ? THREE.HalfFloatType : THREE.FloatType,
+    format: THREE.RGBAFormat,
+    minFilter: THREE.NearestFilter,
+    magFilter: THREE.NearestFilter,
+    depthBuffer: false,
+    stencilBuffer: false,
+    generateMipmaps: false,
+  });
+  const wantHalf = !!preferHalf || !full;
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
@@ -113,13 +133,23 @@ function bakeRelief(renderer, mat, targets = null) {
   quad.frustumCulled = false;
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const prev = renderer.getRenderTarget?.() ?? null;
-  let ok = true;
-  try {
-    for (let k = 0; k < 2 && ok; k++) {
+  const runPass = (list) => {
+    for (let k = 0; k < 2; k++) {
       bake.uniforms.uPart.value = k;
-      renderer.setRenderTarget(rts[k]);
-      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) ok = false;
-      else renderer.render(quad, cam);
+      renderer.setRenderTarget(list[k]);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return false;
+      renderer.render(quad, cam);
+    }
+    return true;
+  };
+  let rts = targets ?? [new THREE.WebGLRenderTarget(BAKE.cols, BAKE.rows, makeOpts(wantHalf)), new THREE.WebGLRenderTarget(BAKE.cols, BAKE.rows, makeOpts(wantHalf))];
+  let ok = false;
+  try {
+    ok = runPass(rts);
+    if (!ok && !targets && wantHalf && full) {
+      for (const rt of rts) rt.dispose();
+      rts = [new THREE.WebGLRenderTarget(BAKE.cols, BAKE.rows, makeOpts(false)), new THREE.WebGLRenderTarget(BAKE.cols, BAKE.rows, makeOpts(false))];
+      ok = runPass(rts);
     }
   } catch {
     ok = false;
@@ -153,7 +183,11 @@ export function createGround(U, look = groundLook()) {
       uFogColor: U.uFogColor, uFogNear: U.uFogNear, uFogFar: U.uFogFar, uFocus: U.uFocus,
       uCamPos: U.uCamPos, uPLPos: U.uPLPos, uPLCol: U.uPLCol, uPLRad: U.uPLRad,
       uShadowMap: U.uShadowMap, uShadowMatrix: U.uShadowMatrix, uShadowTexel: U.uShadowTexel,
-      uGlyphAtlas: U.uGlyphAtlas, uScorch: U.uScorch, uScorchBounds: U.uScorchBounds,
+      uGlyphAtlas: U.uGlyphAtlas, uScorch: U.uScorch, uScorchBounds: U.uScorchBounds, uGlass: U.uGlass, uGlassWall: U.uGlassWall, uGlassTint: U.uGlassTint,
+      uClipPlane: U.uClipPlane ?? { value: new THREE.Vector4(0, 1, 0, 1e6) },
+      uWaterLevel: U.uWaterLevel ?? { value: -999 },
+      uHeightFog: U.uHeightFog ?? { value: new THREE.Vector4(0, 0.2, 0.85, 0) },
+      uHeightFogColor: U.uHeightFogColor ?? { value: new THREE.Color(0.024, 0.048, 0.068) },
       uSoil: { value: soil },
       uAsh: { value: ash },
       uMead: { value: mead },
@@ -178,6 +212,12 @@ export function createGround(U, look = groundLook()) {
       uReliefN: { value: null },
       uReliefR: { value: null },
       uReliefBox: { value: new THREE.Vector4(BAKE.i0, BAKE.j0, BAKE.cols, BAKE.rows) },
+      uDgSuppressGrass: U.uDgSuppressGrass ?? { value: 0 },
+      uOpenAtlas: { value: null },
+      uOpenSurf: { value: null },
+      uOpenSurfOn: { value: 0 },
+      uOpenSpan: { value: new THREE.Vector2(820, 580) },
+      uOpenOn: { value: 0 },
     },
     defines: { DP_BAKE: 0, GROUND_LOOK: look ? LOOK_ID[look] : 0, DG_GRASS: look === 'b' ? { 0: 0, a: 1, b: 2 }[dgGrassLook()] : 0, TRAIL_N, TRAIL_CH },
     vertexShader: BASIC_VERT,
@@ -188,7 +228,11 @@ export function createGround(U, look = groundLook()) {
       uniform float uMead[16];
       uniform float uComb[5];
       uniform sampler2D uMeadow;
-      uniform float uMeadowExt, uMeadowOn, uDry;
+      uniform float uMeadowExt, uMeadowOn, uDry, uDgSuppressGrass;
+      uniform sampler2D uOpenAtlas;
+      uniform sampler2D uOpenSurf;
+      uniform vec2 uOpenSpan;
+      uniform float uOpenOn, uOpenSurfOn;
       uniform vec4 uTrail[TRAIL_N];
       uniform vec4 uTrailBox[TRAIL_CH];
       uniform vec4 uBend, uBendT, uBendS, uBendE;
@@ -207,9 +251,9 @@ export function createGround(U, look = groundLook()) {
       varying vec3 vW;
       varying vec3 vN;
       varying vec2 vUv;
-      float pick6(float a[6], int i) { float r = a[0]; for (int k = 0; k < 6; k++) if (k == i) r = a[k]; return r; }
-      float pick5(float a[5], int i) { float r = a[0]; for (int k = 0; k < 5; k++) if (k == i) r = a[k]; return r; }
-      float pick16(float a[16], int i) { float r = a[0]; for (int k = 0; k < 16; k++) if (k == i) r = a[k]; return r; }
+      float pick6(float a[6], int i) { return a[clamp(i, 0, 5)]; }
+      float pick5(float a[5], int i) { return a[clamp(i, 0, 4)]; }
+      float pick16(float a[16], int i) { return a[clamp(i, 0, 15)]; }
       float vnoise(vec2 p) {
         vec2 i = floor(p), f = fract(p);
         f = f * f * (3.0 - 2.0 * f);
@@ -218,10 +262,18 @@ export function createGround(U, look = groundLook()) {
       float fbm(vec2 p) { return 0.55 * vnoise(p) + 0.3 * vnoise(p * 2.03 + 7.1) + 0.15 * vnoise(p * 4.1 - 3.3); }
       // the meadow's thickness 0..1 (the grass's own density map; 1 in the clearing when none is given)
       float meadowAt(vec2 xz) {
-        if (uMeadowOn < 0.5) return 1.0;
-        vec2 uv = xz / uMeadowExt + 0.5;
-        if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 0.0;
-        return texture2D(uMeadow, uv).r;
+        float res = 1.0;
+        if (uOpenOn > 0.5) {
+          vec2 ouv = clamp(xz / uOpenSpan + 0.5, vec2(0.0), vec2(1.0));
+          res = texture2D(uOpenAtlas, ouv).a;
+        } else if (uMeadowOn >= 0.5) {
+          vec2 uv = xz / uMeadowExt + 0.5;
+          res = (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) ? 0.0 : texture2D(uMeadow, uv).r;
+        }
+        return res;
+      }
+      vec4 openAtlasAt(vec2 xz) {
+        return texture2D(uOpenAtlas, clamp(xz / uOpenSpan + 0.5, vec2(0.0), vec2(1.0)));
       }
       // a staggered world cell lattice: cell id, the cell's uv, the continuous coordinate
       vec2 lattice(vec2 xz, vec2 size, out vec2 f, out vec2 g) {
@@ -235,12 +287,17 @@ export function createGround(U, look = groundLook()) {
         return vec3((cell.x + 0.5 - sx) * size.x, 0.0, -(cell.y + 0.5) * size.y);
       }
       void main() {
+#ifdef USE_CLIP_PLANE
+        if (dot(vec4(vW, 1.0), uClipPlane) < 0.0) discard;
+#endif
         vec2 sc = scorchAt(vW.xz);
         float burn = sc.x, heat = sc.y;
         float sh = shadowAt(vW + vec3(0.0, 0.05, 0.0));
         vec3 L = ambientAt(vec3(0.0, 1.0, 0.0)) + uMoonColor * uMoonDir.y * sh * 0.85 + pointLights(vW + vec3(0.0, 0.05, 0.0), vec3(0.0, 1.0, 0.0), 0.0);
+#if GROUND_LOOK == 1 || GROUND_LOOK == 4
         // the grass's own light (world/grass.js): the printed meadow is as bright as the blades were
         vec3 Lg = uAmbient * 1.6 + uMoonColor * 0.62 * sh + pointLights(vW + vec3(0.0, 0.35, 0.0), vec3(0.0, 1.0, 0.0), 1.0);
+#endif
         vec3 col;
         float m = 0.0;
         float h = 0.0;
@@ -298,7 +355,14 @@ export function createGround(U, look = groundLook()) {
         float idx = -1.0;
         // [grass] the printed tufts lean the normal, the wake lays them over, a cut mows them (world/dragonGrass.js)
         float tone0 = 0.0;
-        dgGrass(cxz, h, d, burn, torn, N, body, tone0, idx);
+        if (uDgSuppressGrass < 0.5) {
+          dgGrass(cxz, h, d, burn, torn, N, body, tone0, idx);
+        } else {
+          // Phase 1A Cinema World: calm dark moss-earth soil beneath real standing grass
+          body = mix(vec3(0.022, 0.032, 0.028), vec3(0.028, 0.054, 0.038), d * 0.85);
+          body = mix(body, vec3(0.048, 0.046, 0.042), burn);
+          tone0 = -0.18 + 0.12 * fract(h * 7.13);
+        }
         // [fx] drifting cloud shadows dim the moon; contact shadows darken the feet of things
         float cloud = dpCloud(cxz);
         float shc = shadowAt(cw + vec3(0.0, 0.05, 0.0)) * cloud;
@@ -311,10 +375,14 @@ export function createGround(U, look = groundLook()) {
         // [fx] a ripple re-prints the cell (another digit, a flash brighter)
         float rip = dpRipple(cxz, h);
         float hh = rip > uDpRipK.w ? fract(h + 0.37) : h;
-        if (idx < 0.0) idx = dpGlyph(clamp(t + rip * uDpRipP.x, 0.0, 1.0), hh);
+        if (idx < 0.0) {
+          idx = uDgSuppressGrass > 0.5
+            ? (h > 0.28 ? pick6(uSoil, int(fract(h * 13.7) * 6.0)) : pick6(uSoil, 0))
+            : dpGlyph(clamp(t + rip * uDpRipP.x, 0.0, 1.0), hh);
+        }
         // [fx] a lit crest prints an outline stroke
         // (on the broad relief: the meadow's small tussocks would print a stroke round every one)
-        if (uDpFxOn[3] > 0.5) {
+        if (uDpFxOn[3] > 0.5 && t >= uDpRidge.y) {
 #if DP_BAKE == 1
           vec4 nb = texelFetch(uReliefR, rt, 0);
 #else
@@ -398,6 +466,61 @@ export function createGround(U, look = groundLook()) {
         // embers glowing in the ash
         float flick = 0.65 + 0.35 * sin(uTime * 9.0 + h * 40.0);
         col += vec3(1.0, 0.28, 0.04) * heat * heat * (0.18 + 1.6 * m) * flick;
+        if (uOpenOn > 0.5) {
+          vec4 oa = openAtlasAt(vW.xz);
+          float bKey = clamp(oa.r, 0.0, 1.0);
+          float roadK = smoothstep(0.18, 0.65, oa.g);
+          float fl = oa.b;
+          float grassK = oa.a;
+
+          // Keep standard Open World ground clean dark-fantasy grass unless Creator custom surface painting is active
+          if (uOpenSurfOn > 0.5) {
+            vec4 os = texture2D(uOpenSurf, clamp(vW.xz / uOpenSpan + 0.5, vec2(0.0), vec2(1.0)));
+            float sCode = os.r * 17.0;
+            float grain = 0.65 + 0.55 * vnoise(vW.xz * 1.45 + fbm(vW.xz * 0.28) * 3.0);
+            float fine = 0.72 + 0.48 * m;
+            vec3 soilAlb = vec3(0.068, 0.052, 0.036);
+            if (sCode > 6.4 && sCode < 7.6) soilAlb = vec3(0.048, 0.040, 0.028);
+            else if (sCode >= 7.6 && sCode < 8.6) soilAlb = mix(vec3(0.11, 0.052, 0.024), vec3(0.16, 0.072, 0.030), vnoise(vW.xz * 0.85));
+            else if (sCode >= 8.6 && sCode < 9.6) soilAlb = vec3(0.038, 0.072, 0.046);
+            else if (sCode >= 2.4 && sCode < 3.6) soilAlb = vec3(0.036, 0.033, 0.028);
+            else if (sCode >= 3.6 && sCode < 5.6) soilAlb = vec3(0.075, 0.078, 0.088);
+            else if (sCode >= 9.6 && sCode < 10.6) soilAlb = vec3(0.165, 0.190, 0.235);
+            else if (sCode >= 10.6 && sCode < 11.6) soilAlb = vec3(0.105, 0.165, 0.225);
+            else if (sCode >= 11.6 && sCode < 13.6) soilAlb = vec3(0.045, 0.038, 0.040);
+            else if (sCode >= 13.6 && sCode < 14.6) soilAlb = vec3(0.115, 0.095, 0.070);
+            else if (sCode >= 14.6 && sCode < 16.0) soilAlb = vec3(0.065, 0.125, 0.195);
+            else if (sCode >= 16.4) soilAlb = vec3(0.026, 0.020, 0.020);
+            vec3 surfLit = soilAlb * grain * fine * (0.45 + 0.85 * L);
+            float dryMix = smoothstep(0.52, 0.08, grassK) * 0.82;
+            col = mix(col, surfLit, clamp(dryMix, 0.0, 0.88));
+          }
+
+          // Carved weathered dark cobblestone / brick roads & sanctuary hearth stones
+          if (roadK > 0.01) {
+            vec2 rp = vW.xz * 1.35 + vec2(floor(vW.z * 1.35) * 0.45, 0.0);
+            vec2 rf = abs(fract(rp) - 0.5);
+            float seam = 1.0 - smoothstep(0.38, 0.49, max(rf.x, rf.y));
+            vec3 stoneC = mix(vec3(0.014, 0.016, 0.020), vec3(0.026, 0.023, 0.021), bKey * 0.55)
+              * (0.48 + 0.52 * seam) * (0.52 + 0.68 * L) * (0.78 + 0.32 * m);
+            col = mix(col, stoneC, roadK * 0.82);
+          }
+          // River troughs (blue-silver flow) & northern magma fissure veins (lava >= 0.52)
+          if (fl > 0.02 && roadK < 0.72) {
+            float maskF = (1.0 - smoothstep(0.32, 0.72, roadK));
+            if (fl < 0.50) {
+              float wv = 0.5 + 0.5 * sin(vW.x * 2.1 - uTime * 2.4 + sin(vW.z * 1.7 + uTime));
+              float wk = smoothstep(0.04, 0.42, fl) * maskF;
+              vec3 riverC = mix(vec3(0.014, 0.038, 0.068), vec3(0.085, 0.22, 0.34), wv * 0.7 + 0.2) * (0.55 + 0.75 * L);
+              col = mix(col, riverC, wk * 0.92);
+            } else {
+              float lk = smoothstep(0.50, 0.88, fl) * maskF;
+              float mag = pow(clamp(0.5 + 0.5 * sin(vW.x * 1.6 + vW.z * 1.4 - uTime * 2.2), 0.0, 1.0), 1.6);
+              vec3 lavaC = mix(vec3(0.65, 0.14, 0.02), vec3(1.65, 0.62, 0.10), mag);
+              col = mix(col, lavaC, lk * 0.96);
+            }
+          }
+        }
         col = applyFog(col, vW);
         gl_FragColor = vec4(col, 0.0);
       }
@@ -419,11 +542,22 @@ export function createGround(U, look = groundLook()) {
    * ground's first draw (world.js; the renderer's context restored: again). True when the ground reads it.
    */
   let reliefTargets = null;
-  mesh.userData.bakeRelief = (renderer) => {
+  let reliefHalf = reliefHalfMode();
+  mesh.userData.reliefHalf = reliefHalf;
+  mesh.userData.reliefType = null;
+  mesh.userData.bakeRelief = (renderer, opts = null) => {
     if (look !== 'b') return false;
-    const rts = bakeRelief(renderer, mat, reliefTargets);
+    const wantHalf = typeof opts?.half === 'boolean' ? opts.half : reliefHalf;
+    if (reliefTargets && wantHalf !== reliefHalf) {
+      for (const rt of reliefTargets) rt.dispose();
+      reliefTargets = null;
+    }
+    reliefHalf = wantHalf;
+    mesh.userData.reliefHalf = reliefHalf;
+    const rts = bakeRelief(renderer, mat, reliefTargets, reliefHalf);
     if (!rts) return mat.defines.DP_BAKE === 1;
     reliefTargets = rts;
+    mesh.userData.reliefType = rts[0].texture.type === THREE.HalfFloatType ? 'half' : 'float';
     if (mat.defines.DP_BAKE !== 1) {
       mat.defines.DP_BAKE = 1;
       mat.needsUpdate = true;
@@ -452,6 +586,19 @@ export function createGround(U, look = groundLook()) {
     mat.uniforms.uMeadowExt.value = extent;
     mat.uniforms.uMeadowOn.value = 1;
     mat.uniforms.uDry.value = dry;
+  };
+  /** Bind the continuous 512x512 Open World Atlas texture & switch to unbounded sliding plane mode. */
+  mesh.userData.setOpenWorldAtlas = (tex, spanX = 820, spanZ = 580, surfTex = null) => {
+    mesh.userData.openWorld = true;
+    mat.uniforms.uOpenAtlas.value = tex;
+    mat.uniforms.uOpenSurf.value = surfTex;
+    mat.uniforms.uOpenSurfOn.value = surfTex ? 1 : 0;
+    mat.uniforms.uOpenSpan.value.set(spanX, spanZ);
+    mat.uniforms.uOpenOn.value = tex ? 1 : 0;
+    if (mat.defines.DP_BAKE !== 0) {
+      mat.defines.DP_BAKE = 0;
+      mat.needsUpdate = true;
+    }
   };
   return mesh;
 }

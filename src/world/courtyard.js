@@ -12,6 +12,7 @@ import {
 import { buildSectGate, buildColossus, buildCauldron, carved, landmarkPoint, GATE_COLLIDERS, GATE_FOOTPRINT, COLOSSUS_COLLIDERS, COLOSSUS_FALLEN_HEAD, CAULDRON_COLLIDERS } from './landmarks.js';
 import { breakableFloor } from './floor.js';
 import { addSlabRims } from '../render/dragonFloor.js';
+import { addSkyline } from './skyline.js';
 import { BREAK } from './breakTuning.js';
 
 // The Ashfall Courtyard (docs/specs/ash-disciple.md §2): the ruins of a sword sect on a burned
@@ -473,6 +474,7 @@ export function createCourtyard(U, colliders) {
   slabMesh.name = 'paving';
   group.add(treeMesh, propMesh, stoneMesh, slabMesh);
   markCaster(group);
+  addSkyline(group, 'ash', stoneMat);
   // the floor breaks (world/floor.js): every slab a breakable 'range' piece of the paving mesh; its
   // cracked and broken looks in two more meshes, hidden until first used (and no shadow: added after)
   breakables.push(...breakableFloor({ slabs: floor, slabGeos, slabMesh, mat: slabMat, rng: mulberry32(CONFIG.seed + 7177), group }).defs);

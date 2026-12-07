@@ -24,7 +24,7 @@ export const BOSSES = [
   { enemy: 'wokenOne', level: 'scripthall', sets: ['scriptHall'], suite: 'woke' },
   { enemy: 'halcyon', level: 'halcyon', sets: ['halcyonPlaza'], suite: 'city' },
   { enemy: 'untouched', level: 'veil', sets: ['veiledCrossing'], suite: 'veil' },
-  { enemy: 'falseSaint', level: 'foundry', sets: ['lastFoundry', 'foundryProps'], suite: 'saint' },
+  { enemy: 'falseSaint', level: 'foundry', sets: ['lastFoundry', 'foundryProps', 'stageProto', 'naveSet', 'naveProps', 'cathedralSet', 'cathedralProps', 'townProps', 'glassArt', 'glassLight'], suite: 'saint' },
 ];
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -38,6 +38,9 @@ const PRINT = ['dpfloor', 'dragonProps', 'dggrass', 'groundfx', 'world'];
 export const RULES = [
   // docs and repo housekeeping: CI passes a docs-only PR at once; the WHAT'S NEW check reads CHANGELOG.md
   [file('CHANGELOG.md'), ['changelogcheck']],
+  [/^(changes|docs\/(devlog|adr|roadmap))\//, ['changelogcheck']],
+  [file('scripts/history.mjs'), ['changelogcheck', 'servecheck']],
+  [/^(scripts\/serve|tests\/servecheck)\.mjs$/, ['servecheck']],
   [/^(docs|\.claude|\.github|scripts)\//, []],
   [/\.md$/, []],
   [/^(LICENSE|CONTRIBUTING\.md|vercel\.json|\.gitignore|\.gitattributes)$/, []],
@@ -46,23 +49,39 @@ export const RULES = [
   // (suiteRule, before these rules); a test file no suite reads falls through to ALL
   [dir('tests/integration/life'), ['life']],
   [file('tests/cost-baseline.json'), ['cost']],
+  [file('tests/bossmotion-baseline.json'), ['bossmotion']],
   [file('tests/glyphcheck.mjs'), ['glyphcheck']],
   [file('tests/changelogcheck.mjs'), ['changelogcheck']],
   [/^tests\/(changed|changedcheck)\.mjs$/, ['changedcheck']],
 
   // one boss: his folder, his level, his set
   ...BOSSES.flatMap((b) => [
-    [dir(`src/entities/enemies/${b.enemy}`), [b.suite]],
+    [dir(`src/entities/enemies/${b.enemy}`), [b.suite, 'bossmotion', 'whiff', 'standard']], // (whiff: the air meter's bar walks every level, ADR-301)
     [file(`src/levels/${b.level}.js`), [b.suite, 'world']],
     ...b.sets.map((s) => [file(`src/world/${s}.js`), [b.suite, 'world']]),
   ]),
-  // 11th hour isolated Testing Grounds sandbox + Skeleton mobs
+  // the Hauler (ADR-hauler-proto) and its level, the Interchange (ADR-interchange)
+  [dir('src/entities/enemies/hauler'), ['glyphcheck', 'world', 'whiff', 'bossmotion', 'standard']],
+  [file('src/levels/interchange.js'), ['world', 'life', 'whiff']],
+  [/^src\/world\/(interchange|haulerArenas)\.js$/, ['world', 'whiff']],
+  // 11th hour isolated Testing Grounds sandbox + Skeleton mobs + 5 Story NPCs + Cinema Grove Phase 1A-2 showcase + Combined Open World
   [dir('src/entities/enemies/skeleton'), ['records']],
-  [/^src\/levels\/testing(Director)?\.js$/, ['records']],
-  [/^src\/world\/testing(Arena|Waterfall)\.js$/, ['records']],
+  [dir('src/entities/enemies/openWorld'), ['records']],
+  [dir('src/entities/npc'), ['records']],
+  [/^src\/levels\/(testing(Director)?|openWorld(Director)?|cinema)\.js$/, ['records']],
+  [/^src\/world\/(testing(Arena|Waterfall)|openWorld(Layout|Structures|Arenas)?|cinema(Arena|Water|Assets))\.js$/, ['records']],
+  [dir('src/world/architecture'), ['records']],
+  [dir('src/world/nature'), ['records']],
+  [dir('src/world/assets'), ['records']],
+  [dir('src/world/sandbox'), ['records']],
+  [dir('src/world/creator'), ['records']],
+  [/^src\/render\/(visualProfile|glyphStudio)\.js$/, ['records', 'world']],
+  [file('src/ui/glyphStudioModal.js'), ['records']],
+  [/^src\/ui\/(worldMapPanel|bonfirePanel|npcDialog|armorStandPanel|brandLogo|asciiBackdrop|sandboxEditor|worldCreatorUi)\.js$/, ['records']],
+  [file('src/entities/player/cinemaEnchantFx.js'), ['records']],
 
   // the wyrm and Cinderwood
-  [dir('src/entities/dragon'), ['integ']],
+  [dir('src/entities/dragon'), ['integ', 'whiff', 'standard']],
   [file('src/levels/cinderwood.js'), ['integ', 'world']],
   [/^src\/world\/(forest|forestTuning|undergrowth)\.js$/, ['integ', 'world']],
 

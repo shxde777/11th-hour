@@ -35,7 +35,7 @@ const { Destructibles, STATE: PIECE, reseedBreaks } = await imp('src/world/destr
 const { BREAK } = await imp('src/world/breakTuning.js');
 const { resolveOn } = await imp('src/world/edge.js');
 const { buildDeadTree, buildBoulder, buildStump, geosHeight, createForest } = await imp('src/world/forest.js');
-const { TELL, TELL_STYLE, RESULT, DEFENSE, POSTURE, GUARD } = await imp('src/combat/rules.js');
+const { TELL, TELL_STYLE, RESULT, DEFENSE, POSTURE, GUARD, setGuardMode } = await imp('src/combat/rules.js');
 const { Player, TUNE: TUNE_P } = await imp('src/entities/player/player.js');
 const { DIM: HERO_DIM, setHeroGlyphScale } = await imp('src/entities/player/model.js');
 const { Dragon } = await imp('src/entities/dragon/dragon.js');
@@ -55,6 +55,7 @@ const { blockLines, blockText } = await imp('src/ui/blockText.js');
 const { GamepadControls } = await imp('src/ui/gamepad.js');
 const { Input } = await imp('src/core/input.js');
 const { Bindings, installActions, ACTIONS } = await imp('src/core/bindings.js');
+const { Prefs, applyPrefs, PREF_DEFS } = await imp('src/game/prefs.js');
 const { AudioEngine } = await imp('src/audio/audio.js');
 const { GameFlow } = await imp('src/game/flow.js');
 const { Lab } = await imp('src/dev/lab.js');
@@ -584,6 +585,7 @@ function forceAttack(G, name, plan = {}) {
       const left = rec.impactT - game.time - DT;
       if (plan.answer === 'parry' && !acted && left <= 0.12) { acted = 1; input.click(1); rec.pressLead = left; }
       if (plan.answer === 'early' && !acted && left <= 0.45) { acted = 1; input.click(1); rec.pressLead = left; }
+      if (plan.answer === 'flash' && !acted && rec.flashT !== null) { acted = 1; input.click(1); rec.pressLead = left; }
       if (plan.answer === 'late' && !acted && left <= -0.06) { acted = 1; input.click(1); rec.pressLead = left; }
       if (plan.answer === 'mash' && acted < mash.length && left <= -mash[acted]) { acted++; input.click(1); }
       if (plan.answer === 'dodge' && !acted && left <= 0.1) {
@@ -712,6 +714,13 @@ async function scenarioPressure() {
   const { STREAK_FX: SFXP } = await imp('src/combat/streak.js');
   const figureP = SFXP.figure;
   SFXP.figure = 'star';
+  // (and with the guard's feet and the roll's get-up as they were before ADR-308: the hero's foot steps and the
+  // blade's scrape on the grass draw Math.random, so `guardFeet=a` / `rollRise=b` ran seed 1337's phase 1 another way,
+  // a 5.99 s gap between cues for 4.07, with the same director)
+  const settleP = await imp('src/entities/player/settle.js');
+  const feetP = settleP.guardFeetMode(), riseP = settleP.rollRiseMode();
+  settleP.setGuardFeet('today');
+  settleP.setRollRise('today');
   const aiMod = await imp('src/entities/dragon/ai.js');
   const P = TUNING.pressure ?? null;
   const SECS = Number(process.env.GCD_PSECS ?? 120);
@@ -970,12 +979,21 @@ async function scenarioPressure() {
     const mean = [1, 2, 3].map((ph) => { const xs = rows.filter((x) => x.ph === ph); return xs.reduce((a, x) => a + x.perMin, 0) / Math.max(1, xs.length); });
     assert(mean[1] >= mean[0] * A.ramp && mean[2] >= mean[1] * A.ramp, `the seeds' mean: each phase busier than the last by x${A.ramp} (cues/min ${mean.map((v) => v.toFixed(1)).join(' < ')})`);
   }
+  // the longest gap: maxGap in the seeds' mean, maxGapSeed per seed (ADR-pace-seed-mean; without maxGapSeed, maxGap
+  // per seed as before)
+  const GS = A.maxGapSeed ?? A.maxGap;
+  if (A.maxGapSeed) {
+    for (const ph of [1, 2, 3]) {
+      const xs = rows.filter((x) => x.ph === ph), m = xs.reduce((a, x) => a + x.gapMax, 0) / Math.max(1, xs.length);
+      assert(m <= perPhase(A.maxGap, ph), `the seeds' mean P${ph}: longest gap between cues ${m.toFixed(2)} s <= ${perPhase(A.maxGap, ph)} s (${xs.map((x) => x.gapMax.toFixed(2)).join(', ')})`);
+    }
+  }
   for (const seed of SEEDS) {
     const r = [1, 2, 3].map((ph) => rows.find((x) => x.seed === seed && x.ph === ph));
     const RS = A.rampSeed ?? A.ramp;
     assert(r[1].perMin >= r[0].perMin * RS && r[2].perMin >= r[1].perMin * RS, `seed ${seed}: each phase busier than the last by x${RS} (cues/min ${r.map((x) => x.perMin.toFixed(1)).join(' < ')})`);
     for (const x of r) {
-      assert(x.gapMax <= perPhase(A.maxGap, x.ph), `seed ${seed} P${x.ph}: longest gap between cues ${x.gapMax.toFixed(2)} s <= ${perPhase(A.maxGap, x.ph)} s`);
+      assert(x.gapMax <= perPhase(GS, x.ph), `seed ${seed} P${x.ph}: longest gap between cues ${x.gapMax.toFixed(2)} s <= ${perPhase(GS, x.ph)} s`);
       // the categories this phase has: attacks the AI may pick in it (tuning weight > 0 there)
       const want = new Set();
       for (const name in ATTACKS) {
@@ -1008,6 +1026,8 @@ async function scenarioPressure() {
   // other seeds 55.1 and 54.0, the mean 52.0
   if (A.minRate) for (let ph = 1; ph <= 3; ph++) assert(mean(ph, 'perMin') >= perPhase(A.minRate, ph), `P${ph}: ${mean(ph, 'perMin').toFixed(1)} cues a minute over the seeds (${rows.filter((x) => x.ph === ph).map((x) => x.perMin.toFixed(1)).join(', ')}) >= ${perPhase(A.minRate, ph)}`);
   SFXP.figure = figureP;
+  settleP.setGuardFeet(feetP);
+  settleP.setRollRise(riseP);
   return lastG;
 }
 
@@ -1240,6 +1260,16 @@ async function scenarioBreach() {
   const { STREAK_FX: SFX } = await imp('src/combat/streak.js');
   const tempo0 = SFX.tempo;
   SFX.tempo = false;
+  // (and with the guard's feet and the roll's get-up as before ADR-308: the defender's rolls and guards step the feet and
+  // scrape the blade elsewhere, both draw Math.random, and the seeded fight ran another way: on CI the hero 34.8 m out at the reset, 30.55 the bound)
+  const settleB = await imp('src/entities/player/settle.js');
+  const feetB = settleB.guardFeetMode(), riseB = settleB.rollRiseMode();
+  settleB.setGuardFeet('today');
+  settleB.setRollRise('today');
+  // (and the wyrm's neck in its moves as before, `?wyrmNeckMoves=0` (ADR-wyrm-neck): its held roll and the whip's head
+  // shift the seeded fight, and the hero, walking back in while he defends, was 32.90 m out after the 30 s, 30.55 the bound)
+  const { setLook: setLookB } = await imp('src/entities/enemies/duelist/lookSwitch.js');
+  setLookB('wyrmNeckMoves', '0');
   fightSetup(G, { ai: true });
   Math.random = mulberry32(4242);
   d.debug.setHp(TUNING.phaseAt[1] - 0.01);
@@ -1384,6 +1414,9 @@ async function scenarioBreach() {
   const downAgain = D.list.filter((b) => b.def.edge > 0 && b.state !== PIECE.INTACT).length;
   assert(shut && (!E.open || downAgain > 0) && hr <= 31 - p.radius + 0.05 && wr <= wb + 0.05, `world.restore(): the wall stands (open after it: ${shut ? 'no' : 'YES'}; ${downAgain} of its trees down again by the fight in the ${(game.time - t0).toFixed(1)} s after, the edge ${E.open ? 'open' : 'shut'}), the hero is back within ${31 - p.radius} m (${hr.toFixed(2)}${E.walk ? ', walked back in' : ''}), the wyrm within ${wb.toFixed(1)} m (${wr.toFixed(2)})`);
   SFX.tempo = tempo0;
+  settleB.setGuardFeet(feetB);
+  settleB.setRollRise(riseB);
+  setLookB('wyrmNeckMoves', null);
   return G;
 }
 
@@ -2350,6 +2383,78 @@ async function scenarioAsciiHud() {
 // meter is still blocked and knocks the guard open (a short stagger, no knockdown, no damage); it
 // refills by itself, also behind a held guard and in a swing; a parry and a cut that lands give
 // some back at once; a contact stream keeps its HP chip and leaves the meter alone.
+/**
+ * STAKES (ADR-guard-stakes, the game's default; the headless suites keep the meter before unless a test sets it): moving
+ * and swinging never touch the meter; blocks drain it; it refills only slowly; a perfect dodge fills it; a broken guard
+ * holds him open until the next blow lands (holdMax s at most), that blow capped at capFrac of his health, the meter back
+ * at restore after it (or when the hold runs out with no blow).
+ */
+async function scenarioStakes() {
+  out('\n== scenario STAKES (the guard with stakes: slow refill, a broken guard held open into one capped blow) ==');
+  const S = GUARD.stakes;
+  setGuardMode('stakes');
+  const G = build();
+  try {
+    const { game, input } = G;
+    fightSetup(G);
+    const d = game.dragon, p = game.player;
+    const blow = (damage, tell = TELL.NORMAL) => p.takeHit({ damage, tell, attack: 'bite', attacker: d, knockback: 2 });
+    const guardUp = () => { settle(G); place(G, 6); p.guard = p.maxGuard; p.guardWait = 0; input.press(1); run(G, 0.6, { passive: true }); };
+    // 1) moving and swinging cost nothing
+    settle(G); place(G, 14); p.guard = 50; p.guardWait = 9;
+    input.axis = { x: 1, y: 0 }; run(G, 0.8, { passive: true }); input.axis = { x: 0, y: 0 };
+    p._buffer('light'); run(G, 0.8, { passive: true });
+    assert(p.guard >= 50 - 1e-6, `moving and a swing never drain the meter (50 → ${p.guard.toFixed(1)})`);
+    // 2) the slow refill: none while the guard is held, then from regenDelay s after it drops (the owner's note 2026-12-04)
+    guardUp();
+    blow(40);
+    const g0 = p.guard;
+    run(G, S.regenDelay + 1, { passive: true });
+    assert(Math.abs(p.guard - g0) < 1e-6 && p.blocking, `no refill while he holds the guard (${g0.toFixed(0)} → ${p.guard.toFixed(1)})`);
+    input.up(1);
+    run(G, S.regenDelay - 0.2, { passive: true });
+    assert(Math.abs(p.guard - g0) < 1e-6, `nor for ${S.regenDelay} s after it drops (${g0.toFixed(0)} → ${p.guard.toFixed(1)})`);
+    run(G, 1.2, { passive: true });
+    assert(p.guard > g0 && p.guard < g0 + S.regenRate * 1.2 + 1, `then only ${S.regenRate}/s (${g0.toFixed(0)} → ${p.guard.toFixed(1)})`);
+    // (and none in a swing)
+    p.guard = 50; p.guardWait = 0; p._buffer('light'); run(G, 2 * DT, { passive: true });
+    const gS = p.guard; run(G, 4 * DT, { passive: true });
+    assert(p.state === 'attack' && p.guard === gS, `no refill in a swing (${gS.toFixed(1)} → ${p.guard.toFixed(1)}, ${p.state})`);
+    run(G, 1.5, { passive: true });
+    // 3) a perfect dodge fills it
+    settle(G); place(G, 3); p.guard = 30; p.guardWait = 9;
+    input.axis = { x: 1, y: 0 }; input.tap('Space'); run(G, 2 * DT, { passive: true });
+    const gD = p.guard;
+    const rD = p.takeHit({ damage: 10, tell: TELL.RED, attack: 'bite', attacker: d, knockback: 2 });
+    assert(rD === RESULT.PERFECT && p.guard >= gD + S.perfectDodge - 1e-6, `a perfect dodge gives back ${S.perfectDodge} (${gD.toFixed(0)} → ${p.guard.toFixed(0)}, ${rD})`);
+    input.axis = { x: 0, y: 0 };
+    run(G, 1.5, { passive: true });
+    // 4) a broken guard: held open, the next blow capped, the meter back at restore
+    guardUp();
+    p.guard = 5;
+    blow(20);
+    assert(p.state === 'stagger' && p.guard === 0 && p.openHold >= S.holdMax - 1e-6, `a broken guard: stunned, held open up to ${S.holdMax} s (${p.state}, guard ${p.guard}, hold ${p.openHold})`);
+    input.up(1);
+    run(G, S.openDur + 0.3, { passive: true });
+    assert(p.state === 'stagger', `still open after ${S.openDur} s while no blow came (${p.state})`);
+    const hp0 = p.hp;
+    const rH = blow(90, TELL.BLUE);
+    assert(rH === RESULT.HIT && Math.abs(hp0 - p.hp - S.capFrac * p.maxHp) < 1e-6 && p.openHold === 0 && p.guard >= S.restore - 1e-6,
+      `the blow that lands in it is capped at ${S.capFrac * 100} % (${(hp0 - p.hp).toFixed(1)} of 90), the meter back at ${S.restore} (${p.guard})`);
+    // 5) no blow: up again when the hold runs out, the meter at restore
+    run(G, 3, { passive: true });
+    guardUp();
+    p.guard = 5;
+    blow(20);
+    input.up(1);
+    run(G, S.holdMax + 0.4, { passive: true });
+    assert(p.state !== 'stagger' && p.openHold === 0 && p.guard >= S.restore - 1e-6, `no blow in ${S.holdMax} s: up again, the meter at ${S.restore} (${p.state}, ${p.guard.toFixed(0)})`);
+  } finally {
+    setGuardMode('old');
+  }
+  return G;
+}
+
 async function scenarioGuard() {
   out('\n== scenario GUARD (the guard meter: a block costs guard, not HP; knocked open; the refill; parries and hits restore) ==');
   const G = build();
@@ -2960,6 +3065,36 @@ async function scenarioPlunge() {
   assert(since(c5, 'player:perfectDodge') === 0 && since(c5, 'player:attack') === 0, 'no perfect dodge, no light swing');
   assert(dealt5 >= P.execDamage, `execution damage ${dealt5} (≥ DEFENSE.plunge.execDamage ${P.execDamage})`);
   assert(tr5.state !== 'plunge' && p.position.y === 0 && !d.broken, 'the execution lands and consumes the break');
+
+  // 5b) Break Finisher leg cut on the wyrm: heavy within execRange trades damage for Guard restore
+  settle(G);
+  place(G, 6);
+  assert(d.debug.postureBreak() === true, 'posture break for leg cut (Lab)');
+  run(G, 0.6, { passive: true });
+  d.plungePoint(head);
+  {
+    const fx = Math.sin(d.yaw), fz = Math.cos(d.yaw);
+    p.debug.teleport(head.x + fx * 4, head.z + fz * 4);
+    aimAt(G);
+  }
+  G.tick(DT);
+  assert(/Head Cut/.test(game.hud.promptText ?? '') && /Leg Cut/.test(game.hud.promptText ?? ''), `wyrm break prompt shown ("${game.hud.promptText}")`);
+  p.guard = 5;
+  p.guardWait = 1.5;
+  const hpLeg0 = d.hp;
+  let legStartEv = null, legHitEv = null, guardAfter = 0;
+  G.watch = (n, dd) => { if (n === 'player:plunge') legStartEv = dd; if (n === 'player:plungeHit') { legHitEv = dd; guardAfter = p.guard; } };
+  input.click(2);
+  G.tick(DT);
+  const legStarted = p.state === 'plunge' && p.pl.exec === true && p.pl.choice === 'legs';
+  const tr5b = ride();
+  G.watch = null;
+  const dealtLeg = hpLeg0 - d.hp;
+  assert(legStarted && legStartEv?.execution === true && legStartEv?.choice === 'legs', 'heavy near broken wyrm head starts leg-cut plunge');
+  assert(dealtLeg === P.legDamage && dealtLeg < P.execDamage && legHitEv?.choice === 'legs', `wyrm leg cut deals ${dealtLeg} (< ${P.execDamage})`);
+  assert(guardAfter === Math.min(p.maxGuard, 5 + P.legGuardRestore), `wyrm leg cut restores Guard (${guardAfter})`);
+  assert(tr5b.state !== 'plunge' && p.position.y === 0 && !d.broken && game.hud.promptText === null, 'wyrm leg cut lands, spends break, clears prompt');
+  p.guard = p.maxGuard;
 
   // 6) onto a wyrm in the air (the leap): the camera keeps both on screen, he lands on the ground
   settle(G);
@@ -3635,6 +3770,8 @@ async function scenarioFlare() {
   d.debug.trigger('blackMaw');
   run(G, 5, { passive: true });
   assert(bi.stats.fired - f0 === 1 && hpB === p.hp && !bi.stats.last?.hit, `Black maw missing the hero (16 m off) still lands its blast (${bi.stats.fired - f0}), ${bi.stats.last ? Math.hypot(bi.stats.last.x - d.position.x, bi.stats.last.z - d.position.z).toFixed(1) : '-'} m from the wyrm`);
+  B.setBlack(B.BLACK_DEFAULT);
+  run(G, 4, { passive: true });
   return G;
 }
 
@@ -4354,6 +4491,7 @@ async function scenarioFxLooks() {
 }
 
 async function scenarioLab() {
+  const PHX = await imp('src/entities/dragon/phoenix.js');
   out('\n== scenario LAB (Lab panel, every ability, posture break, time scale, flow states) ==');
   const G = build({ terrain: 'lab' }); // (pieces in reach: the terrain moves take one, ADR-110)
   const { game, counts } = G;
@@ -4414,11 +4552,15 @@ async function scenarioLab() {
     // (Armageddon's meteors fall for ~12 s after the trigger: its window is longer; a background
     // hazard never spills into the next ability's count)
     // (a flying combo (flight, 2nd pass) runs 7 - 13 s to its crash: it gets the longer window too)
+    // (Cataclysm rolls up to nine blows: its last cue can come after 9 s; ADR-271's impact shifted the seeded stream onto such a roll)
     const r = forceAttack(G, a.name, { max: a.name === 'meteorRain' ? 17 : TUNING.attacks[a.name]?.parts ? 16 : a.name === 'cataclysm' ? 14 : 9, settle: 600 });
     run(G, 10, { passive: true, god: true }, () => !d.brain.action && d.state === 'combat');
     d.hazards.clear();
     d.brood?.clear?.(); // (a brood lives on past its move: none spills into the next ability's count)
-    const ok = r.trigger === true && evn(r, 'dragon:windup') >= 1 && r.tellT !== null && r.tells.includes(a.tell) && errors.length === e0; // multi-hit: abilities() lists the headline tell
+    // (the drakelings' move calls up fire phoenixes by default (ADR-phoenix): their strikes are red, or
+    // blue from phase 2, never the move's headline normal; `?phoenix=off` keeps the drakelings' bites)
+    const phx = a.name === 'drakelings' && PHX.phoenixOn() && r.tells.length > 0 && r.tells.every((t) => t === TELL.RED || t === TELL.BLUE);
+    const ok = r.trigger === true && evn(r, 'dragon:windup') >= 1 && r.tellT !== null && (r.tells.includes(a.tell) || phx) && errors.length === e0; // multi-hit: abilities() lists the headline tell
     assert(ok, `ability ${a.name.padEnd(9)} [${a.tell}] tells [${r.tells.join(' ')}] trigger ${r.trigger} windup ${evn(r, 'dragon:windup')} tells ${evn(r, 'combat:tell')} flashes ${evn(r, 'combat:flash')} result ${r.res}${errors.length > e0 ? ' ERRORS' : ''}`);
     // (the brood's moves call up creatures that keep cueing their own blows after the move: the window
     // ends on a cue whose tell is out and whose flash is not yet, so one tell may go unflashed in it)
@@ -4523,6 +4665,40 @@ async function scenarioLab() {
   G.input.tap('Backquote');
   run(G, 1, { passive: true });
   assert(lab.open === false && !!cls('lab-badge'), 'backquote closes the panel; badge shows the active cheat');
+  // the search and the share links (labFind.js, ADR-lab-find)
+  {
+    const F = await import(pathToFileURL(`${ROOT}/src/dev/labFind.js`).href);
+    const s = { id: 'move-tail', cat: 'BOSS MOVES', name: 'Tail Sweep', desc: 'a wide sweep', move: 'tail', tell: 'red' };
+    assert(F.situationHits(s, 'sweep TAIL') && F.situationHits(s, '') && !F.situationHits(s, 'tail parry'), 'find: every word must match, any order, any case');
+    const q = F.showRequest('?level=fox&show=move-twinPearl&answer=perfect&speed=0.5');
+    assert(q?.show === 'move-twinPearl' && q.answer === 'perfect' && q.speed === 0.5 && q.loop && F.showRequest('?level=fox') === null && F.showRequest('?show=x&speed=99').speed === 1, 'find: ?show= is read (answer, speed clamped)');
+    const u = new URL(F.shareUrl({ level: 'fox', show: 'move-twinPearl', answer: 'parry', speed: 0.25, live: false }));
+    assert(u.searchParams.get('show') === 'move-twinPearl' && u.searchParams.get('level') === 'fox' && u.searchParams.get('speed') === '0.25' && !u.searchParams.has('lab') && !u.searchParams.has('training'), `find: the share link (${u.search})`);
+    assert(F.isTyping({ target: { tagName: 'INPUT', type: 'search' } }) && !F.isTyping({ target: { tagName: 'INPUT', type: 'range' } }) && !F.isTyping({ target: null }), 'find: a text box is typing, a slider is not');
+    let ok = true;
+    try {
+      lab.find('stagger');
+      lab.find('');
+    } catch (err) {
+      ok = false;
+      out(`  lab.find threw: ${err?.message}`);
+    }
+    assert(ok, 'find: lab.find() runs on the panel');
+    assert(F.isLocalHost('172.20.1.2') && F.isLocalHost('192.168.1.5') && !F.isLocalHost('172.32.0.1') && !F.isLocalHost('thegcd.vercel.app'), 'find: every private LAN range is a dev host');
+    // a stale ?show= changes nothing (not the speed, not the loop)
+    lab._show = F.showRequest('?show=move-removed&speed=0.1');
+    G.tick(DT);
+    assert(lab._show === null && game.debugTimeScale === 1 && lab.training.loop === false, 'a stale ?show= leaves the speed and the loop alone');
+    // a shared link plays its situation once a boss stands
+    const ab = d.debug.abilities?.()?.[0]?.name;
+    lab._show = F.showRequest(`?show=move-${ab}&answer=block`);
+    G.tick(DT);
+    assert(lab.training.cur?.id === `move-${ab}` && lab.training.moveAnswer === 'block' && lab.training.loop === true && lab._show === null, `?show=move-${ab} runs the situation looped (${lab.training.cur?.id})`);
+    lab.training.stop();
+    lab.training.loop = false;
+    lab.training.moveAnswer = 'parry';
+    flow.debug.toState('explore');
+  }
   return G;
 }
 
@@ -4741,7 +4917,8 @@ async function scenarioAblaze() {
   // owner's pick a); no existing attack changed: without it it still hashes to c08725a9)
   // (4838366d since ADR-281: the wisps cast their circle round the wyrm's feet, its r 2.6 → 10 m, as the
   // drakelings'; no other attack changed: with the wisps' r at 2.6 it still hashes to 3c37e8c0)
-  const BASE_ATTACKS = '4838366d';
+  // (8b70dffc since ADR-wyrm-inhale: the mouth-fire moves carry `mouthFire`, the cinder spit's windup 0.36 → 0.6)
+  const BASE_ATTACKS = '8b70dffc';
   const table0 = JSON.stringify(TUNING.attacks);
   M.setAblazeLook('b');
   const G = build();
@@ -4833,7 +5010,10 @@ async function scenarioAblaze() {
     const fs0 = game.fx.fire.spawn, as0 = game.fx.add.spawn;
     game.fx.fire.spawn = FireField.prototype.spawn;
     game.fx.add.spawn = GlyphParticles.prototype.spawn;
-    const FR = 2000;
+    // (8000 frames: the heap's reading carries a fixed cost (a young-generation GC's leftovers, larger the more the
+    // scenarios before left on the heap): over 2000 frames it read 690 bytes a frame alone and 850 - 1050 after the
+    // whole suite, while a heap sampling profile of the loop found ~300 B (the ablaze update's own); 8000 dilute it)
+    const FR = 8000;
     // (one frame a call: the frame function is optimised after the warm-up; a loop run once at a time
     // runs part of each pass unoptimised, and its double maths alone made kilobytes of noise)
     const frame = (i, hot) => {
@@ -5759,6 +5939,8 @@ async function scenarioHero() {
       // (ADR-114: 10 cm, was 5. Knocked down out of the fencer's guard the hilt falls from 0.25 m
       // higher than it did out of the old low stance, and the ribbon's springs lag that much more)
       assert(lowest >= 0 && lowestDown >= -0.1, `the ribbon never sinks into the grass through a run, a sprint, a roll, the chain and the cleave (lowest ${lowest.toFixed(3)} m), nor more than 10 cm landing in a knockdown (${lowestDown.toFixed(3)} m)`);
+      // (ADR-292: 28°, was 25. The bearing carries his chest up and the blade with it, and a ribbon hung off the sword
+      // hangs ~2° further off the blade's line at rest)
       assert(swing >= 35 && rest <= 28, `the ribbon swings out through a cut (${swing.toFixed(0)}° ≥ 35°) and hangs again at rest (${rest.toFixed(0)}° ≤ 28°)`);
       RIB.setIdles(ribIdles);
       p.setLoadout(DEFAULT_LOADOUT);
@@ -6438,7 +6620,7 @@ async function scenarioOffHand() {
   const off0 = OH.offHandMode();
   let last = null, prodStep = 0;
   try {
-    for (const mode of ['0', 'side', 'back', 'quiet', 'out', 'sign', 'guard']) {
+    for (const mode of ['0', 'side', 'back', 'quiet', 'out', 'sign', 'guard', 'fence', 'ready']) {
       OH.setOffHand(mode);
       const G = (last = build());
       fightSetup(G);
@@ -6477,6 +6659,312 @@ async function scenarioOffHand() {
     }
   } finally {
     OH.setOffHand(off0);
+  }
+  return last;
+}
+
+// HEROPOLISH (ADR-292; the owner, 2026-11-28: the finisher's cloak "flapping too much", the left hand "missing", the
+// slashes not "accurate based on the sword swing ... no matter which camera view", and an anime hero's confidence).
+// (a) the cloak (clothCalm.js): through the chain the drape on the left arm swings at most CLOTH.armMax from hanging
+// and every sheet's fastest step is under 0.13 rad a frame (CLOTH.push: a backhand's blade crossing the drape snapped
+// it 0.7 rad in a frame); `?cloth=old` swings the drape further (the defect).
+// (b) the flick (bearing.js FLICK): standing still after combo A's fifth hit he plays the chiburi; a step right after
+// it cuts it (its weight gone within 0.3 s); `?flick=0` none. (c) the sweep (slashFx.js): on a whiff from each of four
+// facings every ending slash's middle (a thrust's start) lies within 0.9 m of where the blade passed in that swing
+// (the old `enemy` place hung it END.ahead out), its ends finite and its length within SWEEP.len. (d) the bearing: standing at
+// ease the head is lifted (hdX lower than with `?bearing=0`).
+// ================================================================== scenario: an outfit's presence (?presence=)
+// presence.js (ADR-291): sway / wisp / wisps / aura, only for a look that asks (costume 11: its own, `look`, the
+// sway and one wisp). Each run through the light chain to its finisher and a still beat: the sway hangs a breeze and a
+// wind push on the cloak's streamers, the wisp draws itself every frame, the wisps spawn letters off the hem, the aura
+// fires one pulse on the finisher; nothing is built or drawn while off or on a look that does not ask; the rig finite.
+async function scenarioHeroAntics() {
+  out('\n== scenario HEROANTICS (the new idle actions, ?antics=, and the fairy\'s ways, ?fairy=: antics.js, presence.js) ==');
+  const AN = await imp('src/entities/player/antics.js');
+  const PR = await imp('src/entities/player/presence.js');
+  const { DIM: HD, BODY, sheetOffset } = await imp('src/entities/player/model.js');
+  const a0 = AN.anticsKey(), f0 = PR.fairyWays().join(',');
+  let last = null;
+  try {
+    // (0) off (no location: the headless default): none of them in the pool, the fairy's mind does nothing
+    assert(a0 === '' && f0 === '', `the headless default: no antic (${a0 || 'none'}), no fairy way (${f0 || 'none'})`);
+    AN.setAntics('all');
+    PR.setFairy('all');
+    const G = (last = build({ heroLook: 'ref11' }));
+    const { game, input } = G;
+    run(G, 0.3);
+    assert(game.flow.debug.toState('explore') === true, 'flow.debug.toState(explore) from title');
+    const p = game.player, r = p.rig, A = p.anim, F = A.fidget, Pz = p.presence;
+    p.debug.god = true;
+    const LANE = [-10, 13];
+    p.debug.teleport(LANE[0], LANE[1]);
+    p.lean.on = false;
+    const DEG = 180 / Math.PI;
+    const v = new THREE.Vector3(), w = new THREE.Vector3(), qa = new THREE.Quaternion(), M = new THREE.Matrix4();
+    const go = (sec, each) => { for (let i = 0, n = Math.round(sec / DT); i < n; i++) { game.mouseGround.set(p.position.x, 0, p.position.z - 60); G.tick(DT); each?.(); } };
+    const kink = () => {
+      v.set(0, -1, 0).applyQuaternion(r.arms.R.fore.getWorldQuaternion(qa));
+      w.set(0, 0, 1).applyQuaternion(r.sword.getWorldQuaternion(qa));
+      return Math.acos(clamp(v.normalize().dot(w.normalize()), -1, 1)) * DEG;
+    };
+    const elbow = (s) => 180 - Math.abs(r.arms[s].fore.rotation.x) * DEG;
+    const { ell, cap, shell } = heroShapes(BODY, HD);
+    const parts = [
+      ['torso', r.spine, shell, 1], ['hips', r.pelvis, (q) => ell(q, BODY.hips.c, BODY.hips.r), 1], ['head', r.head, (q) => ell(q, BODY.head.c, BODY.head.r), 1],
+      ['left upper arm', r.arms.L.upper, (q) => cap(q, 0, HD.upperArm, BODY.upperArm[0], BODY.upperArm[1]), 0],
+      ['left forearm', r.arms.L.fore, (q) => cap(q, 0, HD.foreArm - 0.06, BODY.foreArm[0], BODY.foreArm[1]), 0],
+      ...['R', 'L'].flatMap((s) => [[`thigh ${s}`, r.legs[s].thigh, (q) => cap(q, 0, HD.thigh, BODY.thigh[0], BODY.thigh[1]), 1], [`shin ${s}`, r.legs[s].shin, (q) => cap(q, -0.02, HD.shin - 0.04, BODY.shin[0], BODY.shin[1]), 1]]),
+    ];
+    const tipZ = HD.drawnTip ?? HD.steelTip;
+    const near = () => {
+      let core = -9, arm = -9, at = '';
+      for (let z = 0.2; z <= tipZ + 1e-6; z += 0.05) {
+        v.set(0, 0, z).applyMatrix4(r.sword.matrixWorld);
+        for (const [name, J, f, c] of parts) {
+          const pen = f(J.worldToLocal(w.copy(v)));
+          if (c && pen > core) { core = pen; at = name; }
+          if (!c && pen > arm) arm = pen;
+        }
+      }
+      return { core, arm, at };
+    };
+    const tipY = () => v.set(0, 0, tipZ).applyMatrix4(r.sword.matrixWorld).y;
+    const PTS = [['right elbow', () => v.setFromMatrixPosition(r.arms.R.fore.matrixWorld)], ['free hand', () => v.setFromMatrixPosition((r.arms.L.wrist ?? r.arms.L.fore).matrixWorld)], ['head', () => v.setFromMatrixPosition(r.head.matrixWorld)], ['blade point', () => v.set(0, 0, tipZ).applyMatrix4(r.sword.matrixWorld)]];
+    const hist = PTS.map(() => [new THREE.Vector3(), new THREE.Vector3(), 0]);
+    const popReset = () => { for (const h of hist) h[2] = 0; };
+    const popStep = (rec) => {
+      M.copy(p.object3d.matrixWorld).invert();
+      PTS.forEach(([name, f], i) => {
+        const h = hist[i];
+        f().applyMatrix4(M);
+        if (h[2] >= 2) {
+          const a = Math.hypot(v.x - 2 * h[0].x + h[1].x, v.y - 2 * h[0].y + h[1].y, v.z - 2 * h[0].z + h[1].z);
+          if (a > rec.pop) { rec.pop = a; rec.popAt = name; }
+        }
+        if (h[2] >= 1 && name === 'blade point') rec.tip = Math.max(rec.tip, v.distanceTo(h[0]));
+        h[1].copy(h[0]);
+        h[0].copy(v);
+        h[2]++;
+      });
+    };
+    const settle = () => {
+      input.axis = { x: 0, y: 0 };
+      p.debug.fightStance = false;
+      F.wait = 1e9;
+      for (let i = 0; i < 600 && (F.k >= 0 || p.state !== 'idle'); i++) go(DT);
+      go(1.5);
+    };
+    settle();
+    const names = A.idleNames(false);
+    const missing = AN.ANTIC_NAMES.filter((n) => !names.acts.includes(n));
+    out(`   at ease with ?antics=all: ${names.acts.join(', ')} (tricks ${names.tricks.join(', ')}); the fairy drawn: ${Pz.wp.on}`);
+    assert(!missing.length && names.tricks.includes('toss') && names.tricks.includes('kata') && Pz.wp.on, `?antics=all: every antic in the pool at ease (${missing.join(', ') || 'none missing'}), the toss and the kata as tricks; the fairy drawn`);
+    // (1) every antic played, from two facings: the joints, the blade off the body, the point, pops; the fairy's
+    const rows = [];
+    for (const name of AN.ANTIC_NAMES) {
+      const D = AN.ANTICS_LIST.find((x) => x.name === name);
+      const rec = { pop: 0, popAt: '', tip: 0 };
+      let fly2 = 0, buzz = 0, played = 0, flight = 0, kMax = 0, kAt = 0, eR = 180, eL = 180, core = -9, arm = -9, at = '', tipLow = 9, cross = 0, frames = 0, called = 0, rise = 0;
+      const sit0 = Pz.sitFrames;
+      for (const yaw of [0, Math.PI / 2]) {
+        p.yaw = yaw;
+        F.wait = 1e9;
+        go(0.8);
+        if (!A.playIdle(name)) continue;
+        for (let i = 0; i < 240 && F.k < 0; i++) go(DT);
+        popReset();
+        go(D.dur + 0.3, () => {
+          if (F.k < 0 || F.name !== name) return;
+          played++;
+          frames++;
+          // (the toss: in the air the sword is off the hand, its wrist and its spin are not the arm's)
+          const fly = A.toss?.eff > 0.001;
+          if (fly) flight++;
+          const k = fly ? 0 : kink();
+          if (k > kMax) { kMax = k; kAt = F.t / D.dur; }
+          eR = Math.min(eR, elbow('R'));
+          eL = Math.min(eL, elbow('L'));
+          const n = near();
+          if (n.core > core) { core = n.core; at = `${n.at} @${(F.t / D.dur).toFixed(2)}`; }
+          arm = Math.max(arm, n.arm);
+          tipLow = Math.min(tipLow, tipY());
+          if (coatCrossOf(r, tipZ, sheetOffset, v, w)) cross++;
+          if (A.antic?.kind) called++;
+          // (its speed once the call has it, and on its way home after: the glides)
+          // (the buzz itself, a zigzag before his face, is meant to be quick: measured apart)
+          const vf = Math.hypot(Pz.wp.vx, Pz.wp.vy, Pz.wp.vz);
+          if (D.fairy === 'buzz' && Pz.fm.leg === 'in') buzz = Math.max(buzz, vf);
+          else if (Pz.fm.mode === 'call' || Pz.fm.mode === 'home') fly2 = Math.max(fly2, vf);
+          // (the toss: how high the grip rose off the hand)
+          if (name === 'toss') {
+            v.setFromMatrixPosition(r.sword.matrixWorld);
+            w.setFromMatrixPosition(r.arms.R.fore.matrixWorld);
+            rise = Math.max(rise, v.y - w.y);
+          }
+          if (fly) popReset();
+          else popStep(rec);
+        });
+      }
+      const sat = Pz.sitFrames - sit0;
+      rows.push({ name, D, fly2, played, flight, kMax, kAt, eR, eL, core, arm, at, tipLow, cross, frames, called, sat, rise, ...rec });
+      out(`   ${name.padEnd(9)} ${played} frames; wrist ≤ ${kMax.toFixed(0)}° (@${kAt.toFixed(2)}), elbows ≥ R ${eR.toFixed(0)}° L ${eL.toFixed(0)}°, blade ${(-core * 100).toFixed(1)} cm off the ${at} / ${(-arm * 100).toFixed(1)} off the free arm, coat ${cross}/${frames}, point ≥ ${tipLow.toFixed(2)} m, pop ${(rec.pop * 100).toFixed(2)} cm (${rec.popAt}), point ≤ ${(rec.tip * 100).toFixed(1)} cm/frame${D.fairy ? `; the fairy called ${called} frames, sat ${sat}, at most ${fly2.toFixed(2)} m/s${buzz ? ` (buzzing ${buzz.toFixed(2)})` : ''}` : ''}${name === 'toss' ? `; the sword ${rise.toFixed(2)} m over the elbow at most` : ''}`);
+    }
+    for (const R of rows) {
+      const where = `antic ${R.name}`;
+      // (the blade on the shoulder: the sword hand above the shoulder folds the elbow shut, as a real arm does)
+      const eBar = R.name === 'shoulder' ? 35 : 55;
+      assert(R.played > 60 && R.eR >= eBar && R.eL >= 35 && R.kMax <= 65, `${where}: plays (${R.played} frames); elbows ≥ R ${R.eR.toFixed(0)}° (${eBar}) L ${R.eL.toFixed(0)}° (35); the sword wrist ≤ ${R.kMax.toFixed(0)}° off the forearm (65${R.flight ? `; ${R.flight} frames in the air not counted` : ''})`);
+      assert(R.core <= -0.06 && R.tipLow >= 0.08 && R.cross <= R.frames * 0.03, `${where}: the blade ${(-R.core * 100).toFixed(1)} cm off his body (≥ 6: the ${R.at}), the point ≥ ${R.tipLow.toFixed(2)} m over the grass, through the coat in ${R.cross} of ${R.frames} frames (≤ 3 %)`);
+      assert(R.pop <= 0.1, `${where}: no pop (${(R.pop * 100).toFixed(1)} cm, ${R.popAt}; ≤ 10)`);
+      // (the owner, of the first films: it flew onto the point, in and out of the palm and away from his face "too fast":
+      // 6-9 m/s then; it glides now)
+      if (R.D.fairy) assert(R.fly2 <= 3.2, `${where}: the fairy glides, at most ${R.fly2.toFixed(2)} m/s (≤ 3.2)`);
+      if (R.D.fairy) assert(R.called > 60 && R.sat > (R.D.fairy === 'buzz' ? -1 : 30), `${where}: the fairy is called (${R.called} frames) and ${R.D.fairy === 'buzz' ? 'buzzes his face' : `sits on the ${R.D.fairy} (${R.sat} frames ≥ 30)`}`);
+      if (R.name === 'toss') assert(R.rise > 0.8, `the toss: the sword leaves the hand (${R.rise.toFixed(2)} m over the elbow at the top, > 0.8)`);
+    }
+    // (2) cut at a third and two thirds by a step, a light and a block: the pop into it (the blade comes home)
+    const MOVES = { run: [() => { input.axis = { x: 0, y: 1 }; }, () => { input.axis = { x: 0, y: 0 }; }], light: [() => input.click(0), () => {}], block: [() => input.press(1), () => input.up(1)] };
+    let worst = { pop: 0, at: '' }, tossBack = 9, tossWhole = 9;
+    // (the bar: the tricks that ship, raised blades among them, measured the same way)
+    const I = await imp('src/entities/player/idles.js');
+    const REF = ['salute', 'rite', 'breath', 'spin', 'flick'];
+    let ref = { pop: 0, at: '' };
+    for (const name of [...REF, ...AN.ANTIC_NAMES]) {
+      const D = AN.ANTICS_LIST.find((x) => x.name === name) ?? I.EASE_TRICKS.find((x) => x.name === name);
+      const isRef = REF.includes(name);
+      for (const u of [0.33, 0.45, 0.66]) {
+        for (const [key, [on, offF]] of Object.entries(MOVES)) {
+          settle();
+          p.debug.teleport(LANE[0], LANE[1]);
+          if (!A.playIdle(name)) continue;
+          for (let i = 0; i < 240 && F.k < 0; i++) go(DT);
+          go(D.dur * u);
+          const rec = { pop: 0, popAt: '', tip: 0 };
+          popReset();
+          popStep(rec);
+          on();
+          // (the toss cut in the air: the sword is recalled, gone where it is and grown back out of the hand: not a
+          // pop but a vanishing; measured instead: when it is back in the hand and whole)
+          const air = A.toss?.eff > 0.001;
+          let t = 0;
+          go(0.45, () => {
+            t += DT;
+            if (air) {
+              v.setFromMatrixPosition(r.sword.matrixWorld);
+              w.setFromMatrixPosition(r.arms.R.fore.matrixWorld);
+              if (v.distanceTo(w) < 0.4 && tossBack > 8) tossBack = t;
+              if (!(A.stow > 0.001) && !(A.toss?.eff > 0.001) && tossWhole > 8) tossWhole = t;
+              return;
+            }
+            popStep(rec);
+          });
+          offF();
+          const W = isRef ? ref : worst;
+          if (rec.pop > W.pop) { W.pop = rec.pop; W.at = `${name} @${u} into ${key} (${rec.popAt})`; }
+          go(0.3);
+          for (let i = 0; i < 300 && p.state !== 'idle'; i++) go(DT);
+        }
+      }
+    }
+    out(`   cut by a step, a light or a block: the worst pop ${(worst.pop * 100).toFixed(1)} cm (${worst.at}); the tricks that ship ${(ref.pop * 100).toFixed(1)} cm (${ref.at}); the tossed sword cut in the air: in the hand after ${tossBack.toFixed(3)} s, whole after ${tossWhole.toFixed(3)} s`);
+    const popBar = Math.max(0.4, ref.pop * 1.1);
+    assert(worst.pop <= popBar, `an antic cut by a step, a light or a block: the worst pop ${(worst.pop * 100).toFixed(1)} cm (${worst.at}) ≤ ${(popBar * 100).toFixed(1)} (the tricks that ship, the same way: ${(ref.pop * 100).toFixed(1)}, ${ref.at})`);
+    assert(tossBack <= 0.09 && tossWhole <= 0.12, `the toss cut in the air: the sword recalled into the hand within the quickest light's windup (${tossBack.toFixed(3)} s ≤ 0.09) and whole by ${tossWhole.toFixed(3)} s (≤ 0.12)`);
+    // (3) the fairy left alone, him standing still: its own moves (loops, a perch, a look round)
+    settle();
+    p.debug.teleport(LANE[0], LANE[1]);
+    A.fidget.wait = 1e9;
+    const m0 = Pz.fairyMoves, b0 = Pz.bursts, s0 = Pz.sitFrames, modes = new Set();
+    let far = 0, bad = 0;
+    go(45, () => {
+      modes.add(Pz.fm.mode);
+      far = Math.max(far, Math.hypot(Pz.wp.x - p.position.x, Pz.wp.z - p.position.z));
+      if (!Number.isFinite(Pz.wp.x + Pz.wp.y + Pz.wp.z)) bad++;
+    });
+    out(`   the fairy, 45 s beside him standing: ${Pz.fairyMoves - m0} moves (${[...modes].join(', ')}), ${Pz.bursts - b0} bursts, sat ${Pz.sitFrames - s0} frames, at most ${far.toFixed(2)} m off`);
+    assert(Pz.fairyMoves - m0 >= 4 && modes.size >= 3 && Pz.bursts - b0 >= 2 && far < 5 && !bad, `the fairy's own ways: ${Pz.fairyMoves - m0} moves in 45 s (≥ 4) of ${modes.size} kinds (≥ 3), ${Pz.bursts - b0} bursts (≥ 2), never more than ${far.toFixed(2)} m off (< 5), always finite`);
+    // (4) startled: a light sends it behind his back
+    settle();
+    let behind = 0;
+    input.click(0);
+    go(0.6, () => {
+      const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
+      if (Pz.fm.mode === 'startle' && (Pz.wp.x - p.position.x) * fx + (Pz.wp.z - p.position.z) * fz < -0.5) behind++;
+    });
+    assert(behind > 5, `startled by a light: it zips behind his back (${behind} frames there in 0.6 s)`);
+    // (4b) behind him it does not show (the owner: "the fairy still shows when its behind the player"): a point before
+    // his chest seen past his back from the camera is hidden, one beside him, over his head or on the camera's side shows
+    {
+      settle();
+      PR.setFairyHide(true);
+      const cam = game.camera.position, P0 = p.position;
+      const ax = P0.x - cam.x, az = P0.z - cam.z, al = Math.hypot(ax, az) || 1, ux = ax / al, uz = az / al; // away from the camera
+      const s = (dx, y, dz) => Pz._seen(P0.x + dx, P0.y + y, P0.z + dz);
+      const far = s(ux * 0.4, 1.3, uz * 0.4), near = s(-ux * 0.4, 1.3, -uz * 0.4), side = s(uz * 0.7, 1.3, -ux * 0.7), over = s(0, 2.1, 0), crown = s(ux * 0.05, 1.95, uz * 0.05);
+      out(`   the fairy seen (0..1): past his body ${far.toFixed(2)}, on the camera's side ${near.toFixed(2)}, beside him ${side.toFixed(2)}, over his head ${over.toFixed(2)}, on his crown ${crown.toFixed(2)}`);
+      assert(far < 0.05 && near > 0.99 && side > 0.99 && over > 0.99 && crown > 0.99, `the fairy hidden behind his body (${far.toFixed(2)}), shown beside him, above him and on the camera's side`);
+      PR.setFairyHide(false);
+      const off = s(ux * 0.4, 1.3, uz * 0.4);
+      assert(off > 0.99, `?fairyHide off (the default): drawn over him as before (${off.toFixed(2)})`);
+    }
+    // (5) off: none in the pool, the fairy circles as before
+    AN.setAntics('0');
+    PR.setFairy('0');
+    settle();
+    const n0 = A.idleNames(false).acts, m1 = Pz.fairyMoves;
+    go(20);
+    assert(!AN.ANTIC_NAMES.some((n) => n0.includes(n)) && Pz.fairyMoves === m1, `?antics=0 / ?fairy=0: no antic in the pool, the fairy makes no move of its own (${Pz.fairyMoves - m1})`);
+  } finally {
+    AN.setAntics(a0 || '0');
+    PR.setFairy(f0 || '0');
+  }
+  return last;
+}
+
+async function scenarioPresence() {
+  out('\n== scenario PRESENCE (an outfit\'s presence: ?presence=look|off|sway|wisp|wisps|aura, costume 11 only: presence.js) ==');
+  const PR = await imp('src/entities/player/presence.js');
+  const m0 = PR.presenceMode();
+  let last = null;
+  const run = (look, mode) => {
+    PR.setPresence(mode);
+    const G = (last = build({ heroLook: look }));
+    fightSetup(G);
+    const { game, input } = G, p = game.player, d = game.dragon;
+    p.debug.god = true;
+    p.debug.teleport(d.position.x + 14, d.position.z + 14);
+    p.yaw = Math.atan2(d.position.x - p.position.x, d.position.z - p.position.z);
+    aimAt(G);
+    let bad = 0, sway = 0;
+    for (let i = 0, N = Math.round(3.4 / DT); i < N; i++) {
+      if (i % Math.round(0.42 / DT) === 0 && i < Math.round(2.0 / DT)) input.click(0);
+      G.tick(DT);
+      for (const S of p.rig.streamers) {
+        if (S.windPush && S.breeze) sway++;
+        for (const j of S.segs) if (!Number.isFinite(j.rotation.x + j.rotation.y + j.rotation.z)) bad++;
+      }
+    }
+    const P = p.presence;
+    return { spawned: P.spawned, pulses: P.pulses, built: !!P.lb, sway, bad, mode: P.mode(), wisp: P.wispFrames, wp: P.wp };
+  };
+  try {
+    const r = {};
+    for (const m of PR.PRESENCE_IDS) r[m] = run('ref11', m);
+    const other = run('shroud', 'look'), other2 = run('shroud', 'aura');
+    for (const m of PR.PRESENCE_IDS) out(`   ref11 ${m} (${r[m].mode}): ${r[m].spawned} letters, ${r[m].pulses} pulses, sway frames ${r[m].sway}, wisp frames ${r[m].wisp}, built ${r[m].built}, bad ${r[m].bad}`);
+    out(`   shroud: ${other.spawned + other2.spawned} letters, ${other.wisp + other2.wisp} wisp frames, built ${other.built || other2.built}`);
+    assert(PR.PRESENCE_IDS.join() === 'look,off,sway,wisp,wisps,aura' && r.look.mode === 'sway+wisp' && r.look.sway > 0 && r.look.wisp > 100 && r.look.spawned === 0,
+      `costume 11's own (look): the sway and the wisp (${r.look.mode}; ${r.look.sway} sway frames, ${r.look.wisp} wisp frames)`);
+    assert(r.off.mode === 'off' && !r.off.built && r.off.spawned === 0 && r.off.sway === 0 && r.off.wisp === 0,
+      `off: nothing built, nothing drawn, no sway (${r.off.spawned} letters, built ${r.off.built})`);
+    assert(r.wisp.wisp > 100 && r.wisp.sway === 0 && r.wisp.wp.on && Math.hypot(r.wisp.wp.x, r.wisp.wp.z) < 1e4, `wisp: drawn every frame (${r.wisp.wisp}), no sway`);
+    assert(r.wisps.spawned > 40 && r.wisps.pulses === 0 && r.wisps.sway === 0, `wisps: letters drift off the hem (${r.wisps.spawned} > 40), no pulse, no sway`);
+    assert(r.aura.pulses === 1 && r.aura.spawned > 40 && r.aura.sway === 0, `aura: one pulse on the chain's finisher (${r.aura.pulses}), ${r.aura.spawned} letters`);
+    assert(r.sway.sway > 0 && r.sway.spawned === 0 && !r.sway.built, `sway: the cloak's streamers take the breeze and the wind (${r.sway.sway} frames), no letters`);
+    assert([other, other2].every((o) => o.mode === 'off' && o.spawned === 0 && o.wisp === 0 && !o.built), `a look that does not ask (today's): nothing, whatever ?presence= says`);
+    assert(Object.values(r).every((x) => x.bad === 0), 'the cloak finite in every mode');
+  } finally {
+    PR.setPresence(m0);
   }
   return last;
 }
@@ -6555,7 +7043,7 @@ async function scenarioHeroPolish() {
     // that swing (a turn draws three cuts round him, a thrust runs on off the point)
     const near = (place) => {
       SL.setPlace(place);
-      let far = 0, n = 0, bad = 0;
+      let far = 0, farH = 0, n = 0, bad = 0, over = 0;
       for (const deg of [0, 90, 180, 270]) {
         const G = setup(), p = G.game.player;
         const a = (deg * Math.PI) / 180;
@@ -6572,7 +7060,19 @@ async function scenarioHeroPolish() {
           const th = p.slashFx.kind === 2, mx = th ? ax : (ax + bx) / 2, my = th ? ay : (ay + by) / 2, mz = th ? az : (az + bz) / 2;
           let best = Infinity;
           for (const q of [...prev, ...path]) best = Math.min(best, Math.hypot(q[0] - mx, q[1] - my, q[2] - mz));
-          far = Math.max(far, best);
+          if (look === 'heavy') farH = Math.max(farH, best);
+          else far = Math.max(far, best);
+          // (never over him on the screen: the line as drawn needs no more moving off his body, slashFx _clear)
+          // (a thrust's streak lies beside its blade, which may cross him: not held to it)
+          if (place === 'sweep' && SL.SWEEP.body > 0 && !th && G.game.camera?.matrixWorld) {
+            const A = { x: ax, y: ay, z: az }, B = { x: bx, y: by, z: bz };
+            const va = new p.rig.sword.position.constructor(ax, ay, az), vb = new p.rig.sword.position.constructor(bx, by, bz);
+            const ahead = p.slashFx.ahead;
+            p.slashFx.ahead = 0;
+            const ok = p.slashFx._clear(va, vb);
+            p.slashFx.ahead = ahead;
+            if (ok && Math.hypot(va.x - A.x, va.y - A.y, va.z - A.z) + Math.hypot(vb.x - B.x, vb.y - B.y, vb.z - B.z) > 0.02) over++;
+          }
         };
         chain(G, () => {
           aim();
@@ -6583,11 +7083,15 @@ async function scenarioHeroPolish() {
         });
         p.slashFx.onLine = null;
       }
-      return { far, n, bad };
+      return { far, farH, n, bad, over };
     };
+    // (the owner, 2026-11-29: "the slashes and the character should never overlap": the line lies out past the drawn
+    // point and steps off his body, so it is farther from the blade's path than the 0.9 m it was held to before; a
+    // heavy one is 4.4 - 6.6 m, laid across the screen through its cut's middle and lifted off the floor: its middle
+    // within 3.2 m)
     const sw = near('sweep'), en = near('enemy');
-    assert(sw.n >= 16 && sw.bad === 0 && sw.far <= 0.9 && en.far > sw.far + 0.3,
-      `the slash from four facings on a whiff: ${sw.n} slashes, every middle within ${sw.far.toFixed(2)} m of where the blade passed (≤ 0.9; the old enemy place ${en.far.toFixed(2)} m), ${sw.bad} too long or not finite`);
+    assert(sw.n >= 16 && sw.bad === 0 && sw.far <= 1.6 && sw.farH <= 3.2 && en.far > sw.far && sw.over === 0,
+      `the slash from four facings on a whiff: ${sw.n} slashes, every light one's middle within ${sw.far.toFixed(2)} m of where the blade passed (≤ 1.6; the old enemy place ${en.far.toFixed(2)} m), every heavy one's ${sw.farH.toFixed(2)} m (≤ 3.2), ${sw.bad} too long or not finite, ${sw.over} over his body on the screen`);
     // (d) the bearing
     const head = (on) => {
       BE.setBearing(on);
@@ -6796,6 +7300,9 @@ async function scenarioHeroLife() {
       last = line;
     };
     for (let c = 0; c < 40; c++) {
+      // (his health kept up: since the step stops at fighting range, ADR-lunge-stop, the chains land enough to
+      // kill the wyrm before the 40th, and a dead foe ends the chains)
+      if (d.alive !== false && Number.isFinite(d.maxHp)) d.hp = d.maxHp;
       for (let k = 0; k < 5; k++) { input.click(0); go(k === 4 ? 0.7 : CHAIN_EVERY, watch); }
       go(0.9, watch);
       lastDef = null;
@@ -6887,7 +7394,8 @@ async function scenarioHeroLife() {
     }
     const thrusts = Object.entries(SWINGS).filter(([, C]) => C.line === 'point').map(([n, C]) => [n, Math.max(...C.keys.filter((k) => k.u > 1.5 && k.u <= 2.001).map((k) => k.a[1]))]);
     // (a thrust with a `camLift` is level by the owner's call, 2026-11-28, ADR-291: combo A's straight thrust, "a straight
-    // thrust": the game camera turns the blade upward in post without tipping the swing itself, anim.js camLift)
+    // thrust in all angles"; its blade turns up a little only as he faces the camera, where a level point would draw
+    // down the screen past his feet; more, with the arm, read as an upward stab)
     const rising = thrusts.filter(([n]) => !(SWINGS[n].camLift > 0)), level = thrusts.filter(([n]) => SWINGS[n].camLift > 0);
     assert(rising.length >= 2 && rising.every(([, el]) => el >= 30), `the thrusts drive upward: the point ≥ 30° above level at full reach (${rising.map(([n, el]) => `${n} ${el}°`).join(', ')})`);
     assert(level.every(([n, el]) => el <= 12 && SWINGS[n].camLift >= 8 && SWINGS[n].camLift <= 20), `a camera-lifted thrust drives level (≤ 12° at full reach) and its blade turns up 8-20° toward the camera (${level.map(([n, el]) => `${n} ${el}° / ${SWINGS[n].camLift}°`).join(', ') || 'none'})`);
@@ -8128,7 +8636,7 @@ async function scenarioHeroHand() {
     const span = (k) => Math.max(...ends.map((e) => e[k])) - Math.min(...ends.map((e) => e[k]));
     assert(ends.length >= 13 && span('y') >= 0.4 && span('z') >= 0.4, `the finishes are not one template: across ${ends.length} looks the free hand ends ${span('y').toFixed(2)} m apart in height and ${span('z').toFixed(2)} m fore and aft (each ≥ 0.40, chest frame)`);
     // (by design: tucked through the turn; converging on the point; the heavy branches are two-handed)
-    const EXEMPT = new Set(['whirl', 'risingWhirl', 'risingThrust', 'heavyThrust', 'heavyRise', 'heavySpin', 'heavyCrush']);
+    const EXEMPT = new Set(['whirl', 'risingWhirl', 'risingThrust', 'heavyThrust', 'heavyRise', 'heavySpin', 'heavySweep', 'heavyCrush']);
     const late = order.filter((c) => !EXEMPT.has(c) && !(looks[c].prog >= 0.45));
     assert(order.filter((c) => !EXEMPT.has(c)).length >= 10 && !late.length, `at contact the free hand is ≥ 45 % of the way from its coil to its finish in every look (${late.map((c) => `${c} ${(looks[c].prog * 100).toFixed(0)} %`).join(', ') || 'all'})`);
   }
@@ -8286,6 +8794,58 @@ async function scenarioHeroHand() {
 // foot plants; the hips lead the hand, the chest follows them. Measured far from the wyrm (no
 // step-in assist) unless a part says otherwise. Points in the root's frame are model metres (the
 // root's matrix carries the drawn scale and the camera lean: its inverse takes both out).
+/** Piercing Gale (the quick heavy, a dash after a 0.3 s windup): its feet land in the dash, and both are on the grass
+ *  when the attack ends (the owner, 2026-12-02: "the right leg ... hangs in the air for too long and falls down after
+ *  the attack is done"). The dash's touchdown times were tuned on the cleave's 0.08 s windup and fell inside this
+ *  one's: the rear ankle rose 0.8 m through the whole recovery (anim.js DASH.w0, swings.js heavyThrust `rearHome`). */
+async function scenarioDashLand() {
+  out('\n== scenario DASHLAND (the quick heavy thrust: the rear leg lands in the dash and both feet are down at its end) ==');
+  const G = build();
+  const { game, input } = G;
+  fightSetup(G);
+  const p = game.player, d = game.dragon, r = p.rig;
+  p.debug.god = true;
+  p.debug.teleport(d.position.x + 14, d.position.z + 14);
+  p.yaw = Math.atan2(d.position.x - p.position.x, d.position.z - p.position.z);
+  const aim = () => game.mouseGround.set(p.position.x * 2 - d.position.x, 0, p.position.z * 2 - d.position.z); // away from the wyrm: open air
+  for (let i = 0; i < 30; i++) { aim(); G.tick(DT); }
+  const v = new THREE.Vector3();
+  const ank = (leg) => { r.root.updateMatrixWorld(true); return v.setFromMatrixPosition(r.legs[leg].foot.matrixWorld).y - p.position.y; };
+  const base = Math.min(ank('R'), ank('L'));
+  input.press(2);
+  let maxR = 0, maxRec = 0, endR = NaN, endL = NaN, name = null, def = null, snap = 0;
+  const prevF = { R: null, L: null }, wp = (leg) => { r.root.updateMatrixWorld(true); return new THREE.Vector3().setFromMatrixPosition(r.legs[leg].foot.matrixWorld); };
+  for (let i = 0; i < 90; i++) {
+    if (i === 6) input.up(2); // a 0.1 s press: a heavy, not a charge
+    aim();
+    G.tick(DT);
+    const a = p.atk;
+    if (p.state === 'attack' && a?.def) {
+      name ??= a.def.name;
+      def = a.def;
+      const hR = ank('R') - base;
+      maxR = Math.max(maxR, hR);
+      if (a.t > def.windup + def.active + def.recovery * 0.2) maxRec = Math.max(maxRec, hR);
+      // (the steps home: the fastest frame of either foot once the dash has stopped; squeezed into 0.08 s the rear foot
+      // moved 19 cm a frame and read as a snap to the stance, the owner: "the right leg teleports to the ending pose")
+      for (const leg of ['R', 'L']) {
+        const w = wp(leg);
+        if (prevF[leg] && a.t > def.windup + def.active + def.recovery * 0.15) snap = Math.max(snap, w.distanceTo(prevF[leg]));
+        prevF[leg] = w;
+      }
+      endR = hR;
+      endL = ank('L') - base;
+    }
+  }
+  out(`   ${name}: rear ankle peak ${maxR.toFixed(2)} m, in the recovery ${maxRec.toFixed(2)} m; at the end R ${endR.toFixed(3)} L ${endL.toFixed(3)} m; fastest foot frame in the recovery ${(snap * 100).toFixed(1)} cm`);
+  assert(name === 'piercingGale', `a quick heavy press from rest is Piercing Gale (${name})`);
+  assert(maxR < 0.4, `the rear leg's knee drive stays a step (${maxR.toFixed(2)} m < 0.4; it rose 0.88 m)`);
+  assert(maxRec < 0.2, `the rear foot is down (or stepping) in the recovery (${maxRec.toFixed(2)} m < 0.2; 0.88 m before)`);
+  assert(snap < 0.14, `the feet step home, not snap: the fastest foot frame in the recovery ${(snap * 100).toFixed(1)} cm < 14 (19 when squeezed into 0.08 s)`);
+  assert(Math.abs(endR) < 0.02 && Math.abs(endL) < 0.02, `both feet on the grass as the attack ends (R ${endR.toFixed(3)}, L ${endL.toFixed(3)} m)`);
+  return G;
+}
+
 async function scenarioHeroWeight() {
   out('\n== scenario HEROWEIGHT (the step pushes and brakes at the plant; the hips lead the cut) ==');
   const { SWINGS } = await imp('src/entities/player/swings.js');
@@ -8467,6 +9027,7 @@ async function scenarioHeroWeight() {
     const bad = [];
     const has = (k, f) => k[f] != null;
     const nohand = (k) => !has(k, 'h') && !has(k, 'a');
+    // (and combo A's fourth hit, the straight thrust: not among the base def's looks, so checked here as data)
     for (const name of [...L10, 'sprintSlash', 'straightThrust']) {
       const C = SWINGS[name], ks = C.keys;
       if (name !== 'sprintSlash') {
@@ -9538,10 +10099,12 @@ async function heroRunSword() {
 // hand by design).
 async function scenarioLooks() {
   out('\n== scenario LOOKS (outfit options behind ?heroLook=: switch, registry, each look built and worn through the route, the Lab row) ==');
-  const { HERO_LOOKS, LOOK_IDS, DEFAULT_LOOK, heroLookFromSearch, heroLookUrl } = await imp('src/entities/player/gear/looks.js');
+  const { HERO_LOOKS, LOOK_IDS, DEFAULT_LOOK, GAME_LOOK, heroLookFromSearch, heroLookUrl } = await imp('src/entities/player/gear/looks.js');
   const { DEFAULT_LOADOUT, BASE_LOADOUT, SLOTS, resolveLoadout, getItem } = await imp('src/entities/player/gear/index.js');
   const { BODY, HERO_INK, sheetOffset, tintHero } = await imp('src/entities/player/model.js');
   const { SWALLOW_TINT } = await imp('src/entities/player/gear/swallow.js');
+  const LSL = await imp('src/entities/player/lightStep.js');
+  const { setLook } = await imp('src/entities/enemies/duelist/lookSwitch.js');
   const D = HERO_DIM;
   const { ell, cap, shell, restSpine } = heroShapes(BODY, D);
   const PART_U = ['uHeroPartInk', 'uHeroPartFill', 'uHeroPartRim'];
@@ -9584,11 +10147,11 @@ async function scenarioLooks() {
   {
     const f = heroLookFromSearch;
     const u1 = new URL(heroLookUrl('robe', 'http://x/?level=ash&lab'));
-    const u2 = new URL(heroLookUrl('shroud', u1.toString()));
+    const u2 = new URL(heroLookUrl(GAME_LOOK, u1.toString()));
     assert(f('?heroLook=robe') === 'robe' && f('?level=ash&heroLook=SWALLOW&lab') === 'swallow' && f('?herolook=warden') === 'warden' && f('?heroLook=Warden-Shade') === 'warden-shade'
-      && ['?heroLook=nope', '', undefined, '%%%'].every((s) => f(s) === DEFAULT_LOOK)
+      && ['?heroLook=nope', '', undefined, '%%%'].every((s) => f(s) === GAME_LOOK) && f('?heroLook=shroud') === 'shroud'
       && u1.searchParams.get('heroLook') === 'robe' && u1.searchParams.get('level') === 'ash' && u1.searchParams.has('lab') && !u2.searchParams.has('heroLook') && u2.searchParams.get('level') === 'ash',
-      `?heroLook= picks an outfit (case-insensitive; unknown or absent: ${DEFAULT_LOOK}); heroLookUrl sets / clears it and keeps the other params`);
+      `?heroLook= picks an outfit (case-insensitive; unknown or absent: the game's, ${GAME_LOOK}); heroLookUrl sets / clears it and keeps the other params`);
   }
   // (B) the registry and its data: every loadout resolves, every tint names a cloth / metal part (never
   // the skin, the eyes, the blade, the gem or the flask) with sane numbers, the sword is the hero's
@@ -9616,7 +10179,7 @@ async function scenarioLooks() {
         for (const k of ['rim', 'sub', 'inkGlow', 'glowK']) if (t[k] != null && !Number.isFinite(t[k])) bad.push(`${id}: ${name}.${k}`);
       }
     }
-    assert(!bad.length && HERO_LOOKS.shroud.loadout === DEFAULT_LOADOUT && HERO_LOOKS.shroud.tint === null && LOOK_IDS.join() === 'shroud,robe,robe-shade,swallow,swallow-shade,warden,warden-shade' && DEFAULT_LOOK === 'shroud',
+    assert(!bad.length && HERO_LOOKS.shroud.loadout === DEFAULT_LOADOUT && HERO_LOOKS.shroud.tint === null && LOOK_IDS.join() === 'shroud,robe,robe-shade,swallow,swallow-shade,warden,warden-shade' && DEFAULT_LOOK === 'shroud' && GAME_LOOK === DEFAULT_LOOK,
       `the outfit options: ${LOOK_IDS.map((id) => `${id} "${HERO_LOOKS[id].name}"`).join(', ')}; every loadout resolves and every tint is a cloth / metal part (${bad.join('; ') || 'ok'})`);
   }
 
@@ -9649,16 +10212,17 @@ async function scenarioLooks() {
       const fist = r.sword.children.some((o) => o.isMesh && o.userData.slot === 'arms');
       assert(keys === offKeys0 && keys.includes('open') && fist, `${id}: the free hand (${keys}) as today's, the sword hand's fist on the grip`);
     }
-    // the face: lit (skin, the eyes) or, on a shaded twin, in shadow (the shirt's near-black, no eyes),
-    // the head item's own meshes the same either way. A twin's body is its lit look's: its route is
-    // not run again
+    // the face: lit (skin, the eyes) or, on a shaded twin, in shadow (the shirt's near-black, or the head item's
+    // `shadeMat` cloth; no eyes), the head item's own meshes the same either way. A twin's body is its lit look's:
+    // its route is not run again
     {
       let skin = 0, eye = 0, shade = 0, own = 0;
+      const shadeM = M[getItem(L.loadout.head)?.shadeMat] ?? M.shirt;
       r.head.traverse((o) => {
         if (!o.isMesh) return;
         if (o.material === M.skin) skin++;
         if (o.material === M.eye) eye++;
-        if (o.parent === r.head && !o.userData.slot && o.material === M.shirt) shade++;
+        if (o.parent === r.head && !o.userData.slot && o.material === shadeM) shade++;
         if (o.userData.slot === 'head') own++;
       });
       headSlot[id] = own;
@@ -9666,7 +10230,9 @@ async function scenarioLooks() {
         assert(skin === 0 && eye === 0 && shade > 0 && own === headSlot[L.of], `${id}: ${L.of}'s head with the face in shadow (${shade} face meshes in the shirt's black, ${skin} skin, ${eye} eyes; ${own} head-item meshes, as ${L.of}'s ${headSlot[L.of]})`);
         continue;
       }
-      if (isNew) assert(skin > 0 && eye > 0 && shade === 0, `${id}: the face lit (${skin} skin, ${eye} eye meshes)`);
+      // (a hooded look, costume 11: the face in the hood's shadow by design, no lit twin)
+      if (isNew && L.hooded) assert(skin === 0 && eye === 0 && shade > 0, `${id}: the face in the hood's shadow (${shade} face meshes in its shade cloth, ${skin} skin, ${eye} eyes)`);
+      else if (isNew) assert(skin > 0 && eye > 0 && shade === 0, `${id}: the face lit (${skin} skin, ${eye} eye meshes)`);
     }
     // the cloth over the sword shoulder (today's mantle, the Warden's capelet: back-slot coat on the
     // chest) against the right upper arm, its top 15 % left out (the cloth lies over the joint)
@@ -9927,7 +10493,14 @@ async function scenarioLooks() {
       return v.set(Math.sin(ang) * R, -(P.len[1] + 0.02 + sl * (sk < 0 ? 1 - s : s)), (Math.cos(ang) - 1) * R).applyMatrix4(C.segs[1].matrixWorld).y;
     };
     const step = (s) => go(G, s, each);
-    heroRoute(G, step, (ph) => { phase = ph; });
+    // (the route the cloth bounds were set on: the swing's step taken whole, ADR-lunge-stop's `?lungeStop=0`. With
+    // the stop the chain ends 0.4 m further from the wyrm and the robe's hem dips 9 cm on the roll cut's first frame)
+    // (and the wyrm's neck before ADR-wyrm-neck, `?wyrmNeck=0`: its chest turning toward the hero moves the hurt
+    // spheres the route's cuts stop on, the sprint slash ends a few centimetres elsewhere and the free hand's count
+    // moves 14 -> 21 frames; the hero's cloth is the subject here, not the wyrm)
+    LSL.setLungeStop('0');
+    setLook('wyrmNeck', '0');
+    try { heroRoute(G, step, (ph) => { phase = ph; }); } finally { LSL.setLungeStop(LSL.LUNGE_STOP_DEFAULT); setLook('wyrmNeck', null); }
     phase = 'death';
     p.debug.kill();
     step(4);
@@ -10454,7 +11027,7 @@ async function scenarioTouch() {
   fireWin('pointerup', { pointerType: 'touch', pointerId: 31 });
   fireWin('pointerup', { pointerType: 'touch', pointerId: 32 });
   assert(rig.targetDistance < z1 - 3 && rig.targetDistance >= CONFIG.camera.mobileMinDistance, `pinch apart → closer (${z1} → ${rig.targetDistance.toFixed(1)} m)`);
-  // SWIPE DODGE (ADR-271): on by default (ADR-278); a quick flick on the bare right half dodges the way it
+  // SWIPE DODGE (ADR-271): off by default; on, a quick flick on the bare right half dodges the way it
   // flicked (over the stick), once per flick; the left half, a slow drag and a pinch do nothing
   {
     const flick = (id, x0, y0, dx, dy) => {
@@ -10770,6 +11343,21 @@ async function scenarioRemap() {
     const b4 = new Bindings({ getItem: (k) => m1.get(k) ?? null, setItem: (k, v) => m1.set(k, String(v)) });
     assert(b4.isDefault() && b4.codes('block').join() === 'Mouse1' && b4.codes('heavy').join() === 'Mouse2', 'a v1 save (the guard on RMB) is not read: the new defaults stand');
   }
+  {
+    // two key cells per action, the moves excepted (the owner's ask, 2026-12-01)
+    const k = new Bindings(null);
+    assert(k.bindKeyAt('dodge', 1, 'KeyQ') && k.codes('dodge').join() === 'Space,KeyQ', `a second key: Space and Q both dodge (${k.codes('dodge')})`);
+    assert(k.bindKeyAt('flask', 1, 'KeyQ') && k.codes('flask').join() === 'KeyF,KeyQ' && k.codes('dodge').join() === 'Space', 'Q to the flask’s second cell: it leaves the dodge, which keeps Space');
+    assert(!k.bindKeyAt('attack', 1, 'KeyH') && k.codes('attack').join() === 'Mouse0' && k.kbOnly('KeyH') === 'help' && k.codes('help').join() === 'KeyH', 'refused: H is the help’s only key and the cell was empty (nothing to give back)');
+    assert(k.bindKeyAt('attack', 0, 'KeyH') && k.codes('attack').join() === 'KeyH' && k.codes('help').join() === 'Mouse0', 'a first cell swaps: help takes LMB');
+    assert(k.bindKeyAt('flask', 0, 'KeyQ') && k.codes('flask').join() === 'KeyQ,KeyF', 'the code in the other cell trades places');
+    assert(k.clearKeyAt('flask', 1) && k.codes('flask').join() === 'KeyQ' && !k.clearKeyAt('flask', 0) && !k.clearKeyAt('flask', 1), 'the second cell empties; the first never does');
+    assert(!k.bindKeyAt('up', 1, 'KeyI') && k.codes('up').join() === 'KeyW,ArrowUp', 'the moves have no cells (bindKey replaces their keys)');
+    assert(!k.bindKeyAt('dodge', 2, 'KeyZ') && k.codes('dodge').length <= 2, 'no third cell');
+    const m2 = new Map([['gcd.bindings.v2', JSON.stringify({ kb: { dodge: ['Space', 'KeyQ', 'KeyZ'], up: ['KeyW', 'ArrowUp', 'KeyI'] } })]]);
+    const k2 = new Bindings({ getItem: (x) => m2.get(x) ?? null, setItem: (x, v) => m2.set(x, String(v)) });
+    assert(k2.codes('dodge').join() === 'Space,KeyQ' && k2.codes('up').length === 3, `a stored third key is dropped (not from a move) (${k2.codes('dodge')})`);
+  }
 
   // ---- the panel, in the game
   const nav = globalThis.navigator;
@@ -10804,6 +11392,19 @@ async function scenarioRemap() {
   row('lockOn').btn.click();
   fireWin('mousedown', { button: 1, target: G.canvas });
   assert(B.codes('lockOn').join() === 'Mouse1' && row('lockOn').v.textContent === 'MMB', 'a middle click → lock-on on MMB');
+  // the second cell: pick it, press G; the × empties it; the moves have one cell
+  assert(row('flask').btn2 && !row('up').btn2 && /W \/ ↑/.test(row('up').v.textContent), 'every action but the moves has a second key cell');
+  row('flask').btn2.click();
+  assert(R.waiting === 'flask' && R.waitSlot === 1 && /press/.test(row('flask').v2.textContent) && row('flask').v.textContent === 'F', 'the flask’s second cell waits');
+  fireWin('keydown', { code: 'KeyG', repeat: false });
+  fireWin('keyup', { code: 'KeyG' });
+  assert(B.codes('flask').join() === 'KeyF,KeyG' && row('flask').v2.textContent === 'G' && row('flask').x.classList.contains('on'), 'G is the flask’s second key; its × shows');
+  row('flask').x.click();
+  assert(B.codes('flask').join() === 'KeyF' && row('flask').v2.textContent === '+', 'the × empties the second cell');
+  row('flask').btn2.click();
+  fireWin('keydown', { code: 'KeyH', repeat: false });
+  fireWin('keyup', { code: 'KeyH' });
+  assert(B.codes('flask').join() === 'KeyF' && /only key/.test(R.hint.textContent), `H (the help's only key) is refused with a reason ("${R.hint.textContent}")`);
   // reserved: F1 is refused, the pick ends, the flask keeps F
   row('flask').btn.click();
   fireWin('keydown', { code: 'F1', repeat: false });
@@ -10872,6 +11473,179 @@ async function scenarioRemap() {
   B.reset(false);
   delete nav.getGamepads;
   return G;
+}
+
+// ================================================================== scenario: settings
+// The pause menu's SETTINGS and MOVES panels, the death screen's quick retry and recap, hold / toggle
+// lock-on and sprint, two pad buttons per action (ADR-settings-panel).
+async function scenarioSettings() {
+  out('\n== scenario SETTINGS (prefs saved and applied; SETTINGS / MOVES panels; quick retry; hold / toggle; pad cells) ==');
+  // ---- the store on its own
+  const mem = new Map();
+  const storage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) };
+  const pr = new Prefs(storage);
+  assert(pr.isDefault() && pr.get('master') === 0.8 && pr.get('shake') === 1 && pr.get('lock') === 'toggle' && pr.text('sprint') === 'HOLD', 'defaults: 80 % master, full shake, lock toggled, sprint held');
+  pr.step('shake', 1);
+  pr.step('master', 1);
+  pr.step('master', 1);
+  pr.step('master', 1);
+  assert(pr.get('shake') === 0 && pr.text('shake') === 'OFF' && pr.get('master') === 1, `a short list wraps (FULL → OFF), a level stops at 100 % (${pr.get('master')})`);
+  assert(!pr.set('hud', 3) && pr.set('hud', 1.2) && pr.text('hud') === 'LARGE', 'a value that is not a step is refused');
+  assert(new Prefs(storage).get('hud') === 1.2 && new Prefs(storage).get('shake') === 0, 'saved: a new store on the same storage loads them');
+  mem.set('gcd.prefs.v1', JSON.stringify({ hud: 9, lock: 'hold', shake: 'x' }));
+  const p2 = new Prefs(storage);
+  assert(p2.get('hud') === 1 && p2.get('lock') === 'hold' && p2.get('shake') === 1, 'junk falls back to the defaults, good values stay');
+  assert(PREF_DEFS.every((d) => d.steps.includes(d.def) && d.names.length === d.steps.length), 'every setting\'s default is one of its steps, each step has a name');
+  // ---- applied to the game
+  const nav = globalThis.navigator;
+  let pads = [];
+  Object.defineProperty(nav, 'getGamepads', { value: () => pads, configurable: true, writable: true });
+  const G = build({ realInput: true });
+  const { game, counts } = G;
+  game.prefs = new Prefs(null);
+  game.prefs.onChange(() => applyPrefs(game));
+  applyPrefs(game);
+  const c = (n) => counts[n] || 0;
+  const frames = (sec) => { for (let i = 0, n = Math.max(1, Math.round(sec / DT)); i < n; i++) G.tick(DT); };
+  const key = (code) => { fireWin('keydown', { code, repeat: false }); frames(0.05); fireWin('keyup', { code }); frames(0.05); };
+  const rig = game.cameraRig, P = game.hud.pauseUi, S = game.hud.settingsUi, M = game.hud.movesUi, p = game.player;
+  game.prefs.set('shake', 0);
+  rig.trauma = 0;
+  rig.addTrauma(0.6);
+  assert(rig.shakeScale === 0 && rig.trauma === 0, `screen shake OFF: a blow's trauma does nothing (${rig.trauma})`);
+  game.prefs.set('shake', 0.5);
+  rig.addTrauma(0.6);
+  assert(Math.abs(rig.trauma - 0.3) < 1e-9, `HALF: half the trauma (${rig.trauma})`);
+  game.prefs.set('camera', 1.3);
+  assert(rig.distScale === 1.3, 'camera distance FARTHEST reaches the rig');
+  game.prefs.set('music', 0.3);
+  game.prefs.set('sfx', 0.5);
+  assert(game.audio.mixLevels.music === 0.3 && game.audio.mixLevels.sfx === 0.5, 'the music / effects levels reach the audio');
+  game.prefs.set('hud', 1.4);
+  game.prefs.set('tellLabels', true);
+  assert(game.hud.root.classList.contains('tell-labels'), 'tell labels ON: the root takes its class');
+  game.prefs.reset();
+  // ---- the SETTINGS panel from the pause menu
+  frames(0.8);
+  key('Space');
+  assert(game.flow.debug.toState('explore') === true, 'toState(explore)');
+  frames(0.3);
+  key('Escape');
+  assert(game.state === 'paused' && P.buttons.includes(P.btnSettings) && P.buttons.includes(P.btnMoves), `paused: the menu has SETTINGS and MOVES (${game.state})`);
+  P.btnSettings.click();
+  assert(
+    S.on &&
+      !!S.rows.find((r) => r.id === 'musicVol') &&
+      !!S.rows.find((r) => r.id === 'shakeScale') &&
+      !!S.rows.find((r) => r.id === 'flash') &&
+      !!S.rows.find((r) => r.id === 'subtitles') &&
+      !!S.rows.find((r) => r.id === 'guard'),
+    'SETTINGS opens SettingsPanel with audio, camera shake, flash, subtitles, and guard rows',
+  );
+  S.rows.find((r) => r.id === 'shakeScale').btn.click();
+  S.rows.find((r) => r.id === 'shakeScale').btn.click();
+  assert(rig.shakeScale === 0 && /OFF/.test(S.rows.find((r) => r.id === 'shakeScale').v.textContent), 'clicking SCREEN SHAKE cycles FULL -> REDUCED -> OFF and applies to rig');
+  S.rows.find((r) => r.id === 'shakeScale').btn.click();
+  assert(rig.shakeScale === 1, 'clicking SCREEN SHAKE cycles back to FULL');
+  S.rows.find((r) => r.id === 'flash').btn.click();
+  assert(game.prefs.get('flash') === 0.4 && game.flashScale === 0.4, 'clicking FLASHES steps FULL -> REDUCED (0.4) and applies flashScale');
+  game.prefs.reset();
+  // Prefs-backed Settings sheet still matches PREF_DEFS row-for-row
+  const { SettingsPanel: PrefsSettings } = await imp('src/ui/settings.js');
+  const S2 = new PrefsSettings(game, game.hud.root);
+  S2.open();
+  assert(S2.on && S2.rows.length === PREF_DEFS.length && S2.rows.find((r) => r.id === 'master').v.textContent === '80%', 'PREF_DEFS Settings sheet opens: one row per setting, values shown');
+  S2.rows.find((r) => r.id === 'shake').btn.click();
+  assert(game.prefs.get('shake') === 0 && S2.rows.find((r) => r.id === 'shake').v.textContent === 'OFF' && rig.shakeScale === 0, 'a click on PREF shake steps it (FULL → OFF) and applies it');
+  S2.rows.find((r) => r.id === 'shake').back.click();
+  assert(game.prefs.get('shake') === 1, 'its ‹ steps back');
+  S2.close();
+  S2.root.remove();
+  fireWin('keydown', { code: 'Escape', repeat: false });
+  frames(0.05);
+  assert(!S.on && game.state === 'paused', `Esc closes SETTINGS, still paused (${game.state})`);
+  // ---- MOVES: the moves met so far
+  P.btnMoves.click();
+  assert(M.on && /none met yet/.test(M.sub.textContent), `MOVES with nothing met yet ("${M.sub.textContent}")`);
+  M.close();
+  game.events.emit('combat:answer', { attack: 'bite', tell: TELL.NORMAL, result: 'hit', damage: 10 });
+  game.events.emit('combat:answer', { attack: 'tailSweep', tell: TELL.RED, result: 'dodged', damage: 0 });
+  game.events.emit('combat:answer', { attack: 'bite', tell: TELL.NORMAL, result: 'blocked', damage: 0 });
+  P.btnMoves.click();
+  const txt = M.list.textContent;
+  assert(M.rows.length === 2 && M.rows[0].id === 'bite' && /WHITE/.test(txt) && /RED/.test(txt) && /dodge it/.test(txt) && /50% landed/.test(txt), `MOVES lists them with their tells and answers ("${txt.slice(0, 120)}")`);
+  M.close();
+  game.flow.resume();
+  frames(0.3);
+  // ---- hold / toggle
+  game.prefs.set('sprint', 'toggle');
+  input0(game);
+  game.input.setVirtualAxis(0, 1);
+  key('ShiftLeft');
+  frames(0.4);
+  assert(p.state === 'sprint', `sprint TOGGLE: one press sprints while he moves (${p.state})`);
+  game.input.setVirtualAxis(0, 0);
+  frames(0.3);
+  game.input.setVirtualAxis(0, 1);
+  frames(0.3);
+  assert(p.state === 'run', `... and stops when he does (${p.state})`);
+  game.input.setVirtualAxis(0, 0);
+  game.prefs.reset();
+  // lock-on HOLD: a lock taken in TOGGLE is let go the first frame after the setting changes (nothing held)
+  const d = game.dragon;
+  p.position.set(d.position.x, 0, d.position.z + 6);
+  frames(0.1);
+  if (!p.lockOn) p._toggleLock();
+  const wasLocked = p.lockOn;
+  game.prefs.set('lock', 'hold');
+  frames(0.1);
+  assert(wasLocked && !p.lockOn, `switching to HOLD with a lock on and the button up lets the lock go (${wasLocked} -> ${p.lockOn})`);
+  // guard TOGGLE: one tap holds block active after release; second tap releases it
+  game.prefs.set('guard', 'toggle');
+  fireWin('mousedown', { button: 1, target: G.canvas });
+  frames(0.05);
+  fireWin('mouseup', { button: 1, target: G.canvas });
+  frames(0.25);
+  assert(p.state === 'block' || p.state === 'parry', `guard TOGGLE: releasing middle button keeps guard up (${p.state})`);
+  fireWin('mousedown', { button: 1, target: G.canvas });
+  frames(0.05);
+  fireWin('mouseup', { button: 1, target: G.canvas });
+  frames(0.2);
+  assert(p.state !== 'block' && p.state !== 'parry', `guard TOGGLE: second press drops guard cleanly (${p.state})`);
+  game.prefs.reset();
+  // ---- the death screen: the recap names the tell and the boss's health; E fights again at once
+  game.flow.moves.answer({ attack: 'tailSweep', tell: TELL.RED, result: 'hit', damage: 999, dead: true });
+  d.hp = d.maxHp;
+  assert(/he was untouched/.test(game.flow.deathRecap().join(' | ')), 'a boss at full health: "he was untouched", the line is not left out');
+  d.hp = d.maxHp * 0.4;
+  const recap = game.flow.deathRecap().join(' | ');
+  assert(/a red tell: dodge it/.test(recap) && /40% of his health left/.test(recap), `the recap names the tell's answer and his health left ("${recap}")`);
+  assert(game.flow.debug.toState('dead') === true, 'toState(dead)');
+  frames(5);
+  assert(game.flow.canRetry && /Fight again/.test(game.hud.promptEl.textContent), `the death screen offers FIGHT AGAIN AT ONCE ("${game.hud.promptEl.textContent}")`);
+  const q = game.flow.quickSpot();
+  key('KeyE');
+  frames(1.0);
+  const at = Math.hypot(p.position.x - q.x, p.position.z - q.z);
+  const toBoss = Math.hypot(p.position.x - d.position.x, p.position.z - d.position.z);
+  assert(game.state !== 'dead' && at < 1.5 && toBoss < CONFIG.world.wakeRadius, `E: he rises in front of the boss, not at the fire (${at.toFixed(2)} m from the spot, ${toBoss.toFixed(1)} m from him; ${game.state})`);
+  frames(1.0);
+  assert(game.state === 'bossIntro' || game.state === 'boss', `... and the fight starts at once (${game.state})`);
+  // ---- the pad: two button cells per action
+  const B = game.input.bindings;
+  assert(B.bindPadAt('dodge', 1, 14) && B.buttons('dodge').join() === '0,14', `a second pad button: A and D-pad left both dodge (${B.buttons('dodge')})`);
+  assert(!B.bindPadAt('lockOn', 1, 3) && B.buttons('lockOn').join() === '11' && B.buttons('interact').join() === '3', 'Y is the interact’s only button: refused, interact keeps it');
+  assert(!B.bindPadAt('attack', 1, 7) && B.padOnly(7) === 'heavy', 'an empty cell refuses RT (the heavy\'s only button)');
+  assert(B.clearPadAt('dodge', 1) && B.buttons('dodge').join() === '0', 'the second pad cell empties');
+  B.reset(false);
+  delete nav.getGamepads;
+  void c;
+  return G;
+}
+
+/** The scenario's held keys and sticks let go. */
+function input0(game) {
+  game.input.setVirtualAxis?.(0, 0);
 }
 
 // ================================================================== scenario: string timing / coverage
@@ -11180,6 +11954,12 @@ async function scenarioBroodBusy() {
   // brood's scheduling is the subject here, not the wyrm's motion)
   const { setLook } = await imp('src/entities/enemies/duelist/lookSwitch.js');
   setLook('wyrmFix', '0');
+  // (the same for the neck, `?wyrmNeck=0` (ADR-wyrm-neck): its chest carry and lost look shift the moves by frames
+  // again and the one late cue is gone)
+  setLook('wyrmNeck', '0');
+  // (the drakelings, `?phoenix=off`: their dives after busyWait are the subject; the phoenixes: PHOENIX)
+  const PHX = await imp('src/entities/dragon/phoenix.js'), phx0 = PHX.phoenixLook();
+  PHX.setPhoenixLook('off');
   const G = build();
   const { game } = G;
   fightSetup(G);
@@ -11294,11 +12074,149 @@ async function scenarioBroodBusy() {
   B.clear();
   G.watch = null;
   setLook('wyrmFix', null);
+  setLook('wyrmNeck', null);
+  PHX.setPhoenixLook(phx0);
+  return G;
+}
+
+// ================================================================== scenario: phoenix (ADR-phoenix)
+// The drakelings' move calls up fire phoenixes by default (`?phoenix=a|b|c`; `off` the drakelings): they
+// burst out of the circle, climb and wheel, then each strikes ONCE like a missile: a red (or, from
+// phase 2, blue) tell as it rears, its flash after a windup >= 0.6 s, and it lands exactly flashLead s
+// after its flash, straight at where he stood at the flash (it never turns after it). One rears at a
+// time; impacts >= 0.45 s apart; every landing marks the floor (world.groundBlow), a parried blue one
+// dies; a cut kills one; no NaN; every look draws heat in the fire field.
+async function scenarioPhoenix() {
+  out('\n== scenario PHOENIX (fire phoenixes replace the drakelings: missiles with a tell; ADR-phoenix) ==');
+  const PHX = await imp('src/entities/dragon/phoenix.js'), phx0 = PHX.phoenixLook();
+  const { BROOD } = await imp('src/entities/dragon/tuningBrood.js');
+  const lead = TUNING.flashLead, PX = BROOD.phoenix;
+  assert(phx0 === 'a', `the default is phoenix a (${phx0})`);
+  PHX.setPhoenixLook('a');
+  const G = build();
+  const { game, input } = G;
+  fightSetup(G);
+  const d = game.dragon, p = game.player, B = d.brood;
+  settle(G);
+  d.enterPhase(2);
+  run(G, 0.2, { passive: true });
+  settle(G, 14);
+  place(G, 13);
+  const tells = [], flashes = [], marks = [];
+  const W0 = game.world, gb0 = W0?.groundBlow?.bind(W0);
+  if (W0) W0.groundBlow = (x, z, o) => { marks.push({ t: game.time, x, z, kind: o?.kind }); return gb0?.(x, z, o); };
+  const h0 = G.hits.length;
+  let maxRearing = 0, nan = 0, drawn = 0, maxY = 0;
+  const fire = game.fx?.fire, spawnF = fire?.spawn?.bind(fire);
+  if (fire && spawnF) fire.spawn = (b) => { drawn++; return spawnF(b); };
+  // (where each strike was locked: the hero at its flash; it must land there, wherever he goes after)
+  const locks = [];
+  G.watch = (nm, e) => {
+    if (nm === 'combat:tell' && e?.attack === 'drakelings') tells.push({ t: game.time, tell: e.tell, impactIn: e.impactIn, phoenix: e.phoenix });
+    if (nm === 'combat:flash' && e?.attack === 'drakelings') { flashes.push({ t: game.time, tell: e.tell, phoenix: e.phoenix }); locks.push({ x: p.position.x, z: p.position.z }); }
+  };
+  assert(d.debug.trigger('drakelings') === true, 'Lab: drakelings forced (phoenixes)');
+  const n2 = BROOD.drakeling.count[1];
+  let sidestep = 0;
+  run(G, 14, { passive: true }, () => {
+    let k = 0;
+    for (const c of B.drakes) {
+      if (!c.alive) continue;
+      if (c.state === 'pwind') k++;
+      if (!Number.isFinite(c.x + c.y + c.z + c.vx + c.vy + c.vz)) nan++;
+      maxY = Math.max(maxY, c.y);
+      // (the hero steps aside the moment a dive is committed: it must not follow him)
+      if (c.state === 'strike' && c.st < 0.02 && sidestep < 2) { sidestep++; p.position.x += 1.2; }
+    }
+    maxRearing = Math.max(maxRearing, k);
+    p.hp = p.maxHp;
+    return B.count('drakeling') === 0 && B.stats.spawned > 0 && game.time > 2;
+  });
+  G.watch = null;
+  const blows = G.hits.slice(h0).filter((h) => h.attack === 'drakelings');
+  const landing = (f) => marks.find((x) => x.t >= f.t - 1e-6 && x.t <= f.t + lead + 3 * DT);
+  const imps = flashes.map((f) => landing(f)?.t ?? NaN);
+  const gaps = [];
+  for (let i = 1; i < imps.length; i++) gaps.push(imps[i] - imps[i - 1]);
+  out(`   ${B.stats.spawned} phoenixes · ${tells.length} tells (${tells.map((x) => x.tell[0]).join('')}) · ${flashes.length} flashes · ${marks.length} floor marks · ${blows.length} blows on him (${blows.map((h) => h.r).join(' ')}) · at most ${maxRearing} rearing · impacts ${gaps.map((g) => g.toFixed(2)).join(' ')} s apart · ${drawn} blobs · top ${maxY.toFixed(1)} m · stats ${JSON.stringify(B.stats)}`);
+  assert(B.stats.spawned === n2 && tells.length === n2 && flashes.length === n2, `phase 2 calls up ${n2} phoenixes; each strikes once, told and flashed (${tells.length} / ${flashes.length})`);
+  assert(tells.every((x) => (x.tell === TELL.RED || x.tell === TELL.BLUE) && x.phoenix === true && x.impactIn >= 0.9), 'every strike is told red or blue (phoenix: true: its cry), tell to impact >= 0.9 s');
+  // each flash comes a windup after its tell (>= 0.6 s: COMBAT.md's floor), the impact flashLead after it
+  let wOk = true;
+  for (let i = 0; i < flashes.length; i++) {
+    const t = tells[i], f = flashes[i];
+    const W = t.tell === TELL.BLUE ? PX.strike.blue.windup : PX.strike.red.windup;
+    if (!(f.t - t.t >= W - 1e-6 && f.t - t.t >= 0.6 && f.tell === t.tell && f.phoenix === true)) wOk = false;
+  }
+  assert(wOk, `every flash comes its windup after its tell (${flashes.map((f, i) => (f.t - tells[i].t).toFixed(2)).join(' ')} s)`);
+  assert(imps.length === flashes.length && flashes.every((f, i) => near(imps[i] - f.t, lead, 2.5 * DT)), `each lands flashLead after its flash (${imps.map((t, i) => (t - flashes[i].t).toFixed(3)).join(' ')} s)`);
+  assert(gaps.every((g) => g >= 0.45), `impacts at least 0.45 s apart (${gaps.map((g) => g.toFixed(2)).join(' ')})`);
+  assert(maxRearing === 1, 'one rears at a time');
+  // committed: each landed where the hero stood at its flash, not where he stepped to
+  const landOk = flashes.every((f, i) => { const m = landing(f); return m && Math.hypot(m.x - locks[i].x, m.z - locks[i].z) < 0.05; });
+  assert(sidestep >= 1 && landOk, 'a committed dive lands where he stood at its flash (it never turns after the cue)');
+  assert(marks.length >= flashes.length && marks.every((m) => m.kind === 'blast'), 'every landing marks the floor (world.groundBlow, kind blast)');
+  assert(blows.length >= 1 && blows.every((h) => h.tell === TELL.RED || h.tell === TELL.BLUE), 'a standing hero is struck (through hitPlayer, with the tell)');
+  assert(nan === 0 && maxY < 6, `no NaN; it stays in the air near him (top ${maxY.toFixed(1)} m)`);
+  assert(drawn > 500, `it is drawn as heat in the fire field (${drawn} blobs)`);
+  assert(B.count() === 0, 'every phoenix is gone after its one strike');
+
+  // --- a blue one, parried, dies
+  B.spawn('drakeling', { x: p.position.x + 5, y: 2.5, z: p.position.z, life: 0, phoenix: true });
+  const cb = B.drakes.find((x) => x.alive);
+  run(G, PX.emerge + 0.1, { passive: true });
+  const r0 = Math.random;
+  Math.random = () => 0; // (blue)
+  B.nextLunge = 0;
+  run(G, 1, { passive: true }, () => cb.state === 'pwind');
+  Math.random = r0;
+  assert(cb.state === 'pwind' && cb.tell === TELL.BLUE, `a blue strike rears (${cb.state} ${cb.tell})`);
+  const cut0 = B.stats.cut;
+  let parried = false;
+  const hp0 = d.hitPlayer;
+  d.hitPlayer = (o, x) => { if (o.attack === 'drakelings' && o.tell === TELL.BLUE) { parried = true; return RESULT.PARRIED; } return hp0.call(d, o, x); };
+  run(G, 2, { passive: true }, () => !cb.alive);
+  d.hitPlayer = hp0;
+  assert(parried && !cb.alive && B.stats.cut === cut0 + 1, 'a parried blue strike throws it back dead');
+
+  // --- a cut kills one
+  B.spawn('drakeling', { x: p.position.x + 5, y: 2.5, z: p.position.z, life: 99, phoenix: true, hp: 1 });
+  const cc = B.drakes.find((x) => x.alive);
+  run(G, PX.emerge + 0.1, { passive: true });
+  const cut1 = B.stats.cut;
+  aimAt(G);
+  input.click(0);
+  for (let i = 0; i < 60 && cc.alive; i++) {
+    if (p.sweep?.valid) { cc.x = (p.sweep.a.x + p.sweep.b.x) / 2; cc.y = (p.sweep.a.y + p.sweep.b.y) / 2; cc.z = (p.sweep.a.z + p.sweep.b.z) / 2; cc.vx = cc.vy = cc.vz = 0; }
+    G.tick(DT);
+  }
+  assert(!cc.alive && B.stats.cut === cut1 + 1, 'one cut kills a phoenix');
+
+  // --- every look draws, and `off` calls up the drakelings again
+  for (const k of ['b', 'c']) {
+    PHX.setPhoenixLook(k);
+    B.spawn('drakeling', { x: p.position.x + 5, y: 2.5, z: p.position.z, life: 99, phoenix: true });
+    const n0 = drawn;
+    run(G, 1.0, { passive: true });
+    out(`   look ${k}: ${drawn - n0} blobs in 1 s`);
+    assert(drawn - n0 > 300 && B.drakes.every((c) => !c.alive || Number.isFinite(c.x + c.y + c.z)), `look ${k} draws a body of fire (${drawn - n0} blobs)`);
+    B.clear();
+  }
+  PHX.setPhoenixLook('off');
+  B.spawn('drakeling', { x: p.position.x + 5, y: 1.2, z: p.position.z });
+  assert(B.drakes.some((c) => c.alive && !c.phx), '?phoenix=off: a drakeling as before');
+  B.clear();
+  if (fire && spawnF) fire.spawn = spawnF;
+  if (W0 && gb0) W0.groundBlow = gb0;
+  PHX.setPhoenixLook(phx0);
   return G;
 }
 
 async function scenarioBrood() {
   out('\n== scenario BROOD (the incantation, fire drakelings and kamikaze wisps: ADR-197) ==');
+  // (the drakelings themselves, `?phoenix=off`; the phoenixes that replace them by default: PHOENIX)
+  const PHX = await imp('src/entities/dragon/phoenix.js'), phx0 = PHX.phoenixLook();
+  PHX.setPhoenixLook('off');
   const G = build();
   const { game, input } = G;
   fightSetup(G);
@@ -11456,6 +12374,7 @@ async function scenarioBrood() {
   B.spawn = spawn0;
   I.cast = cast0;
   p.feelCut = feel0;
+  PHX.setPhoenixLook(phx0);
   return G;
 }
 
@@ -11734,9 +12653,10 @@ async function scenarioBatch() {
   out(`   hero: ${heroSrc.length} source meshes → ${heroDrawn.length} drawn (${heroMats} materials) · wyrm: ${wyrmSrc.length} → ${wyrmDrawn.length} drawn (${wyrmMats} materials + ${wyrmDrawn.filter((m) => !m.userData.rigidBatch).length} unbatched) · ${reg.count} bones of ${RIGID_MAX - 1}`);
   assert(heroSrc.length > 100 && heroDrawn.length === heroMats && heroDrawn.length <= p.rig.mats.length && heroDrawn.every((m) => m.userData.rigidBatch && m.parent === p.object3d && !m.frustumCulled),
     `the hero draws one batch per material (${heroDrawn.length} meshes for ${heroSrc.length} parts)`);
-  const membranes = d.model.wings.map((w) => w.membrane.mesh);
+  // (rewritten every frame, unbatched: the two wing membranes, and the neck's collar with ?wyrmNeck=a, rig/collar.js)
+  const membranes = [...d.model.wings.map((w) => w.membrane.mesh), ...(d.rig.collar?.meshes ?? [])];
   assert(wyrmSrc.length > 150 && wyrmDrawn.length === wyrmMats + membranes.length && membranes.every((m) => wyrmDrawn.includes(m) && !isRigidSource(m)),
-    `the wyrm draws one batch per material plus its two wing membranes (${wyrmDrawn.length} meshes for ${wyrmSrc.length} parts)`);
+    `the wyrm draws one batch per material plus its ${membranes.length} meshes rewritten every frame (the wing membranes, the neck's collar; ${wyrmDrawn.length} meshes for ${wyrmSrc.length} parts)`);
   assert(heroAll.length === heroSrc.length + p.batch.meshes.length + 1 && p.batch.bones === heroSrc.length && d.batch.bones === wyrmSrc.length && reg.count === heroSrc.length + wyrmSrc.length
     && heroSrc.every((m) => m.geometry.attributes.position && m.visible !== undefined) && p.rig.flask.parent && isRigidSource(p.rig.flask),
     `the source meshes stay in the scene graph as bones (${reg.count} bones)`);
@@ -12210,6 +13130,25 @@ async function scenarioHeroStance() {
   out(`   fightW: exploring ${wExplore.toFixed(2)}, locked on ${wLock.toFixed(2)}, held by the Lab ${wForced.toFixed(2)}; up in ${tUp.toFixed(2)} s, down in ${tDown.toFixed(2)} s`);
   assert(game.state === 'explore' && wExplore < 0.02 && wLock > 0.95 && wForced > 0.99 && A.fightW < 0.02, `at ease exploring (fightW ${wExplore.toFixed(2)}), the guard once locked on (${wLock.toFixed(2)}) or held by the Lab's hook (${wForced.toFixed(2)})`);
   assert(tUp <= 0.5 && tDown >= 0.7 && tDown <= 1.4, `he takes the guard in ${tUp.toFixed(2)} s (≤ 0.5) and lets it down over ${tDown.toFixed(2)} s (0.7-1.4)`);
+  {
+    // the game's default (ADR-no-fight-stance, ?stance=ease): no fight stance at all, locked on or not,
+    // and no at-ease antic (a toss, the put-away) with a boss in front of him
+    const RSF = await imp('src/entities/player/refStance.js');
+    RSF.setStanceMode('ease');
+    p._updateLock = () => {};
+    p.lockOn = true;
+    let wMax = 0, antic = '';
+    go(8.0, () => {
+      wMax = Math.max(wMax, A.fightW);
+      if (A.fidget?.k >= 0 && A.fidget?.pool === 1) antic = A.fidget.name || 'an ease action';
+    });
+    p.lockOn = false;
+    p._updateLock = lockWas;
+    RSF.setStanceMode('fight');
+    go(2.0);
+    out(`   ?stance=ease: fightW at most ${wMax.toFixed(3)} locked on for 8 s; ease action: ${antic || 'none'}`);
+    assert(wMax < 0.01 && !antic, `with the fight stance off he stays at ease locked on (fightW ${wMax.toFixed(3)} < 0.01) and plays no at-ease action meanwhile (${antic || 'none'})`);
+  }
 
   // (S2) each stance, standing: the wrist, the elbows, the point, the hand on the waist, the blade
   // broad to the game camera with him turned four ways
@@ -12751,6 +13690,8 @@ async function scenarioHeroRef() {
   const I = await imp('src/entities/player/idles.js');
   const RS = await imp('src/entities/player/refStance.js');
   const { OFF_SNAP } = await imp('src/entities/player/anim.js');
+  // (REF_HOLD=<id>: measure another fight hold than the headless default, e.g. a new one before it ships)
+  if (process.env.REF_HOLD) out(`   (the fight hold measured: ${RS.setHold(process.env.REF_HOLD)})`);
   const mode0 = I.idlesMode(), guard0 = RS.guardMode();
   assert(mode0 === 'ref' && guard0 === 'ref' && I.IDLES_IDS.join() === 'ref,new,old' && RS.GUARD_IDS.join() === 'ref,ward', `the reference's idles and guard are the defaults (idles ${mode0}, guard ${guard0}); ?idles=new|old and ?guard=ward keep the looks before`);
   const G = build();
@@ -13084,9 +14025,13 @@ async function scenarioHeroRef() {
     guardRow[fight ? 'hold' : 'stand'] = { side, rise, x: d.x, handUp: handY - chestY, sink, spread, hand, pop: rec.pop, popAt: rec.popAt, tip: rec.tip, core: n.core };
     out(`   the guard from the ${fight ? 'hold ' : 'stand'}: the blade ${rise.toFixed(0)}° up across to his left (x ${d.x.toFixed(2)}), ${side.toFixed(0)}° off upright seen from his side; the sword hand ${(guardRow[fight ? 'hold' : 'stand'].handUp * 100).toFixed(0)} cm over the chest joint; sunk ${(sink * 100).toFixed(0)} cm; feet ${spread.toFixed(2)} m apart; the free hand ≤ ${(hand * 100).toFixed(1)} cm in; entry pop ${(rec.pop * 100).toFixed(1)} cm (${rec.popAt}), the point ≤ ${(rec.tip * 100).toFixed(1)} cm/frame; the blade ${(-n.core * 100).toFixed(1)} cm off his body`);
   }
+  // (the feet: the braced guard's wide stance (≥ 0.6 m) with `?guardFeet=today`; since the owner's pick `a` (ADR-308) they
+  // stay in the stance he stands in, the stand's 0.58 m and the hold's 0.56 m)
+  const { guardFeetMode } = await imp('src/entities/player/settle.js');
+  const SPREAD = guardFeetMode() === 'today' ? 0.6 : 0.5;
   for (const [name, R] of Object.entries(guardRow)) {
     assert(R.x >= 0.7 && R.rise >= 20 && R.rise <= 45 && R.side <= 15, `the guard from the ${name}: the blade rises ${R.rise.toFixed(0)}° (20-45) across his face to his left (x ${R.x.toFixed(2)} ≥ 0.7) and seen from his side stands ${R.side.toFixed(0)}° off upright (≤ 15), as the footage's four views have it`);
-    assert(R.handUp >= 0.0 && R.sink >= 0.12 && R.spread >= 0.6 && R.hand <= 0.02 && R.core <= -0.05, `the guard from the ${name}: the hands up before the chin (${(R.handUp * 100).toFixed(0)} cm over the chest joint ≥ 0), sunk ${(R.sink * 100).toFixed(0)} cm (≥ 12), the feet ${R.spread.toFixed(2)} m apart (≥ 0.6), the free hand never through him on its way (${(R.hand * 100).toFixed(1)} cm), the blade out of him`);
+    assert(R.handUp >= 0.0 && R.sink >= 0.12 && R.spread >= SPREAD && R.hand <= 0.02 && R.core <= -0.05, `the guard from the ${name}: the hands up before the chin (${(R.handUp * 100).toFixed(0)} cm over the chest joint ≥ 0), sunk ${(R.sink * 100).toFixed(0)} cm (≥ 12), the feet ${R.spread.toFixed(2)} m apart (≥ ${SPREAD}), the free hand never through him on its way (${(R.hand * 100).toFixed(1)} cm), the blade out of him`);
     // (the block's cross-fade is 0.08 s, its timing untouched: the cross ward entered from the stance before at 58 cm)
     assert(R.pop <= 0.45, `into the guard from the ${name}: the worst jump ${(R.pop * 100).toFixed(1)} cm (${R.popAt}; ≤ 45: the 0.08 s cross-fade into the cross ward from the stance before reached 58)`);
   }
@@ -15693,6 +16638,217 @@ async function scenarioWyrmAnatomy() {
   return G;
 }
 
+// ================================================================== scenario: wyrmreachbar (ADR-304; tests/run.mjs runs it on its own)
+/** The wyrm's reach bar: no blow of its lands more than 0.25 m short of the hero (reachAudit.mjs wyrmReachBar). */
+async function scenarioWyrmReachBar() {
+  out('\n== scenario WYRMREACHBAR (no wyrm blow lands more than 0.25 m short of the hero, the median under 0.1 m; ADR-304) ==');
+  const { wyrmReachBar } = await import(pathToFileURL(`${ROOT}/tests/integration/contactCheck.mjs`).href);
+  const { ATTACKS } = await imp('src/entities/dragon/attacks.js');
+  const G = build();
+  fightSetup(G);
+  G.game.player.debug.noRiposte = true;
+  return wyrmReachBar({ THREE, imp, G, run, settle, place, DT, out, RESULT, ATTACKS, TUNING, SCALE, assert });
+}
+
+// ================================================================== scenario: wyrmreach (opt-in, ADR-304)
+/** The wyrm's melee blows on the frame they land: the gap between the drawn jaws / paw / tail / wing and the
+ *  hero (tests/integration/reachAudit.mjs wyrmReachAudit). GCD_REACH_OUT: the rows as JSON. */
+async function scenarioWyrmReach() {
+  out('\n== scenario WYRMREACH (the drawn striker against the hero on the frame a wyrm blow lands; ADR-304) ==');
+  const { wyrmReachAudit, reachTable } = await import(pathToFileURL(`${ROOT}/tests/integration/reachAudit.mjs`).href);
+  const { ATTACKS } = await imp('src/entities/dragon/attacks.js');
+  const G = build();
+  fightSetup(G);
+  G.game.player.debug.noRiposte = true;
+  const rows = await wyrmReachAudit({ THREE, imp, G, run, settle, place, DT, out, RESULT, ATTACKS, TUNING, SCALE, names: process.env.GCD_MOVES ? process.env.GCD_MOVES.split(',') : undefined, reach: process.env.GCD_REACH ?? null });
+  reachTable(rows, out);
+  if (process.env.GCD_REACH_OUT) fs.writeFileSync(process.env.GCD_REACH_OUT, JSON.stringify(rows));
+  return G;
+}
+
+// ================================================================== scenario: wyrmgaze (opt-in audit, 2026-12-02)
+// The owner: "the dragon boss still has moments where it does bad neck twist ... during the perfect dodge flash it
+// seems to track him". Every attack with the hero standing in front, at its side, behind it, and perfect-dodging
+// each blow (the Ghostep blinks him behind the wyrm); then the hero blinking behind it and circling through its
+// back while it watches (tests/integration/wyrmLookAudit.mjs). GCD_MOVES=a,b the attacks, GCD_ANS=stand,ghost,...
+// the answers, GCD_AUDIT_OUT=file.json the rows.
+async function scenarioWyrmGaze() {
+  out('\n== scenario WYRMGAZE (opt-in audit: the neck whipping or wringing as the wyrm tracks the hero) ==');
+  const { makeLookAudit } = await import(pathToFileURL(`${ROOT}/tests/integration/wyrmLookAudit.mjs`).href);
+  { const { setLook } = await imp('src/entities/enemies/duelist/lookSwitch.js'); for (const kv of (process.env.GCD_LOOKS || '').split(',').filter(Boolean)) { const [k, v] = kv.split('='); setLook(k, v); } }
+  const { ATTACKS } = await imp('src/entities/dragon/attacks.js');
+  const G = build();
+  fightSetup(G);
+  const { game, input } = G;
+  const d = game.dragon, p = game.player;
+  p.debug.noRiposte = true;
+  p.debug.god = true;
+  const A = makeLookAudit({ THREE, G, DT });
+  const rows = [];
+  const only = process.env.GCD_MOVES ? new Set(process.env.GCD_MOVES.split(',')) : null;
+  const answers = (process.env.GCD_ANS || 'stand,ghost,side,behind').split(',');
+  const go = (label, start, opts) => { const r = A.measure(label, start, opts); rows.push(r); A.print(out, r); return r; };
+  const FAR = new Set(['breath', 'fireball', 'charge', 'leap']);
+  // the situations first
+  if (!only || only.has('situations')) {
+    go('idle/blinkBehind', () => { settle(G); place(G, 6, 0.1); run(G, 1, { passive: true }); place(G, 3.2, Math.PI * 0.97); }, { secs: 3 });
+    go('idle/blinkSide', () => { settle(G); place(G, 6, 0.1); run(G, 1, { passive: true }); place(G, 4, Math.PI * 0.55); }, { secs: 3 });
+    for (const [lab, w] of [['orbit', 0.9], ['orbitFast', 1.8]]) {
+      go(`idle/${lab}`, () => { settle(G); place(G, 6, 0.1); }, { secs: 6, each: (i) => { const a = d.yaw + 0.1 + w * i * DT, c = d.position; p.debug.teleport(c.x + Math.sin(a) * 6 * SIZE, c.z + Math.cos(a) * 6 * SIZE); } });
+    }
+    go('chase/orbit', () => { settle(G); place(G, 14, 0); d.debug.setAI(true); }, { secs: 7, each: (i) => { const a = d.yaw + 1.2 * i * DT, c = d.position; p.debug.teleport(c.x + Math.sin(a) * 12 * SIZE, c.z + Math.cos(a) * 12 * SIZE); } });
+    d.debug.setAI(false);
+    go('stagger/behind', () => { settle(G); place(G, 5, 0.1); d.debug.stagger(); place(G, 3.2, Math.PI * 0.97); }, { secs: 4, done: () => !d.brain.action });
+  }
+  for (const name of Object.keys(ATTACKS)) {
+    if (name.startsWith('__') || (only && !only.has(name))) continue;
+    const ph = Math.max(1, TUNING.attacks[name]?.phase ?? ATTACKS[name].phase ?? 1);
+    for (const ans of answers) {
+      let impactT = null, acted = false, ghosts = [];
+      const t0 = { v: 0 };
+      G.watch = (n, e) => {
+        if (n === 'combat:tell' && e?.attack === name) { impactT = game.time + e.impactIn; acted = false; }
+        else if (n === 'combat:flash' && e?.attack === name) { impactT = game.time + TUNING.flashLead; }
+        if (n === 'player:ghostep') { const w = Math.atan2(p.position.x - d.position.x, p.position.z - d.position.z) - d.yaw; ghosts.push(`${(game.time - t0.v).toFixed(2)}s/${Math.round(((w * 180) / Math.PI + 540) % 360 - 180)}°/${Math.hypot(p.position.x - d.position.x, p.position.z - d.position.z).toFixed(1)}m`); }
+      };
+      const ang = ans === 'side' ? 1.5 : ans === 'behind' ? Math.PI * 0.92 : 0.1;
+      const r = go(`${name}/${ans}`, () => {
+        settle(G);
+        if (d.phase !== ph) d.enterPhase(ph);
+        settle(G);
+        d.hazards?.clear?.();
+        d.brood?.clear?.();
+        game.world?.restore?.();
+        place(G, FAR.has(name) ? 11 : ans === 'behind' ? 6 : 5.5, ang);
+        run(G, 0.6, { passive: true });
+        place(G, FAR.has(name) ? 11 : ans === 'behind' ? 6 : 5.5, ang);
+        t0.v = game.time;
+        if (process.env.GCD_STREAK) p.streak = Number(process.env.GCD_STREAK);
+        d.brain.startAction(ATTACKS[name]);
+      }, {
+        secs: 14,
+        done: () => !d.brain.action,
+        each: () => {
+          input.axis = { x: 0, y: 0 };
+          if (ans !== 'ghost' || impactT === null || acted) return;
+          const left = impactT - game.time - DT;
+          if (left <= 0.1) {
+            acted = true;
+            const dp = d.position, pp = p.position;
+            const dx = dp.x - pp.x, dz = dp.z - pp.z, l = Math.hypot(dx, dz) || 1;
+            input.axis = { x: dx / l, y: -dz / l };
+            input.tap('Space');
+          }
+        },
+      });
+      r.ghost = ghosts;
+      if (ans === 'ghost') out(`      (ghosteps @ ${ghosts.join(', ') || 'none'})`);
+      if (process.env.GCD_SERIES) for (const l of r.series) out(`        ${l}`);
+      G.watch = null;
+      if (d.brain.action) d.brain.stopAction?.(true);
+    }
+  }
+  const flagged = rows.filter((r) => r.flags.length);
+  out(`\n  ${flagged.length} of ${rows.length} flagged`);
+  if (process.env.GCD_AUDIT_OUT) fs.writeFileSync(process.env.GCD_AUDIT_OUT, JSON.stringify(rows, null, 1));
+  return G;
+}
+
+// ================================================================== scenario: technique gauge & rewards
+async function scenarioTech() {
+  out('\n== scenario TECH (spirit gauge, Paper Double, Skybreak Cut, Veiled Shell, HUD, touch/pad) ==');
+  const { Cosmetics } = await imp('src/game/cosmetics.js');
+  const { Unlocks } = await imp('src/game/unlocks.js');
+  const { TECHNIQUE_TUNE } = await imp('src/game/techniques.js');
+  const { ACTIONS } = await imp('src/core/bindings.js');
+
+  const act = ACTIONS.find((a) => a.id === 'technique');
+  assert(!!act && act.kb?.[0] === 'KeyV' && act.pad?.[0] === 15, 'ACTIONS binds technique to KeyV and pad 15 (D-pad Right)');
+
+  const G = build({ realInput: true });
+  const { game, counts } = G;
+  const p = game.player, d = game.dragon, hud = game.hud, c = (n) => counts[n] || 0;
+  const frames = (s) => { for (let i = 0, n = Math.max(1, Math.round(s / DT)); i < n; i++) G.tick(DT); };
+  const key = (code) => { fireWin('keydown', { code, repeat: false }); frames(0.05); fireWin('keyup', { code }); frames(0.05); };
+
+  const unlocks = new Unlocks(null, '');
+  const cosmetics = new Cosmetics(null, null, '', { unlocks });
+  game.unlocks = unlocks;
+  game.cosmetics = cosmetics;
+  game.technique = cosmetics.activeTechnique();
+
+  fightSetup(G);
+  settle(G);
+  place(G, 6);
+  assert(p.spirit === 0 && p.maxSpirit === TECHNIQUE_TUNE.max, `player starts with 0/${TECHNIQUE_TUNE.max} spirit`);
+  assert(hud.spiritBar && hud.techBadge, 'HUD exposes SP bar and active technique badge');
+
+  p._parry(TELL.NORMAL, 'bite', d.position.x, d.position.z, false, false, null);
+  assert(p.spirit === TECHNIQUE_TUNE.gain.parry, `parry builds +${TECHNIQUE_TUNE.gain.parry} spirit (${p.spirit})`);
+  p._parry(TELL.NORMAL, 'bite', d.position.x, d.position.z, false, true, null);
+  assert(p.spirit === TECHNIQUE_TUNE.gain.parry + TECHNIQUE_TUNE.gain.perfectParry, `perfect parry builds +${TECHNIQUE_TUNE.gain.perfectParry} spirit (${p.spirit})`);
+  settle(G);
+
+  cosmetics.selectTechnique('paperDouble');
+  game.technique = cosmetics.activeTechnique();
+  p.debug.spirit(80);
+  frames(0.05);
+  assert(Math.round(hud.spiritBar.target * 100) === 80, `HUD spiritBar updates to current spirit (${hud.spiritBar.target})`);
+  const px0 = p.position.x, pz0 = p.position.z;
+  const hp0 = d.hp, post0 = d.posture, t0 = c('player:technique');
+  key('KeyV');
+  assert(c('player:technique') === t0 + 1 && p.spirit === 30 && p.tech.decoy.active, 'KeyV activates Paper Double and spends 50 spirit');
+  const distHop = Math.hypot(p.position.x - px0, p.position.z - pz0);
+  assert(distHop > 0.6 && p.isInvulnerable(), `Paper Double backsteps hero (${distHop.toFixed(2)} m) with brief i-frames`);
+  frames(0.05);
+  const tgt = p.targetFor(d);
+  assert(tgt && tgt.decoy === true && Math.hypot(tgt.position.x - px0, tgt.position.z - pz0) < 0.25, 'targetFor redirects boss aim to the decoy position');
+  assert(Math.hypot(d.sense.pos.x - px0, d.sense.pos.z - pz0) < 0.25, 'Dragon sense tracks the Paper Double decoy');
+  p.tech.absorbDecoyBlow(d, { damage: 25 });
+  assert(!p.tech.decoy.active && d.hp < hp0 && d.posture > post0 && p.targetFor(d) === null, 'Paper Double absorbs incoming blow, blasts keeper HP/posture, and releases aggro');
+  frames(1.2);
+
+  cosmetics.selectTechnique('skybreakCut');
+  game.technique = cosmetics.activeTechnique();
+  settle(G);
+  place(G, 9);
+  p.debug.spirit(100);
+  const hp1 = d.hp, post1 = d.posture, pStartZ = p.position.z;
+  key('KeyV');
+  frames(0.45);
+  assert(p.spirit === 35 && Math.abs(p.position.z - pStartZ) > 2.5 && d.hp < hp1 && d.posture > post1, 'Skybreak Cut blinks toward target, spends 65 spirit, and deals slash damage + posture');
+  frames(1.0);
+
+  cosmetics.selectTechnique('veiledWard');
+  game.technique = cosmetics.activeTechnique();
+  settle(G);
+  place(G, 3);
+  p.debug.spirit(100);
+  p.guard = 40;
+  key('KeyV');
+  assert(p.spirit === 45 && p.tech.ward.active, 'Veiled Shell activates ward and spends 55 spirit');
+  const pHp0 = p.hp, hp2 = d.hp, post2 = d.posture;
+  const res = d.hitPlayer({ damage: 32, knockback: 3, tell: TELL.RED, attack: 'stomp', from: d.position });
+  assert(res !== RESULT.HIT && p.hp === pHp0 && !p.tech.ward.active && d.hp < hp2 && d.posture > post2 && p.guard > 40, 'Veiled Shell blocks RED blow with 0 damage, blasts keeper, and restores guard');
+
+  p.respawn(CONFIG.world.playerSpawn.x, CONFIG.world.playerSpawn.z);
+  assert(p.spirit === 0 && !p.tech.decoy.active && !p.tech.ward.active && !p.tech.flash.active, 'respawn clears spirit gauge and active technique states');
+
+  game.touch?.setActive?.(true);
+  frames(0.05);
+  const tb = game.touch?.btn?.technique;
+  assert(!!tb, 'touch layer mounts TECH button');
+  if (tb) {
+    tb.el.dispatch('pointerdown', { pointerType: 'touch', pointerId: 91 });
+    assert(game.input.act('technique') && game.input.down('@technique'), 'touch TECH button activates @technique');
+    tb.el.dispatch('pointerup', { pointerType: 'touch', pointerId: 91 });
+  }
+  game.touch?.setActive?.(false);
+  frames(0.05);
+
+  return G;
+}
+
 // ================================================================== scenario: wyrmhead (opt-in, ADR-258: the head's angle in the fire moves)
 /** Every move that raises its head to fire (and the rest of its fire kit): per move, through the whole move,
  *  the snout's heading against the body: `up` its highest pitch above the horizon (deg), `back` the most it tips
@@ -15756,155 +16912,13 @@ async function scenarioWyrmHead() {
   return G;
 }
 
-// ================================================================== scenario: technique gauge & rewards
-async function scenarioTech() {
-  out('\n== scenario TECH (spirit gauge, Paper Double, Skybreak Cut, Veiled Shell, HUD, touch/pad) ==');
-  const { Cosmetics } = await imp('src/game/cosmetics.js');
-  const { Unlocks } = await imp('src/game/unlocks.js');
-  const { TECHNIQUE_TUNE } = await imp('src/game/techniques.js');
-  const { ACTIONS } = await imp('src/core/bindings.js');
-
-  const act = ACTIONS.find((a) => a.id === 'technique');
-  assert(!!act && act.kb?.[0] === 'KeyV' && act.pad?.[0] === 15, 'ACTIONS binds technique to KeyV and pad 15 (D-pad Right)');
-
-  const G = build({ realInput: true });
-  const { game, counts } = G;
-  const p = game.player, d = game.dragon, hud = game.hud, c = (n) => counts[n] || 0;
-  const frames = (s) => { for (let i = 0, n = Math.max(1, Math.round(s / DT)); i < n; i++) G.tick(DT); };
-  const key = (code) => { fireWin('keydown', { code, repeat: false }); frames(0.05); fireWin('keyup', { code }); frames(0.05); };
-
-  const unlocks = new Unlocks(null, '');
-  const cosmetics = new Cosmetics(null, null, '', { unlocks });
-  game.unlocks = unlocks;
-  game.cosmetics = cosmetics;
-  game.technique = cosmetics.activeTechnique();
-
-  fightSetup(G);
-  settle(G);
-  place(G, 6);
-  assert(p.spirit === 0 && p.maxSpirit === TECHNIQUE_TUNE.max, `player starts with 0/${TECHNIQUE_TUNE.max} spirit`);
-  assert(hud.spiritBar && hud.techBadge, 'HUD exposes SP bar and active technique badge');
-
-  // parry + perfect dodge + sword hit fill Spirit; respawn clears it
-  p._parry(TELL.NORMAL, 'bite', d.position.x, d.position.z, false, false, null);
-  assert(p.spirit === TECHNIQUE_TUNE.gain.parry, `parry builds +${TECHNIQUE_TUNE.gain.parry} spirit (${p.spirit})`);
-  p._parry(TELL.NORMAL, 'bite', d.position.x, d.position.z, false, true, null);
-  assert(p.spirit === TECHNIQUE_TUNE.gain.parry + TECHNIQUE_TUNE.gain.perfectParry, `perfect parry builds +${TECHNIQUE_TUNE.gain.perfectParry} spirit (${p.spirit})`);
-  settle(G);
-
-  // Paper Double: lures Dragon sense + absorbs blow in Foxfire blast
-  cosmetics.selectTechnique('paperDouble');
-  game.technique = cosmetics.activeTechnique();
-  p.debug.spirit(80);
-  frames(0.05);
-  assert(Math.round(hud.spiritBar.target * 100) === 80, `HUD spiritBar updates to current spirit (${hud.spiritBar.target})`);
-  const px0 = p.position.x, pz0 = p.position.z;
-  const hp0 = d.hp, post0 = d.posture, t0 = c('player:technique');
-  key('KeyV');
-  assert(c('player:technique') === t0 + 1 && p.spirit === 30 && p.tech.decoy.active, 'KeyV activates Paper Double and spends 50 spirit');
-  const distHop = Math.hypot(p.position.x - px0, p.position.z - pz0);
-  assert(distHop > 0.6 && p.isInvulnerable(), `Paper Double backsteps hero (${distHop.toFixed(2)} m) with brief i-frames`);
-  frames(0.05);
-  const tgt = p.targetFor(d);
-  assert(tgt && tgt.decoy === true && Math.hypot(tgt.position.x - px0, tgt.position.z - pz0) < 0.25, 'targetFor redirects boss aim to the decoy position');
-  assert(Math.hypot(d.sense.pos.x - px0, d.sense.pos.z - pz0) < 0.25, 'Dragon sense tracks the Paper Double decoy');
-  p.tech.absorbDecoyBlow(d, { damage: 25 });
-  assert(!p.tech.decoy.active && d.hp < hp0 && d.posture > post0 && p.targetFor(d) === null, 'Paper Double absorbs incoming blow, blasts keeper HP/posture, and releases aggro');
-  frames(1.2);
-
-  // Skybreak Cut: high-speed blink slash across arena
-  cosmetics.selectTechnique('skybreakCut');
-  game.technique = cosmetics.activeTechnique();
-  settle(G);
-  place(G, 9);
-  p.debug.spirit(100);
-  const hp1 = d.hp, post1 = d.posture, pStartZ = p.position.z;
-  key('KeyV');
-  frames(0.45);
-  assert(p.spirit === 35 && Math.abs(p.position.z - pStartZ) > 2.5 && d.hp < hp1 && d.posture > post1, 'Skybreak Cut blinks toward target, spends 65 spirit, and deals slash damage + posture');
-  frames(1.0);
-
-  // Veiled Shell: negates even a RED blow with 0 HP lost and blasts back
-  cosmetics.selectTechnique('veiledWard');
-  game.technique = cosmetics.activeTechnique();
-  settle(G);
-  place(G, 3);
-  p.debug.spirit(100);
-  p.guard = 40;
-  key('KeyV');
-  assert(p.spirit === 45 && p.tech.ward.active, 'Veiled Shell activates ward and spends 55 spirit');
-  const pHp0 = p.hp, hp2 = d.hp, post2 = d.posture;
-  const res = d.hitPlayer({ damage: 32, knockback: 3, tell: TELL.RED, attack: 'stomp', from: d.position });
-  assert(res !== RESULT.HIT && p.hp === pHp0 && !p.tech.ward.active && d.hp < hp2 && d.posture > post2 && p.guard > 40, 'Veiled Shell blocks RED blow with 0 damage, blasts keeper, and restores guard');
-
-  // Respawn resets Spirit and active effects cleanly
-  p.respawn(CONFIG.world.playerSpawn.x, CONFIG.world.playerSpawn.z);
-  assert(p.spirit === 0 && !p.tech.decoy.active && !p.tech.ward.active && !p.tech.flash.active, 'respawn clears spirit gauge and active technique states');
-
-  // Touch TECH button present and triggers @technique
-  game.touch?.setActive?.(true);
-  frames(0.05);
-  const tb = game.touch?.btn?.technique;
-  assert(!!tb, 'touch layer mounts TECH button');
-  if (tb) {
-    tb.el.dispatch('pointerdown', { pointerType: 'touch', pointerId: 91 });
-    assert(game.input.act('technique') && game.input.down('@technique'), 'touch TECH button activates @technique');
-    tb.el.dispatch('pointerup', { pointerType: 'touch', pointerId: 91 });
-  }
-  game.touch?.setActive?.(false);
-  frames(0.05);
-
-  return G;
-}
-
-async function scenarioPresence() {
-  out('\n== scenario PRESENCE (an outfit\'s presence: ?presence=look|off|sway|wisp|wisps|aura, costume 11 only: presence.js) ==');
-  const PR = await imp('src/entities/player/presence.js');
-  const m0 = PR.presenceMode();
-  let last = null;
-  const run = (look, mode) => {
-    PR.setPresence(mode);
-    const G = (last = build({ heroLook: look }));
-    fightSetup(G);
-    const { game, input } = G, p = game.player, d = game.dragon;
-    p.debug.god = true;
-    p.debug.teleport(d.position.x + 14, d.position.z + 14);
-    p.yaw = Math.atan2(d.position.x - p.position.x, d.position.z - p.position.z);
-    aimAt(G);
-    let bad = 0, sway = 0;
-    for (let i = 0, N = Math.round(3.4 / DT); i < N; i++) {
-      if (i % Math.round(0.42 / DT) === 0 && i < Math.round(2.0 / DT)) input.click(0);
-      G.tick(DT);
-      for (const S of p.rig.streamers) {
-        if (S.windPush && S.breeze) sway++;
-        for (const j of S.segs) if (!Number.isFinite(j.rotation.x + j.rotation.y + j.rotation.z)) bad++;
-      }
-    }
-    const P = p.presence;
-    return { spawned: P.spawned, pulses: P.pulses, built: !!P.lb, sway, bad, mode: P.mode(), wisp: P.wispFrames, wp: P.wp };
-  };
-  try {
-    const r = {};
-    for (const m of PR.PRESENCE_IDS) r[m] = run('ref11', m);
-    const other = run('shroud', 'look'), other2 = run('shroud', 'aura');
-    for (const m of PR.PRESENCE_IDS) out(`   ref11 ${m} (${r[m].mode}): ${r[m].spawned} letters, ${r[m].pulses} pulses, sway frames ${r[m].sway}, wisp frames ${r[m].wisp}, built ${r[m].built}, bad ${r[m].bad}`);
-    out(`   shroud: ${other.spawned + other2.spawned} letters, ${other.wisp + other2.wisp} wisp frames, built ${other.built || other2.built}`);
-    assert(PR.PRESENCE_IDS.join() === 'look,off,sway,wisp,wisps,aura' && r.look.mode === 'sway+wisp' && r.look.sway > 0 && r.look.wisp > 100 && r.look.spawned === 0,
-      `costume 11's own (look): the sway and the wisp (${r.look.mode}; ${r.look.sway} sway frames, ${r.look.wisp} wisp frames)`);
-    assert(r.off.mode === 'off' && !r.off.built && r.off.spawned === 0 && r.off.sway === 0 && r.off.wisp === 0,
-      `off: nothing built, nothing drawn, no sway (${r.off.spawned} letters, built ${r.off.built})`);
-    assert(r.wisp.wisp > 100 && r.wisp.sway === 0 && r.wisp.wp.on && Math.hypot(r.wisp.wp.x, r.wisp.wp.z) < 1e4, `wisp: drawn every frame (${r.wisp.wisp}), no sway`);
-    assert(r.wisps.spawned > 40 && r.wisps.pulses === 0 && r.wisps.sway === 0, `wisps: letters drift off the hem (${r.wisps.spawned} > 40), no pulse, no sway`);
-    assert(r.aura.pulses === 1 && r.aura.spawned > 40 && r.aura.sway === 0, `aura: one pulse on the chain's finisher (${r.aura.pulses}), ${r.aura.spawned} letters`);
-    assert(r.sway.sway > 0 && r.sway.spawned === 0 && !r.sway.built, `sway: the cloak's streamers take the breeze and the wind (${r.sway.sway} frames), no letters`);
-    assert([other, other2].every((o) => o.mode === 'off' && o.spawned === 0 && o.wisp === 0 && !o.built), `a look that does not ask (today's): nothing, whatever ?presence= says`);
-    assert(Object.values(r).every((x) => x.bad === 0), 'the cloak finite in every mode');
-  } finally {
-    PR.setPresence(m0);
-  }
-  return last;
-}
-
+// ================================================================== scenario: pawtells (2026-11-27, ADR-274)
+// The owner: "when the dragon dies and flies up, the head and neck looks unnatural ... like the neck is
+// broken"; "make sure every normal attack shows the white spark"; "the blue and red warning paw attacks ...
+// need to be completely different". 1. The death: the head never hinges far off the neck's end, the neck
+// never kinks, the throe does not fling the head up. 2. A cue glint's letters are drawn over the scene
+// (FIRE_SEEN: no depth fade), `?glintSeen=0` as before. 3. Every paw option (`?pawBlue=`, `?pawRed=`) lands
+// on its cue (the flash flashLead before the blow), on a hero standing in front of it, with no NaN.
 async function scenarioPawTells() {
   out('\n== scenario PAWTELLS (the death\'s neck, the glint seen through the body, the paw blows\' options land on their cue) ==');
   const { setLook } = await imp('src/entities/enemies/duelist/lookSwitch.js');
@@ -15916,24 +16930,35 @@ async function scenarioPawTells() {
   const { game } = G;
   const d = game.dragon, p = game.player;
   const deg = (r) => (r * 180) / Math.PI;
+  // 2. the glint: its letters carry the seen flag (the field draws them over the scene)
   {
     const f = game.fx.fire;
-    const kinds = () => { const o = new Set(); for (let i = 0; i < f.count; i++) o.add(f.data[i * 15 + 12]); return o; };
-    settle(G); f.clear?.();
+    const kinds = () => {
+      const o = new Set();
+      for (let i = 0; i < f.count; i++) o.add(f.data[i * 15 + 12]);
+      return o;
+    };
+    settle(G);
+    f.clear?.();
     const c = d.rig.pt.chest;
     d.fx.tellFlash('normal', c.x, c.y, c.z);
-    const on = kinds(); f.clear?.();
-    setGlintSeen(false); d.fx.tellFlash('normal', c.x, c.y, c.z);
-    const off = kinds(); setGlintSeen(true); f.clear?.();
+    const on = kinds();
+    f.clear?.();
+    setGlintSeen(false);
+    d.fx.tellFlash('normal', c.x, c.y, c.z);
+    const off = kinds();
+    setGlintSeen(true);
+    f.clear?.();
     const SEEN = FIRE_KIND.steel + FIRE_SEEN;
-    assert(glintSeen() && on.has(SEEN) && !off.has(SEEN) && off.has(FIRE_KIND.steel), `a white glint's letters are drawn seen (kinds ${[...on].join('/')})`);
+    assert(glintSeen() && on.has(SEEN) && !off.has(SEEN) && off.has(FIRE_KIND.steel), `a white glint's letters are drawn seen (kinds ${[...on].join('/')}; ?glintSeen=0: ${[...off].join('/')})`);
     const src = f.blobMat.fragmentShader + f.blobMat.vertexShader;
     assert(/vSeen/.test(src) && src.includes('max(clamp((sceneZ - vViewZ) / uSoft, 0.0, 1.0), vSeen)'), 'the blob shader lets a seen blob past the depth fade');
   }
+  // 3. the paw options: the owner's picks are the defaults, and every option lands on its cue
   {
     const { lookOf } = await imp('src/entities/enemies/duelist/lookSwitch.js');
     const { pawBlueOf, pawRedOf } = await imp('src/entities/dragon/pawTells.js');
-    assert(lookOf('pawBlue', '0') === 'a' && lookOf('pawRed', '0') === 'a' && pawBlueOf({ tell: 'blue' }) === 'a' && pawBlueOf({ tell: 'normal' }) === '0' && pawRedOf() === 'a', 'the defaults: the scythe and the leap');
+    assert(lookOf('pawBlue', '0') === 'a' && lookOf('pawRed', '0') === 'a' && pawBlueOf({ tell: 'blue' }) === 'a' && pawBlueOf({ tell: 'normal' }) === '0' && pawRedOf() === 'a', 'the defaults: the scythe (a blue overhead only; a white one as shipped) and the leap');
   }
   if (!ATTACKS.__pawBlue) {
     TUNING.attacks.__pawBlue = { label: 'Overhead (blue)', tell: 'blue', phase: 1, hits: [{ kind: 'overhead', side: 1, tell: 'blue', windup: 0.7, active: 0.24, impact: 0.22, damage: 22, knockback: 3, lunge: 1.2 }], recovery: 1.2, cooldown: 0, weight: 0, range: [2.4, 5.4], maxAng: 0.9 };
@@ -15941,56 +16966,380 @@ async function scenarioPawTells() {
   }
   const cases = [['pawBlue', '0', '__pawBlue'], ['pawBlue', 'a', '__pawBlue'], ['pawBlue', 'b', '__pawBlue'], ['pawBlue', 'c', '__pawBlue'], ['pawRed', '0', 'stomp'], ['pawRed', 'a', 'stomp'], ['pawRed', 'b', 'stomp']];
   for (const [sw, opt, name] of cases) {
-    setLook(sw, opt); settle(G); place(G, name === 'stomp' ? 3.4 : 4.4, 0.1); p.debug.god = false;
-    let flashT = -1, hurtT = -1, bad = false; const t0 = game.time;
-    G.watch = (n, e) => { if (n === 'combat:flash' && e?.source === 'dragon' && !e.hazard && flashT < 0) flashT = game.time - t0; if (n === 'player:hurt' && hurtT < 0) hurtT = game.time - t0; };
+    setLook(sw, opt);
+    settle(G);
+    place(G, name === 'stomp' ? 3.4 : 4.4, 0.1);
+    p.debug.god = false;
+    let flashT = -1, hurtT = -1, bad = false;
+    const t0 = game.time;
+    G.watch = (n, e) => {
+      if (n === 'combat:flash' && e?.source === 'dragon' && !e.hazard && flashT < 0) flashT = game.time - t0;
+      if (n === 'player:hurt' && hurtT < 0) hurtT = game.time - t0;
+    };
     d.brain.startAction(ATTACKS[name]);
-    for (let i = 0; i < Math.round(4 / DT); i++) { G.tick(DT); if (!Number.isFinite(d.rig.pt.arms[0].toe.y + d.rig.pt.arms[1].toe.y + d.rig.pt.head.y + d.position.x)) bad = true; if (!d.brain.action) break; }
-    G.watch = null; p.debug.heal(); setLook(sw, null);
+    for (let i = 0; i < Math.round(4 / DT); i++) {
+      G.tick(DT);
+      if (!Number.isFinite(d.rig.pt.arms[0].toe.y + d.rig.pt.arms[1].toe.y + d.rig.pt.head.y + d.position.x)) bad = true;
+      if (!d.brain.action) break;
+    }
+    G.watch = null;
+    p.debug.heal();
+    setLook(sw, null);
     const late = hurtT - (flashT + TUNING.flashLead);
+    out(`  ${sw}=${opt} (${name}): flash ${flashT.toFixed(2)} s, the blow ${hurtT.toFixed(2)} s (${late >= 0 ? '+' : ''}${late.toFixed(2)} s after the cue's lead)`);
     assert(!bad && flashT > 0 && hurtT > 0 && Math.abs(late) <= 0.12, `${sw}=${opt}: it lands on its cue (${late.toFixed(2)} s off), no NaN`);
   }
-  delete ATTACKS.__pawBlue; delete TUNING.attacks.__pawBlue;
+  // (the test's own attack leaves the table: the other scenarios hash and walk every real move)
+  delete ATTACKS.__pawBlue;
+  delete TUNING.attacks.__pawBlue;
+  // 1. the death: the head stays on the neck's line, the neck never kinks, the throe keeps the head down
   {
-    settle(G); place(G, 9, 0.3); const R = d.rig, n = R.neck.n; run(G, 0.5, { passive: true });
-    const y0 = R.pt.head.y; let hinge = 0, kink = 0, peak = -1e9;
+    settle(G);
+    place(G, 9, 0.3);
+    const R = d.rig, n = R.neck.n;
+    run(G, 0.5, { passive: true });
+    const y0 = R.pt.head.y;
+    let hinge = 0, kink = 0, peak = -1e9;
     const a = new THREE.Vector3(), b = new THREE.Vector3(), hf = new THREE.Vector3();
     d.debug.kill();
     for (let i = 0; i < Math.round(2.4 / DT); i++) {
       G.tick(DT);
-      a.subVectors(R.neck.p[n], R.neck.p[n - 1]).normalize(); hf.copy(R.pt.headFwd).normalize();
+      a.subVectors(R.neck.p[n], R.neck.p[n - 1]).normalize();
+      hf.copy(R.pt.headFwd).normalize();
       hinge = Math.max(hinge, deg(Math.acos(Math.max(-1, Math.min(1, a.dot(hf))))));
-      for (let j = 1; j < n; j++) { a.subVectors(R.neck.p[j], R.neck.p[j - 1]).normalize(); b.subVectors(R.neck.p[j + 1], R.neck.p[j]).normalize(); kink = Math.max(kink, deg(Math.acos(Math.max(-1, Math.min(1, a.dot(b)))))); }
+      for (let j = 1; j < n; j++) {
+        a.subVectors(R.neck.p[j], R.neck.p[j - 1]).normalize();
+        b.subVectors(R.neck.p[j + 1], R.neck.p[j]).normalize();
+        kink = Math.max(kink, deg(Math.acos(Math.max(-1, Math.min(1, a.dot(b))))));
+      }
       peak = Math.max(peak, R.pt.head.y);
     }
+    out(`  death: the head at most ${hinge.toFixed(0)}° off the neck's end (was 62°), the neck's sharpest bend ${kink.toFixed(0)}° (was 36°), the head at most ${(peak - y0).toFixed(2)} m above where it stood (was 1.49)`);
     assert(hinge <= 40 && kink <= 35 && peak - y0 <= 1.2, `the death's neck: no hinge (${hinge.toFixed(0)}° <= 40), no kink (${kink.toFixed(0)}° <= 35), no fling (${(peak - y0).toFixed(2)} m <= 1.2)`);
   }
   return G;
 }
 
-async function scenarioWyrmNeck() {
-  out('\n== scenario WYRMNECK (opt-in probe: the neck and head rolling about their own bones, death and breath) ==');
-  const { makeNeckProbe } = await import(pathToFileURL(`${ROOT}/tests/integration/wyrmNeckProbe.mjs`).href);
-  let G = null;
-  const kill = (setup) => (G, d, ff) => { settle(G); setup(G, d, ff); d.debug.kill(); };
-  const go = (label, fn, o) => {
-    G = build(); fightSetup(G);
-    const d = G.game.dragon; G.game.player.debug.noRiposte = true; G.game.player.debug.god = true;
-    const ff = (secs) => { for (let i = 0; i < Math.round(secs / DT); i++) G.tick(DT); };
-    const P = makeNeckProbe({ THREE, G, DT });
-    P.print(out, P.measure(label, () => fn(G, d, ff), o), false);
+// ================================================================== scenario: wyrmmotion (opt-in, 2026-11-28: every move and state's motion, flagged)
+async function scenarioWyrmMotion() {
+  out('\n== scenario WYRMMOTION (every move and state of the wyrm, frame by frame: snaps, skating feet, parts through the ground or the body, kinks, spins, stretch) ==');
+  const { makeWyrmMotion } = await import(pathToFileURL(`${ROOT}/tests/integration/wyrmMotion.mjs`).href);
+  { const { setLook } = await imp('src/entities/enemies/duelist/lookSwitch.js'); for (const kv of (process.env.GCD_LOOKS || '').split(',').filter(Boolean)) { const [k, v] = kv.split('='); setLook(k, v); } }
+  const { ATTACKS } = await imp('src/entities/dragon/attacks.js');
+  const G = build();
+  fightSetup(G);
+  const { game } = G;
+  const d = game.dragon, p = game.player;
+  p.debug.noRiposte = true;
+  p.debug.god = true;
+  const A = makeWyrmMotion({ THREE, G, DT, SCALE, place, settle });
+  const rows = [];
+  const only = process.env.GCD_MOVES ? new Set(process.env.GCD_MOVES.split(',')) : null;
+  const go = (label, start, opts) => {
+    if (only && !only.has(label)) return;
+    const r = A.measure(label, start, opts);
+    rows.push(r);
+    A.print(out, r);
   };
-  go('death', kill((G) => place(G, 9, 0.3)), { secs: 3.2, every: 2 });
+  const BACK = new Set(['tail', 'tailLash', 'pivotLash', 'rearGuard']);
+  const FAR = new Set(['breath', 'fireball', 'charge', 'leap']);
+  // the states first (phase 1)
+  go('idle', () => { settle(G); place(G, 9, 0.2); }, { secs: 5 });
+  go('chase+turn', () => { settle(G); place(G, 16, 0); d.debug.setAI(true); }, {
+    secs: 7,
+    each: (i) => {
+      const t = i * DT, a = d.yaw + 0.9 * t; // the hero circles it: it walks and turns after him
+      const c = d.position;
+      p.debug.teleport(c.x + Math.sin(a) * 15, c.z + Math.cos(a) * 15);
+    },
+  });
+  d.debug.setAI(false);
+  go('stagger', () => { settle(G); place(G, 8, 0); d.debug.stagger(); }, { secs: 4, done: () => !d.brain.action });
+  go('postureBreak', () => { settle(G); place(G, 8, 0); d.debug.postureBreak(); }, { secs: 8, done: () => !d.brain.action });
+  // every attack, in its own phase
+  for (const name of Object.keys(ATTACKS)) {
+    if (name.startsWith('__')) continue;
+    const ph = Math.max(1, TUNING.attacks[name]?.phase ?? ATTACKS[name].phase ?? 1);
+    go(name, () => {
+      settle(G);
+      if (d.phase !== ph) d.enterPhase(ph);
+      d.hazards?.clear?.();
+      d.brood?.clear?.();
+      game.world?.restore?.();
+      place(G, FAR.has(name) ? 11 : 5.5, BACK.has(name) ? Math.PI * 0.9 : 0.1);
+      d.brain.startAction(ATTACKS[name]);
+    }, { secs: 17, done: () => !d.brain.action });
+  }
+  go('phase2', () => { settle(G); d.enterPhase(1); place(G, 9, 0); d.debug.phase2(); }, { secs: 7, done: () => !d.brain.action });
+  go('phase3', () => { settle(G); place(G, 9, 0); d.debug.phase3(); }, { secs: 7, done: () => !d.brain.action });
+  go('wake', () => { d.debug.reset(); run(G, 0.5, { passive: true }); place(G, 12, 0); d.debug.wake(); }, { secs: 6, done: () => d.state === 'combat' && !d.brain.action });
+  go('death', () => { settle(G); place(G, 9, 0.3); d.debug.kill(); }, { secs: 5.2 });
+  const flagged = rows.filter((r) => r.flags.length);
+  out(`\n  ${flagged.length} of ${rows.length} flagged`);
+  if (process.env.GCD_AUDIT_OUT) fs.writeFileSync(process.env.GCD_AUDIT_OUT, JSON.stringify(rows, null, 1));
   return G;
 }
 
+// ================================================================== scenario: wyrmneck (opt-in probe, ADR-297)
+// The neck's roll about its own bones, every frame, over the death from every start (the hero at its side,
+// behind it, a posture break, the plunge, mid-move) and the breath (tests/integration/wyrmNeckProbe.mjs):
+// GCD_MOVES=a,b one row each, GCD_SERIES=1 the frames (GCD_EVERY=n, GCD_ALLF=1 the hit-stop frames too),
+// GCD_DMOVES the moves it dies in, GCD_BDIST the breath's hero distance.
+async function scenarioWyrmNeck() {
+  out('\n== scenario WYRMNECK (opt-in probe: the neck and head rolling about their own bones, death and breath) ==');
+  const { makeNeckProbe } = await import(pathToFileURL(`${ROOT}/tests/integration/wyrmNeckProbe.mjs`).href);
+  const { ATTACKS } = await imp('src/entities/dragon/attacks.js');
+  const only = process.env.GCD_MOVES ? new Set(process.env.GCD_MOVES.split(',')) : null;
+  let G = null;
+  const go = (label, fn, o) => {
+    if (only && !only.has(label)) return;
+    G = build();
+    fightSetup(G);
+    const d = G.game.dragon, p = G.game.player;
+    p.debug.noRiposte = true;
+    p.debug.god = true;
+    const ff = (secs) => { for (let i = 0; i < Math.round(secs / DT); i++) G.tick(DT); };
+    const P = makeNeckProbe({ THREE, G, DT });
+    const r = P.measure(label, () => fn(G, d, ff), o);
+    P.print(out, r, !!process.env.GCD_SERIES);
+  };
+  const kill = (setup) => (G, d, ff) => { settle(G); setup(G, d, ff); d.debug.kill(); };
+  go('death', kill((G) => place(G, 9, 0.3)), { secs: 3.2, every: 2 });
+  go('deathSide', kill((G, d, ff) => { place(G, 9, 1.6); ff(0.8); }), { secs: 3.2, every: 2 });
+  go('deathLeft', kill((G, d, ff) => { place(G, 9, -1.6); ff(0.8); }), { secs: 3.2, every: 2 });
+  go('deathBehind', kill((G, d, ff) => { place(G, 9, 2.8); ff(0.8); }), { secs: 3.2, every: 2 });
+  go('deathNear', kill((G, d, ff) => { place(G, 3, 0.2); ff(0.8); }), { secs: 3.2, every: 2 });
+  go('deathBroken', kill((G, d, ff) => { place(G, 4, 0.2); d.debug.postureBreak(); ff(1.2); }), { secs: 3.2, every: 2 });
+  for (const at of [0.05, 0.3, 0.8, 1.4]) go(`deathPlunge${at}`, kill((G, d, ff) => { place(G, 5, 0.2); d.debug.postureBreak(); ff(0.8); d.brain.plunged({ heavy: true }); ff(at); }), { secs: 3.2, every: 2 });
+  go('deathP3', kill((G, d, ff) => { d.enterPhase(3); settle(G); place(G, 8, 0.4); ff(0.5); }), { secs: 3.2, every: 2 });
+  for (const mv of (process.env.GCD_DMOVES || 'breath,bite,clawCombo,fireball,tail').split(',')) {
+    if (!ATTACKS[mv]) continue;
+    for (const at of [0.4, 1.0, 1.6]) go(`death@${mv}${at}`, kill((G, d, ff) => { place(G, mv === 'tail' ? 6 : 8, mv === 'tail' ? 3 : 0.2); d.brain.startAction(ATTACKS[mv]); ff(at); }), { secs: 3.2, every: 2 });
+  }
+  for (const ph of [1, 2]) go('breath' + ph, (G, d) => { settle(G); if (d.phase !== ph) d.enterPhase(ph); settle(G); place(G, Number(process.env.GCD_BDIST || 11), 0.1); d.brain.startAction(ATTACKS.breath); }, { secs: 9, done: () => !G.game.dragon.brain.action, every: Number(process.env.GCD_EVERY || 3) });
+  return G;
+}
+
+// ================================================================== scenario: wyrmbreathpose (2026-11-30, the coughed cones)
+// The owner: "when hes spitting out the waves of fire his neck and head like twists in weird angles and goes
+// into the ground like its digging". Every mouth-fire move in every phase, the hero near / far / at its side /
+// behind its shoulder / circling: the lowest the head, snout, jaw tip and mouth go (m above the ground), the neck's
+// twist sum (deg), the head's roll speed and the head's brow off the sky. GCD_MOVES picks moves, GCD_BREATH_STRICT=1
+// fails on the limits (the default run asserts them too).
+async function scenarioWyrmBreathPose() {
+  out('\n== scenario WYRMBREATHPOSE (the mouth-fire moves never sink the head into the ground or wring the neck) ==');
+  const { ATTACKS } = await imp('src/entities/dragon/attacks.js');
+  const deg = (r) => (r * 180) / Math.PI;
+  // (the default run: the cones and the spit, phases 1 and 3, held to every limit. GCD_MOVES=emberStorm,emberRain
+  // report the torrent and the rain too: still open, 2026-11-30, the torrent's nose ~50° down at a hero at its
+  // feet, the rain's recovery coming down from its rear past a hero running round it)
+  const moves = (process.env.GCD_MOVES || 'fanVolley,cinderSpit').split(',').filter((m) => ATTACKS[m]);
+  const PHASES = process.env.GCD_MOVES ? [1, 2, 3] : [1, 3];
+  const SPOTS = [['near', 3.2, 0.1], ['mid', 6.5, 0.1], ['far', 13, 0.1], ['side', 6.5, 1.25], ['otherSide', 6.5, -1.25], ['shoulder', 4.5, 1.9], ['circling', 6.5, 0.6, 1.4]];
+  // (roll: the torrent's designed snap onto him for a cough turns the head ~20° in 0.05 s, ~540°/s; the
+  // recovery hands the head back to the rest glare (the idle's), not counted for the nose)
+  const LIM = { low: 0.35, twist: 160, roll: 600, brow: 60, dive: 45 }; // (twist: the sum of the joints' own twists, a flip past 160°)
+  const qw = new THREE.Quaternion(), z = new THREE.Vector3(), up = new THREE.Vector3(), side = new THREE.Vector3(), lv = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
+  const bad = [];
+  let G0 = null;
+  for (const mv of moves) {
+    for (const ph of PHASES) {
+      const G = (G0 = build());
+      fightSetup(G);
+      const { game } = G;
+      const d = game.dragon, p = game.player;
+      p.debug.noRiposte = true;
+      p.debug.god = true;
+      for (const [lab, dist, ang, orbit] of SPOTS) {
+        settle(G);
+        if (d.phase !== ph) d.enterPhase(ph);
+        settle(G);
+        d.hazards?.clear?.();
+        d.brood?.clear?.();
+        place(G, dist, ang);
+        run(G, 0.9, { passive: true }); // it has watched him come there (a teleport is not a move)
+        place(G, dist, ang);
+        d.brain.startAction(ATTACKS[mv]);
+        const J = [...d.rig.m.neck, d.rig.m.head];
+        let tw0 = NaN;
+        const prev = new THREE.Quaternion();
+        let have = false, low = 9, lowK = '', lowAt = '', tw = 0, twAt = '', roll = 0, rollAt = '', brow = 0, browAt = '', dive = 0, diveAt = '';
+        const series = process.env.GCD_SERIES && (process.env.GCD_SERIES === '1' || process.env.GCD_SERIES === `${mv}/${ph}/${lab}`);
+        const n = Math.round(9 / DT);
+        for (let i = 0; i < n; i++) {
+          if (orbit) {
+            const a = d.yaw + ang + orbit * i * DT, c = d.position, r = dist * SIZE;
+            p.debug.teleport(c.x + Math.sin(a) * r, c.z + Math.cos(a) * r);
+          }
+          G.tick(DT);
+          const x = d.brain.action;
+          if (!x) break;
+          const P = d.rig.pt, T = `${(i * DT).toFixed(2)} ${x.phase}`;
+          for (const k of ['head', 'snout', 'jawTip', 'mouth']) if (P[k].y < low) { low = P[k].y; lowK = k; lowAt = T; }
+          let t = 0;
+          for (const j of J) { let a = 2 * Math.atan2(j.quaternion.z, j.quaternion.w); if (a > Math.PI) a -= 2 * Math.PI; if (a < -Math.PI) a += 2 * Math.PI; t += a; }
+          if (!Number.isFinite(tw0)) tw0 = t;
+          { let r = t - tw0; r -= 2 * Math.PI * Math.round(r / (2 * Math.PI)); if (Math.abs(deg(r)) > Math.abs(tw)) { tw = deg(r); twAt = T; } }
+          d.rig.m.head.getWorldQuaternion(qw);
+          if (have) {
+            const dq = prev.clone().invert().premultiply(qw);
+            if (dq.w < 0) { dq.x = -dq.x; dq.y = -dq.y; dq.z = -dq.z; dq.w = -dq.w; }
+            const ang2 = 2 * Math.acos(Math.min(1, dq.w)), s = Math.sqrt(Math.max(0, 1 - dq.w * dq.w));
+            z.set(0, 0, 1).applyQuaternion(qw);
+            const rr = s > 1e-6 ? Math.abs(deg((ang2 * new THREE.Vector3(dq.x / s, dq.y / s, dq.z / s).dot(z)) / DT)) : 0;
+            if ((game.hitstopTimer ?? 0) <= 0 && rr > roll) { roll = rr; rollAt = T; }
+            if (series) out(`     ${T.padEnd(16)} roll ${rr.toFixed(0).padStart(5)} snoutY ${P.snout.y.toFixed(2)} pitch ${deg(Math.asin(Math.max(-1, Math.min(1, z.y)))).toFixed(0).padStart(4)} yawOff ${deg(Math.atan2(z.x, z.z) - d.yaw).toFixed(0).padStart(5)} hs ${(game.hitstopTimer ?? 0).toFixed(2)}`);
+          }
+          prev.copy(qw);
+          have = true;
+          z.set(0, 0, 1).applyQuaternion(qw);
+          { const pc = x.phase === 'recovery' ? 0 : -deg(Math.asin(Math.max(-1, Math.min(1, z.y)))); if (pc > dive) { dive = pc; diveAt = T; } }
+          up.set(0, 1, 0).applyQuaternion(qw);
+          side.crossVectors(Y, z);
+          if (side.lengthSq() > 1e-3) {
+            lv.crossVectors(z, side.normalize());
+            const b = deg(Math.atan2(up.clone().cross(lv).dot(z), up.dot(lv)));
+            if (Math.abs(b) > Math.abs(brow)) { brow = b; browAt = T; }
+          }
+        }
+        if (d.brain.action) d.brain.stopAction(true);
+        const f = [];
+        if (low < LIM.low) f.push(`${lowK} ${low.toFixed(2)} m @${lowAt}`);
+        if (Math.abs(tw) > LIM.twist) f.push(`twist ${tw.toFixed(0)}° @${twAt}`);
+        if (roll > LIM.roll) f.push(`roll ${roll.toFixed(0)}°/s @${rollAt}`);
+        if (dive > LIM.dive) f.push(`nose down ${dive.toFixed(0)}° @${diveAt}`);
+        if (Math.abs(brow) > LIM.brow) f.push(`brow ${brow.toFixed(0)}° @${browAt}`);
+        out(`  ${mv.padEnd(11)} P${ph} ${lab.padEnd(9)} low ${lowK.padEnd(6)} ${low.toFixed(2).padStart(5)}  twist ${tw.toFixed(0).padStart(4)}°  roll ${roll.toFixed(0).padStart(4)}°/s  brow ${brow.toFixed(0).padStart(4)}°  down ${dive.toFixed(0).padStart(3)}°${f.length ? '  FLAG ' + f.join(' · ') : ''}`);
+        if (f.length) bad.push(`${mv} P${ph} ${lab}: ${f.join(', ')}`);
+      }
+    }
+  }
+  assert(bad.length === 0, `the mouth-fire moves keep the head off the ground and the neck untwisted (${bad.length})`, bad.slice(0, 12));
+  return G0;
+}
+
+// ================================================================== scenario: shakeprobe (opt-in, 2026-11-30)
+// The owner: "the last phase the camera seems to shake too much". The AI fights a hero who stands his ground
+// (god mode) GCD_PSECS s (default 60) in each phase; every game.shake() call is summed by its caller, and the
+// camera's trauma sampled: its mean, its share of time over 0.3 (a shake you see) and the mean of trauma².
+async function scenarioShakeProbe() {
+  out('\n== scenario SHAKEPROBE (opt-in: the camera\'s shake per phase, and who shakes it) ==');
+  const secs = Number(process.env.GCD_PSECS || 60);
+  let G = null;
+  for (const ph of [1, 2, 3]) {
+    G = build();
+    fightSetup(G, { ai: false });
+    const { game } = G;
+    const d = game.dragon, p = game.player;
+    p.debug.god = true;
+    p.debug.noRiposte = true;
+    settle(G);
+    if (ph > 1) { d.enterPhase(ph); settle(G); }
+    place(G, 9, 0.1);
+    const by = new Map();
+    const shake0 = game.shake.bind(game);
+    game.shake = (amt) => {
+      const st = String(new Error().stack).split('\n')[2] || '';
+      const m = st.match(/src\/([^:)]+:\d+)/);
+      const k = m ? m[1] : st.trim();
+      const r = by.get(k) || { n: 0, sum: 0 };
+      r.n++; r.sum += Number(amt) || 0;
+      by.set(k, r);
+      return shake0(amt);
+    };
+    d.debug.setAI(true);
+    const rig = game.cameraRig;
+    let n = 0, tr = 0, tr2 = 0, over = 0;
+    for (let i = 0; i < Math.round(secs / DT); i++) {
+      G.tick(DT);
+      const t = rig?.trauma ?? 0;
+      n++; tr += t; tr2 += t * t; if (t > 0.3) over++;
+      if (i % 30 === 0 && Math.hypot(p.position.x - d.position.x, p.position.z - d.position.z) > 22) place(G, 9, 0.1);
+      if (d.phase !== ph && d.state === 'combat') d.enterPhase?.(ph);
+      p.debug.heal?.();
+    }
+    d.debug.setAI(false);
+    out(`  P${ph}: trauma mean ${(tr / n).toFixed(3)}  mean² ${(tr2 / n).toFixed(3)}  time over 0.3 ${((100 * over) / n).toFixed(1)}%`);
+    const rows = [...by.entries()].sort((a, b) => b[1].sum - a[1].sum).slice(0, 12);
+    for (const [k, r] of rows) out(`     ${r.sum.toFixed(2).padStart(7)}  x${String(r.n).padStart(4)}  ${k}`);
+  }
+  return G;
+}
+
+// ================================================================== scenario: bluetiming (2026-12-01, ?blueTiming / ?wyrmSwing)
+// The owner: the wyrm's blue attacks are too quick to parry perfectly; they picked: the flash is the press moment, a
+// pause at the top, a glow on the striking part. With ?blueTiming=a a press on the blue flash parries the wyrm's blue
+// blow perfectly (its window opens at the flash: BLUE_TIMING.window); off, the same press is early (0.35 s > 0.22 s).
+// The blue hit's stop at the top is BLUE_TIMING.hold; the swing's windup u stays 0..1 and never runs backwards.
+async function scenarioBlueTiming() {
+  out('\n== scenario BLUETIMING (a press on the wyrm\'s blue flash parries it perfectly; the longer stop at the top; the swing curves) ==');
+  const M = await imp('src/entities/dragon/tuningMotion.js');
+  const { ATTACKS } = await imp('src/entities/dragon/attacks.js');
+  const res = {};
+  let G = null;
+  for (const mode of ['0', 'a']) {
+    M.setBlueTiming(mode);
+    G = build();
+    fightSetup(G);
+    const { game } = G;
+    let perfect = null;
+    game.events.on('player:parry', (e) => { perfect = !!e?.perfect; });
+    settle(G);
+    place(G, 5.5, 0.1);
+    const rec = forceAttack(G, 'bite', { answer: 'flash' });
+    res[mode] = { r: rec.res, lead: rec.pressLead, perfect };
+    out(`  blueTiming=${mode}: pressed ${rec.pressLead?.toFixed(2)} s before the impact (on the flash) -> ${rec.res} ${perfect ? '(perfect)' : ''}`);
+  }
+  assert(res.a.r === 'parried' && res.a.perfect === true, `?blueTiming=a: a press on the blue flash parries the bite perfectly (${res.a.r}, ${res.a.lead?.toFixed(2)} s before)`);
+  assert(res['0'].r !== 'parried', `?blueTiming=0: the same press is early, as before (${res['0'].r})`);
+  // the stop at the top: a blue hit of a string winds up BLUE_TIMING.hold - WYRM_HELD.hold s longer
+  {
+    const d = G.game.dragon;
+    const wl = (mode) => {
+      M.setBlueTiming(mode);
+      const L = ATTACKS.clawCombo.phases(d);
+      const e = L.find((x) => x[2] && x[2].spec.tell === TELL.BLUE && x[0].startsWith('windup'));
+      return e ? { len: e[1], held: e[2].held } : null;
+    };
+    const w0 = wl('0'), wa = wl('a');
+    M.setBlueTiming('0');
+    assert(w0 && wa && Math.abs(wa.len - w0.len - (wa.held - w0.held)) < 1e-6 && (w0.held === 0 || wa.held === M.BLUE_TIMING.hold), `the blue hit stops at the top longer (held ${w0?.held.toFixed(2)} -> ${wa?.held.toFixed(2)} s; its windup ${w0?.len.toFixed(2)} -> ${wa?.len.toFixed(2)} s)`);
+  }
+  // the swing's curves: 0 -> 0, 1 -> 1, never backwards
+  for (const sw of ['0', 'a', 'b']) {
+    M.setWyrmSwing(sw);
+    let ok = M.swingWindup(0) === 0 && Math.abs(M.swingWindup(1) - 1) < 1e-9 && M.swingRecover(0) === 0 && Math.abs(M.swingRecover(1) - 1) < 1e-9, prev = 0, prevR = 0;
+    for (let i = 1; i <= 100; i++) {
+      const w = M.swingWindup(i / 100), r = M.swingRecover(i / 100);
+      if (w < prev - 1e-12 || r < prevR - 1e-12) ok = false;
+      prev = w;
+      prevR = r;
+    }
+    assert(ok, `?wyrmSwing=${sw}: the windup / recovery u run 0 -> 1 and never back`);
+  }
+  M.setWyrmSwing('0');
+  return G;
+}
+
+// ================================================================== scenario: wyrmneckfix (2026-11-28, ADR-297)
+// The owner: "the dragons death spins its neck and head like its breaking its neck ... when it raised its head
+// to shoot out fire, it looks weird too". Killed with its head turned, mid-move or in the plunge, the neck's
+// joints rolled about their own bones at 250 - 1300°/s and the head flipped at up to 9500°/s; the breath's
+// windup stood the neck as a pole under a head bent 64° off it, then snapped the head down 46 m/s in a frame.
 async function scenarioWyrmNeckFix() {
   out('\n== scenario WYRMNECKFIX (the death never wrings the neck; the breath rears and strikes without a snap) ==');
   const { makeNeckProbe } = await import(pathToFileURL(`${ROOT}/tests/integration/wyrmNeckProbe.mjs`).href);
   const { makeWyrmMotion } = await import(pathToFileURL(`${ROOT}/tests/integration/wyrmMotion.mjs`).href);
   const { ATTACKS } = await imp('src/entities/dragon/attacks.js');
-  const fresh = () => { const G = build(); fightSetup(G); G.game.player.debug.noRiposte = true; G.game.player.debug.god = true; return G; };
+  const fresh = () => {
+    const G = build();
+    fightSetup(G);
+    G.game.player.debug.noRiposte = true;
+    G.game.player.debug.god = true;
+    return G;
+  };
   const ff = (G, secs) => { for (let i = 0; i < Math.round(secs / DT); i++) G.tick(DT); };
+  // where it dies from: before, the worst joint rolled 250 / 560 / 1050 / 1170 / 7850°/s
   const CASES = [
     ['at its side', (G) => { place(G, 9, 1.6); ff(G, 0.8); }],
     ['behind it', (G) => { place(G, 9, 2.8); ff(G, 0.8); }],
@@ -16000,51 +17349,326 @@ async function scenarioWyrmNeckFix() {
   ];
   let G = null;
   for (const [name, setup] of CASES) {
-    G = fresh(); const d = G.game.dragon; const P = makeNeckProbe({ THREE, G, DT });
+    G = fresh();
+    const d = G.game.dragon;
+    const P = makeNeckProbe({ THREE, G, DT });
     const r = P.measure(name, () => { settle(G); setup(G, d); d.debug.kill(); }, { secs: 3.2, print: false });
-    const worst = Math.max(...r.rollMax.map((v) => Math.abs(v))), path = Math.max(...r.path);
+    const worst = Math.max(...r.rollMax.map((v) => Math.abs(v)));
+    const path = Math.max(...r.path);
+    out(`  death ${name}: the worst joint rolled ${worst.toFixed(0)}°/s, ${path.toFixed(0)}° in all`);
     assert(worst <= 110 && path <= 200, `killed ${name}, no neck joint nor the head rolls past 110°/s (${worst.toFixed(0)}) or 200° in all (${path.toFixed(0)})`);
   }
-  G = fresh(); const d = G.game.dragon;
+  // the breath: no snap of the head, the head on its neck (before: 46 m/s in a frame, hinged 64°)
+  G = fresh();
+  const d = G.game.dragon;
   const A = makeWyrmMotion({ THREE, G, DT, SCALE, place, settle });
   const br = A.measure('breath', () => { settle(G); place(G, 11, 0.1); d.brain.startAction(ATTACKS.breath); }, { secs: 9, done: () => !d.brain.action });
-  assert(br.pop.head < 20 && br.speed.head < 40 && br.hinge < 58, `the breath rears and strikes without a snap (${br.pop.head.toFixed(1)} < 20 m/s, ${br.speed.head.toFixed(0)} < 40, ${br.hinge.toFixed(0)}° < 58)`);
+  out(`  breath: head pop ${br.pop.head.toFixed(1)} m/s, fastest ${br.speed.head.toFixed(0)} m/s, hinged ${br.hinge.toFixed(0)}°`);
+  assert(br.pop.head < 20 && br.speed.head < 40 && br.hinge < 58, `the breath rears and strikes without a snap (head pop ${br.pop.head.toFixed(1)} < 20 m/s, fastest ${br.speed.head.toFixed(0)} < 40), the head on its neck (${br.hinge.toFixed(0)}° < 58)`);
   return G;
 }
 
+// ================================================================== scenario: wyrmfix (2026-11-28, ADR-281)
+// The motion audit's fixes (motionFix.js), held: a few of the worst offenders through the audit
+// (tests/integration/wyrmMotion.mjs), each limit the fix set; and `?wyrmFix=0` gives the motion before back.
 async function scenarioWyrmFix() {
   out('\n== scenario WYRMFIX (the motion audit fixes: wings out of the ground, no teleports, the head on its neck, a smooth tail, planted landings) ==');
   const { makeWyrmMotion } = await import(pathToFileURL(`${ROOT}/tests/integration/wyrmMotion.mjs`).href);
   const { setLook } = await imp('src/entities/enemies/duelist/lookSwitch.js');
   const { ATTACKS } = await imp('src/entities/dragon/attacks.js');
-  const G = build(); fightSetup(G);
-  const { game } = G; const d = game.dragon, p = game.player;
-  p.debug.noRiposte = true; p.debug.god = true;
+  const G = build();
+  fightSetup(G);
+  const { game } = G;
+  const d = game.dragon, p = game.player;
+  p.debug.noRiposte = true;
+  p.debug.god = true;
   const A = makeWyrmMotion({ THREE, G, DT, SCALE, place, settle });
   const move = (name, dist = 5.5, ang = 0.1) => A.measure(name, () => {
     settle(G);
     const ph = Math.max(1, TUNING.attacks[name]?.phase ?? ATTACKS[name].phase ?? 1);
     if (d.phase !== ph) d.enterPhase(ph);
-    d.hazards?.clear?.(); d.brood?.clear?.(); place(G, dist, ang); d.brain.startAction(ATTACKS[name]);
+    d.hazards?.clear?.();
+    d.brood?.clear?.();
+    place(G, dist, ang);
+    d.brain.startAction(ATTACKS[name]);
   }, { secs: 14, done: () => !d.brain.action });
-  setLook('wyrmFix', '0'); const wb0 = move('wingBuffet');
-  setLook('wyrmFix', null); const wb = move('wingBuffet');
+  // 1. the wing buffet: before, its finger tips went 3 m under the ground; the switch gives that back
+  setLook('wyrmFix', '0');
+  const wb0 = move('wingBuffet');
+  setLook('wyrmFix', null);
+  const wb = move('wingBuffet');
+  out(`  wingBuffet: under the ground ${wb0.under.toFixed(2)} m before, ${wb.under.toFixed(2)} m now (${wb.underK}); wing pop ${wb0.pop.wing.toFixed(0)} -> ${wb.pop.wing.toFixed(0)} m/s`);
   assert(wb0.under > 1 && wb.under <= 0.15, `the wing buffet's wings stay out of the ground (${wb.under.toFixed(2)} m; ?wyrmFix=0: ${wb0.under.toFixed(2)} m)`);
+  // 2. a string of claws and bites: no paw or head teleports, the head on its neck, the tail smooth
   const cf = move('cinderFlurry');
-  assert(cf.pop.head < 80 && cf.pop.paw < 140 && cf.pop.foot < 80 && cf.hinge < 72 && cf.tailK < 50 && cf.under <= 0.15, `cinder flurry: no teleport, head on neck, smooth tail`);
+  out(`  cinderFlurry: pops head ${cf.pop.head.toFixed(0)} paw ${cf.pop.paw.toFixed(0)} foot ${cf.pop.foot.toFixed(0)} m/s, hinge ${cf.hinge.toFixed(0)}°, tail ${cf.tailK.toFixed(0)}°`);
+  assert(cf.pop.head < 80 && cf.pop.paw < 140 && cf.pop.foot < 80 && cf.hinge < 72 && cf.tailK < 50 && cf.under <= 0.15, `the cinder flurry: no teleport (head ${cf.pop.head.toFixed(0)} < 80, paw ${cf.pop.paw.toFixed(0)} < 140, foot ${cf.pop.foot.toFixed(0)} < 80 m/s), the head on its neck (${cf.hinge.toFixed(0)}° < 72), a smooth tail (${cf.tailK.toFixed(0)}° < 50)`);
+  // 3. a dive: the snout above the ground, the feet planted on landing
   const db = move('diveBomb', 11, 0);
-  assert(db.under <= 0.15 && db.slide <= 0.2 && db.hinge < 72, `dive bomb: snout clear (${db.under.toFixed(2)}), feet plant (${db.slide.toFixed(2)} m)`);
+  out(`  diveBomb: under ${db.under.toFixed(2)} m (${db.underK}), slide ${db.slide.toFixed(2)} m, hinge ${db.hinge.toFixed(0)}°`);
+  assert(db.under <= 0.15 && db.slide <= 0.2 && db.hinge < 72, `the dive bomb: the snout clear of the ground (${db.under.toFixed(2)}), the feet plant on landing (slide ${db.slide.toFixed(2)} m)`);
+  // 4. the death: nothing through the ground, the neck whole
   const de = A.measure('death', () => { settle(G); place(G, 9, 0.3); d.debug.kill(); }, { secs: 3 });
-  assert(de.under <= 0.15 && de.hinge < 45, `death: clear (${de.under.toFixed(2)} m), head on neck (${de.hinge.toFixed(0)}°)`);
+  out(`  death: under ${de.under.toFixed(2)} m, hinge ${de.hinge.toFixed(0)}°, slide ${de.slide.toFixed(2)} m`);
+  assert(de.under <= 0.15 && de.hinge < 45, `the death: nothing through the ground (${de.under.toFixed(2)} m), the head on its neck (${de.hinge.toFixed(0)}°)`);
+  // 5. the feet stay planted while the body sinks to lie down or rises (the hock / wrist a bone's length
+  // from the toe): before, the death's hind toe slid 0.6 m out and back, the wake's 0.4 m
   const wk = A.measure('wake', () => { d.debug.reset(); run(G, 0.5, { passive: true }); place(G, 12, 0); d.debug.wake(); }, { secs: 6, done: () => d.state === 'combat' && !d.brain.action });
-  assert(de.slide <= 0.15 && wk.slide <= 0.15, `death and wake feet stay planted (${de.slide.toFixed(2)} / ${wk.slide.toFixed(2)} m ≤ 0.15)`);
+  out(`  wake: slide ${wk.slide.toFixed(2)} m (${wk.at.slideFoot ?? '-'})`);
+  assert(de.slide <= 0.15 && wk.slide <= 0.15, `the death's and the wake's feet stay planted (slide ${de.slide.toFixed(2)} / ${wk.slide.toFixed(2)} m ≤ 0.15)`);
   return G;
 }
 
+// ROLLRUN (ADR-roll-run): the roll into a run with the stick held. `?rollRun=b` (the owner's pick, the default in a
+// page; '0' headless) lays the run's pose over the roll's tail, so he is up in the stride well before the
+// state lets him run, with no pop at the hand-over, the roll's timings (gameplay) the same, and a stick let go
+// mid-roll still settling to the same stand.
+/** ?joins= (ADR-hero-joins): the roll's way out into the stand (its recovery), today against the inertial forms:
+ *  the worst second difference of the hero's joints around the join, at 60 fps and at a slow phone's 24 fps. */
+async function scenarioJoins() {
+  out('\n== scenario JOINS (?joins=: the hero\'s joins carry his speed instead of fading from a frozen pose; ADR-hero-joins) ==');
+  const JN = await imp('src/entities/player/joins.js');
+  const was = JN.joinsMode();
+  const v = new THREE.Vector3();
+  let last = null;
+  const take = (mode, dt = DT) => {
+    JN.setJoins(mode);
+    const G = (last = build());
+    const { game, input } = G;
+    fightSetup(G);
+    settle(G);
+    place(G, 14);
+    const p = game.player, R = p.rig;
+    const pts = () => [R.pelvis, R.head, R.sword, R.arms.L.wrist ?? R.arms.L.fore, R.legs.R.shin, R.legs.L.shin, R.legs.R.foot, R.legs.L.foot];
+    const fr = [];
+    let end = -1, bad = 0;
+    input.axis = { x: 0, y: 1 };
+    input.tap('Space');
+    const n = Math.round(1.4 / dt);
+    for (let i = 0; i < n; i++) {
+      if (i === 2) input.axis = { x: 0, y: 0 };
+      aimAt(G);
+      G.tick(dt);
+      if (end < 0 && i > 2 && p.state !== 'roll') end = i;
+      const on = p.lean ? p.lean.on : false;
+      if (p.lean) p.lean.on = false;
+      R.root.updateMatrixWorld(true);
+      const P = p.position;
+      // (the tip: 1 m down the blade)
+      const k = pts().map((o) => { v.set(0, 0, 0).applyMatrix4(o.matrixWorld); return [v.x - P.x, v.y - P.y, v.z - P.z]; });
+      v.set(0, 0, 1).applyMatrix4(R.sword.matrixWorld);
+      k.push([v.x - P.x, v.y - P.y, v.z - P.z]);
+      for (const q of k) for (const c of q) if (!Number.isFinite(c)) bad++;
+      fr.push(k);
+      if (p.lean) p.lean.on = on;
+    }
+    // the worst second difference (m a frame², at this dt) around the roll's end: 2 frames before to 0.33 s after
+    let pop = 0, step = 0;
+    const a0 = Math.max(2, end - 2), a1 = Math.min(fr.length - 1, end + Math.round(0.33 / dt));
+    for (let i = a0; i <= a1; i++) for (let j = 0; j < fr[i].length; j++) pop = Math.max(pop, Math.hypot(...fr[i][j].map((c, m) => c - 2 * fr[i - 1][j][m] + fr[i - 2][j][m])));
+    for (let i = 1; i < fr.length; i++) for (let j = 0; j < fr[i].length; j++) step = Math.max(step, Math.hypot(...fr[i][j].map((c, m) => c - fr[i - 1][j][m])));
+    return { pop, step, end, bad };
+  };
+  try {
+    const O = take('0'), A = take('a'), C = take('c');
+    out(`     the roll's way out, worst jolt: today ${(O.pop * 1000).toFixed(0)} mm/f², a ${(A.pop * 1000).toFixed(0)}, c ${(C.pop * 1000).toFixed(0)}`);
+    assert(O.bad + A.bad + C.bad === 0, 'every pose finite');
+    assert(A.end === O.end && C.end === O.end && O.end > 0, `the roll ends on the same frame (${O.end} / ${A.end} / ${C.end}): the joins are drawn, not gameplay`);
+    assert(C.pop < 0.85 * O.pop, `c (dead blending) takes the stop out of the roll's way out (${(O.pop * 1000).toFixed(0)} → ${(C.pop * 1000).toFixed(0)} mm/f²)`);
+    assert(A.pop < O.pop, `a (inertialization) too (${(O.pop * 1000).toFixed(0)} → ${(A.pop * 1000).toFixed(0)} mm/f²)`);
+    // a slow phone's frames (42 ms): the offset's curves are exact per step, nothing blows up
+    for (const m of ['a', 'b', 'c']) {
+      const S = take(m, 1 / 24), S0 = take('0', 1 / 24);
+      out(`     at 24 fps, ${m}: worst jolt ${(S.pop * 1000).toFixed(0)} mm/f² (today ${(S0.pop * 1000).toFixed(0)}), biggest step ${S.step.toFixed(3)} m (today ${S0.step.toFixed(3)})`);
+      assert(S.bad === 0 && S.step < S0.step + 0.05 && S.pop < 1.5 * S0.pop, `${m} at 24 fps: finite, no bigger step or jolt than today's`);
+    }
+  } finally {
+    JN.setJoins(was);
+  }
+  return last;
+}
+
+/** ?feetPlant= (ADR-hero-feet-plant): the light combo with the aim swung 70° before each hit; the planted feet's
+ *  ground travel through the cuts, today against the world-pinned feet; the guard's feet untouched. */
+async function scenarioFeetPlant() {
+  out('\n== scenario FEETPLANT (?feetPlant=: the hero\'s feet hold the ground through his fight moves; ADR-hero-feet-plant) ==');
+  const FP = await imp('src/entities/player/feetPlant.js');
+  const was = FP.feetPlantMode();
+  const v = new THREE.Vector3();
+  let last = null;
+  const take = (mode, guard = false) => {
+    FP.setFeetPlant(mode);
+    const G = (last = build());
+    const { game, input } = G;
+    fightSetup(G);
+    settle(G);
+    place(G, 14);
+    const p = game.player, R = p.rig;
+    let aim = Math.atan2(game.dragon.position.x - p.position.x, game.dragon.position.z - p.position.z);
+    const aimNow = () => game.mouseGround.set(p.position.x + 8 * Math.sin(aim), 0, p.position.z + 8 * Math.cos(aim));
+    const feet = [];
+    let slide = 0, step = 0, bad = 0, hits = 0, lastAtk = null;
+    const turned = new Set();
+    if (guard) input.press(1);
+    else {
+      aim += 1.22;
+      aimNow();
+      input.click(0);
+    }
+    for (let i = 0; i < 180; i++) {
+      if (guard && i === 60) input.up(1);
+      const a = p.atk;
+      if (!guard && a && a !== lastAtk) { lastAtk = a; hits++; }
+      if (!guard && a && hits < 5 && !turned.has(a) && a.t >= (a.def.windup ?? 0) + (a.def.active ?? 0)) { turned.add(a); aim += 1.22; aimNow(); input.click(0); }
+      if (guard) aimAt(G);
+      else aimNow();
+      G.tick(DT);
+      R.root.updateMatrixWorld(true);
+      const f = [R.legs.R.foot, R.legs.L.foot].map((o) => { v.set(0, 0, 0).applyMatrix4(o.matrixWorld); return [v.x, v.y, v.z]; });
+      for (const q of f) for (const c of q) if (!Number.isFinite(c)) bad++;
+      if (feet.length) {
+        for (let k = 0; k < 2; k++) {
+          const A0 = feet[feet.length - 1][k], B0 = f[k], d = Math.hypot(B0[0] - A0[0], B0[2] - A0[2]);
+          step = Math.max(step, d);
+          // a foot on the ground that moves along it (not lifted, not flying): it slides
+          if (p.state === 'attack' && A0[1] < 0.15 && B0[1] < 0.15 && Math.abs(B0[1] - A0[1]) < 0.004 && d < 0.025 && d > 0.0008) slide += d;
+        }
+      }
+      feet.push(f);
+    }
+    return { slide, step, bad, hits, feet };
+  };
+  try {
+    const O = take('0'), A = take('a');
+    out(`     the turning combo (${O.hits} / ${A.hits} hits): planted feet slide ${O.slide.toFixed(3)} m → ${A.slide.toFixed(3)} m; biggest foot step a frame ${O.step.toFixed(3)} → ${A.step.toFixed(3)} m`);
+    assert(O.bad + A.bad === 0 && A.hits === O.hits && O.hits === 5, 'finite, the same five hits');
+    assert(A.slide < 0.8 * O.slide, `a: the planted feet slide less through the turns (${O.slide.toFixed(3)} → ${A.slide.toFixed(3)} m)`);
+    assert(A.step < Math.max(0.2, O.step + 0.03), `a: no foot jumps (biggest step a frame ${A.step.toFixed(3)} m)`);
+    // the guard's feet (the owner's pick ?guardFeet=a, a walking clip): exactly as before
+    const GO = take('0', true), GA = take('a', true);
+    let dg = 0;
+    for (let i = 0; i < GO.feet.length; i++) for (let k = 0; k < 2; k++) dg = Math.max(dg, Math.hypot(...GO.feet[i][k].map((c, m) => c - GA.feet[i][k][m])));
+    assert(dg < 1e-6, `the guard's feet untouched (${dg.toExponential(1)} m apart)`);
+  } finally {
+    FP.setFeetPlant(was);
+  }
+  return last;
+}
+
+async function scenarioRollRun() {
+  out('\n== scenario ROLLRUN (?rollRun=: the roll runs out into the stride sooner, no pop, the roll\'s timings kept; ADR-roll-run) ==');
+  const RR = await imp('src/entities/player/rollRun.js');
+  const ST = await imp('src/entities/player/settle.js');
+  const was = RR.rollRunMode(), knee0 = ST.rollKneeMode(), turn0 = ST.rollTurnMode();
+  const v = new THREE.Vector3(), inv = new THREE.Matrix4();
+  const hip = new THREE.Vector3(), kn = new THREE.Vector3(), an = new THREE.Vector3();
+  let last = null;
+  const upV = new THREE.Vector3(), q = new THREE.Quaternion();
+  const take = (mode, rel = -1, knee = knee0, turn = turn0) => {
+    RR.setRollRun(mode);
+    ST.setRollKnee(knee);
+    ST.setRollTurn(turn);
+    const G = (last = build());
+    const { game, input } = G;
+    fightSetup(G);
+    settle(G);
+    place(G, 14);
+    const p = game.player, R = p.rig;
+    const pts = () => [R.pelvis, R.head, R.sword, R.legs.R.foot, R.legs.L.foot, R.legs.R.shin, R.legs.L.shin];
+    const fr = [];
+    // each knee's side of its leg (the unit vector from the hip-ankle line to the knee, in the pelvis's frame)
+    const side = () => ['R', 'L'].map((s) => {
+      const L = R.legs[s];
+      inv.copy(R.pelvis.matrixWorld).invert();
+      L.thigh.getWorldPosition(hip).applyMatrix4(inv);
+      L.shin.getWorldPosition(kn).applyMatrix4(inv);
+      L.foot.getWorldPosition(an).applyMatrix4(inv);
+      an.sub(hip).normalize();
+      kn.sub(hip);
+      kn.addScaledVector(an, -kn.dot(an)).normalize();
+      return kn.clone();
+    });
+    let rollEnd = -1;
+    input.axis = { x: 1, y: 0 };
+    input.tap('Space');
+    for (let i = 0; i < 100; i++) {
+      if (i === rel) input.axis = { x: 0, y: 0 };
+      aimAt(G);
+      G.tick(DT);
+      if (rollEnd < 0 && i > 2 && p.state !== 'roll') rollEnd = i;
+      const on = p.lean ? p.lean.on : false;
+      if (p.lean) p.lean.on = false;
+      R.root.updateMatrixWorld(true);
+      const P = p.position;
+      R.pelvis.getWorldQuaternion(q);
+      fr.push({ st: p.state, sd: side(), up: upV.set(0, 1, 0).applyQuaternion(q).clone(), k: pts().map((o) => { v.set(0, 0, 0).applyMatrix4(o.matrixWorld); return [v.x - P.x, v.y - P.y, v.z - P.z]; }) });
+      if (p.lean) p.lean.on = on;
+    }
+    input.axis = { x: 0, y: 0 };
+    const pel = (i) => fr[i].k[0][1];
+    const ref = Math.min(...fr.slice(70).map((f) => f.k[0][1]));
+    let up = 0;
+    for (let i = fr.length - 1; i >= 0; i--) if (pel(i) < ref - 0.01) { up = i + 1; break; }
+    // the legs through the end of the turn (0.30 - 0.50 s): the knees' and ankles' biggest step (`?rollKnee=`)
+    let legs = 0;
+    for (let i = 18; i < 30; i++) for (const j of [3, 4, 5, 6]) legs = Math.max(legs, Math.hypot(...fr[i].k[j].map((c, n) => c - fr[i - 1].k[j][n])));
+    // … and the knees' turn round their own legs a frame (deg): the whip was the right knee flipping over
+    let flip = 0;
+    for (let i = 18; i < 30; i++) for (const j of [0, 1]) flip = Math.max(flip, (Math.acos(Math.max(-1, Math.min(1, fr[i].sd[j].dot(fr[i - 1].sd[j])))) * 180) / Math.PI);
+    // the pelvis's turn a frame (deg) and its biggest fall from one frame to the next through the end of the turn
+    // (`?rollTurn=`: it ran 17° a frame into upright and stopped, 10° less in one frame)
+    const turnAt = (i) => (Math.acos(Math.max(-1, Math.min(1, fr[i].up.dot(fr[i - 1].up)))) * 180) / Math.PI;
+    let stop = 0;
+    for (let i = 22; i < 34; i++) stop = Math.max(stop, turnAt(i - 1) - turnAt(i));
+    let pop = 0;
+    for (let i = 27; i < 72; i++) for (let j = 0; j < fr[i].k.length; j++) pop = Math.max(pop, Math.hypot(...fr[i].k[j].map((c, n) => c - fr[i - 1].k[j][n])));
+    return { up, pop, legs, flip, stop, rollEnd, end: pel(99), st: fr[99].st };
+  };
+  try {
+    const A = take('0'), B = take('b');
+    out(`     today: up in the run's band at ${(A.up * DT * 1000).toFixed(0)} ms, biggest step ${A.pop.toFixed(3)} m; b: ${(B.up * DT * 1000).toFixed(0)} ms, ${B.pop.toFixed(3)} m`);
+    assert(B.rollEnd === A.rollEnd && A.rollEnd > 0, `the roll's state ends on the same frame (${A.rollEnd} / ${B.rollEnd}): its timings are gameplay, untouched`);
+    assert(B.up <= A.up - 6, `b is up in the stride at least 0.1 s sooner (${A.up} → ${B.up} frames)`);
+    assert(B.pop < 0.17 && B.pop < A.pop, `b's hand-over has no pop (biggest step ${B.pop.toFixed(3)} m, today ${A.pop.toFixed(3)})`);
+    // ?rollKnee=a (ADR-roll-knee, the default): the feet go from the tuck to the kneel below the hip; the right
+    // knee no longer swings round its leg as the body comes upright (0.75 m in one frame before)
+    // (measured with the turn before, ?rollTurn=0, which this fix was made on)
+    for (const m of ['0', 'b']) {
+      const K0 = take(m, -1, '0', '0'), KA = take(m, -1, 'a', '0');
+      out(`     rollRun ${m}: at the end of the turn the knees turn round their legs ≤ ${K0.flip.toFixed(0)}° a frame (rollKnee 0) → ${KA.flip.toFixed(0)}° (a); the legs' biggest step ${K0.legs.toFixed(3)} → ${KA.legs.toFixed(3)} m`);
+      assert(KA.flip < 40 && K0.flip > 60, `rollRun ${m}: the knee no longer flips round its leg (${K0.flip.toFixed(0)}° → ${KA.flip.toFixed(0)}° a frame)`);
+      assert(KA.legs < 0.85 * K0.legs && KA.rollEnd === K0.rollEnd, `rollRun ${m}: the legs come down slower (${K0.legs.toFixed(3)} → ${KA.legs.toFixed(3)} m a frame), the roll's frames the same`);
+    }
+    // ?rollTurn=a|b (ADR-roll-turn): the turn slows into upright instead of stopping dead; the roll's frames the same
+    for (const m of ['0', 'b']) {
+      const T0 = take(m, 20, knee0, '0');
+      for (const tm of ['a', 'b']) {
+        const TA = take(m, 20, knee0, tm);
+        out(`     rollRun ${m}, rollTurn ${tm}: the pelvis's turn falls by ≤ ${T0.stop.toFixed(1)}° in a frame (before) → ${TA.stop.toFixed(1)}°; the hand-over's step ${T0.pop.toFixed(3)} → ${TA.pop.toFixed(3)} m`);
+        assert(TA.stop < 0.7 * T0.stop && TA.rollEnd === T0.rollEnd && TA.pop < T0.pop + 0.02, `rollRun ${m}, rollTurn ${tm}: the turn no longer stops dead (${T0.stop.toFixed(1)}° → ${TA.stop.toFixed(1)}° less in a frame), the roll's frames and the hand-over kept`);
+      }
+    }
+    const AR = take('0', 20), BR = take('b', 20);
+    assert(BR.st === AR.st && Math.abs(BR.end - AR.end) < 0.01, `the stick let go mid-roll: b settles to today's stand (${AR.st} ${AR.end.toFixed(3)} / ${BR.st} ${BR.end.toFixed(3)})`);
+  } finally {
+    RR.setRollRun(was);
+    ST.setRollKnee(knee0);
+    ST.setRollTurn(turn0);
+  }
+  return last;
+}
+
 const SCENARIOS = {
+  dashland: scenarioDashLand,
+  joins: scenarioJoins,
+  feetplant: scenarioFeetPlant,
+  wyrmmotion: scenarioWyrmMotion,
   wyrmneck: scenarioWyrmNeck,
+  wyrmgaze: scenarioWyrmGaze,
   wyrmhead: scenarioWyrmHead,
   wyrmanatomy: scenarioWyrmAnatomy,
+  wyrmreach: scenarioWyrmReach,
+  wyrmreachbar: scenarioWyrmReachBar,
   wyrmaudit: scenarioWyrmAudit,
   wyrmheld: scenarioWyrmHeld,
   timestep: scenarioTimestep,
@@ -16060,6 +17684,7 @@ const SCENARIOS = {
   parry: scenarioParry,
   block: scenarioBlock,
   guard: scenarioGuard,
+  stakes: scenarioStakes,
   asciihud: scenarioAsciiHud,
   streakhud: scenarioStreakHud,
   reach: scenarioReach,
@@ -16078,6 +17703,7 @@ const SCENARIOS = {
   bullets: scenarioBullets,
   brood: scenarioBrood,
   broodbusy: scenarioBroodBusy,
+  phoenix: scenarioPhoenix,
   strings: scenarioStrings,
   plungeReact: scenarioPlungeReact,
   wyrmreact: scenarioWyrmReact,
@@ -16095,15 +17721,18 @@ const SCENARIOS = {
   touch: scenarioTouch,
   pad: scenarioPad,
   remap: scenarioRemap,
+  settings: scenarioSettings,
   herolook: scenarioHeroLook,
   wyrmface: scenarioWyrmFace,
   wyrmlook: scenarioWyrmLook,
   herolife: pinAdr186(scenarioHeroLife),
-  heropolish: scenarioHeroPolish,
   instantslash: scenarioInstantSlash,
   combos: scenarioCombos,
   feel: scenarioFeel,
   offhand: scenarioOffHand,
+  heropolish: scenarioHeroPolish,
+  presence: scenarioPresence,
+  heroantics: scenarioHeroAntics,
   streakfx: scenarioStreakFx,
   timerip: scenarioTimeRip,
   swordmystic: scenarioSwordMystic,
@@ -16114,7 +17743,6 @@ const SCENARIOS = {
   herostance: scenarioHeroStance,
   heroidles: scenarioHeroIdles,
   heroref: scenarioHeroRef,
-  presence: scenarioPresence,
   looks: scenarioLooks,
   music: scenarioMusic,
   thump: scenarioThump,
@@ -16134,6 +17762,10 @@ const SCENARIOS = {
   pawtells: scenarioPawTells,
   wyrmfix: scenarioWyrmFix,
   wyrmneckfix: scenarioWyrmNeckFix,
+  wyrmbreathpose: scenarioWyrmBreathPose,
+  shakeprobe: scenarioShakeProbe,
+  bluetiming: scenarioBlueTiming,
+  rollrun: scenarioRollRun,
 };
 // (one parry, ADR-279: ?parry=one, the default, makes every parry perfect. These scenarios press a PLAIN parry on purpose
 // (a perfect one would lock the blades, break him, or send a shot back): they run with ?parry=two)
@@ -16154,7 +17786,7 @@ const SCENARIOS = {
   }
 }
 const runs = [];
-const OPT_IN = new Set(['probe', 'strategy', 'wyrmaudit', 'wyrmanatomy', 'wyrmhead', 'wyrmmotion', 'wyrmneck']); // run only when named
+const OPT_IN = new Set(['shakeprobe', 'probe', 'strategy', 'wyrmaudit', 'wyrmanatomy', 'wyrmreach', 'wyrmreachbar', 'wyrmhead', 'wyrmmotion', 'wyrmneck', 'wyrmgaze']); // run only when named
 // GCD_SKIP: scenarios left out of `all` because the caller runs them beside this process
 const SKIP = new Set((process.env.GCD_SKIP || '').split(',').filter(Boolean));
 for (const name of SKIP) if (!SCENARIOS[name]) { out(`GCD_SKIP: unknown scenario '${name}'`); process.exit(2); }

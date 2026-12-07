@@ -116,7 +116,13 @@ export const setFlareLook = (k) => {
 export const TELL_CHARGE = Object.freeze({ rate: 70, from: [1.6, 3.4], life: [0.22, 0.38], size: [0.3, 0.16], heat: 1.5, knot: [0.7, 1.9], corona: 1.55, zone: 4.4, sparks: 16 });
 let FLARE_ID = 1;
 const FLARE_MARGIN = [0.06, 0.1]; // of the frame's width / height: a flare's heart is never nearer an edge
-// A white (or blue) glint must be SEEN too (2026-11-27): FIRE_SEEN + GLINT_PUSH m toward camera + _keepOnScreen.
+// A white (or blue) glint must be SEEN too (2026-11-27, the owner: "make sure every normal attack shows
+// the white spark"): the fire field fades what lies behind scene geometry, and a glint set 1 m off the
+// striking part toward the camera was hidden by that part itself (the wyrm's paw, foreleg and wings showed
+// 0 - 8 % of its claw glints; a wing's glint fell off the frame). Its letters are now drawn over the scene
+// (FIRE_SEEN), its heart's sparkle GLINT_PUSH m (x k) toward the camera along the ray through the part
+// (the same place on screen, clear of the body), and it is kept inside the frame like the flare. Its
+// light stays at the part. `?glintSeen=0`: as before.
 const GLINT_PUSH = 3.5;
 let GLINT_SEEN = true;
 try {
@@ -373,7 +379,8 @@ export class DuelFx {
     }
   }
 
-  /** A point pulled `push` m toward the camera (past the field's soft depth fade; along the view ray). Writes this._pt. */
+  /** A point pulled 1 m toward the camera (past the field's soft depth fade, so the body a cue sits
+   *  on does not dim it; along the view ray, so it does not move on screen). Writes this._pt. */
   _toCamera(x, y, z, push = 1) {
     const P = this._pt, cam = this.game.camera?.position;
     P.x = x;
@@ -382,6 +389,7 @@ export class DuelFx {
     if (cam) {
       const dx = cam.x - x, dy = cam.y - y, dz = cam.z - z, l = Math.hypot(dx, dy, dz);
       if (l > 1.5 && Number.isFinite(l)) {
+        // (at most to 1.5 m short of the camera: a push past it would draw behind the lens)
         const m = Math.max(Math.min(1, l - 1.5), Math.min(push, l - 1.5)) / l;
         P.x += dx * m;
         P.y += dy * m;
@@ -391,7 +399,8 @@ export class DuelFx {
     return P;
   }
 
-  /** A cue's heart outside the frame is moved in the screen's plane to the nearest point inside it. */
+  /** A cue's heart outside the frame is moved in the screen's plane to the nearest point inside it
+   *  (FLARE_MARGIN of the frame from each edge), in place on P. */
   _keepOnScreen(P) {
     const S = this._screen(P.x, P.y, P.z);
     if (!S.ok) return P;
@@ -415,6 +424,17 @@ export class DuelFx {
     for (const w of this._streaks) w.alive = false;
   }
 
+  // ---------------------------------------------------------------- tells
+  /**
+   * The timing cue at (x, y, z); `k` = its scale (1 at a human's size). Three shapes, told apart at
+   * a glance (COMBAT.md "Tell presentation"):
+   *   normal  a white CROSS on the letter grid: one row of '-' (13 cells) through one column of '|'
+   *           (7 cells), white-hot digits where they meet (the heart and the cell on each side). 0.2 s.
+   *   blue    (heavy) the same cross 1.6x as big (21 x 11 cells) with '\' '/' diagonals: an
+   *           eight-point STAR, and a thin ring of strokes that opens round it. 0.28 s. Still white.
+   *   red     (dodge-only) a ragged BLAZE of red letters thrown out of the part, with no straight
+   *           line in it, red sparks, a red light. ~0.3 s.
+   */
   tellFlash(tell, x, y, z, k = 1, flare = false) {
     if (!Number.isFinite(x + y + z)) return;
     // the red trail (?redTrail=): from a red cue to just past its impact the blade's cut is red; any
@@ -429,15 +449,25 @@ export class DuelFx {
     else this._glint(x, y, z, tell === TELL.BLUE ? blueGlint() : TELL_GLINT.normal, k);
   }
 
+  /**
+   * The cue of a thing that lands AWAY from its thrower (sword qi, a kicked lantern, a toll's ring,
+   * a bolt from the sky, a thrown stone, a felled pillar): never the flare, which is a boss's own
+   * blow (ADR-118). Red keeps the ragged red blaze where it lands, the others their white glint.
+   */
   hazardFlash(tell, x, y, z, k = 1) {
     if (!Number.isFinite(x + y + z)) return;
     if (tell === TELL.RED || tell === TELL.BLACK) this._redFlash(x, y, z, k);
     else this._glint(x, y, z, tell === TELL.BLUE ? TELL_GLINT.blue : TELL_GLINT.normal, k);
   }
 
+  /** The flare: a record, drawn now and on every frame of its life (_drawFlare), a light in its
+   *  colour and small strokes thrown out along the streak. */
   _flare(tell, x0, y0, z0, k = 1) {
     const P = this._toCamera(x0, y0, z0), look = TELL_FLARE[FLARE_LOOK] ?? TELL_FLARE.streak;
     const st = flareStyle(tell);
+    // a cue must be SEEN: a striking part outside the frame (the wyrm's tail behind it, a blade past
+    // the screen's edge) has its flare drawn at the nearest point inside it (FLARE_MARGIN of the frame
+    // from each edge), moved in the screen's plane
     this._keepOnScreen(P);
     let f = this.flares[0];
     for (const q of this.flares) {
@@ -571,11 +601,50 @@ export class DuelFx {
   }
 
   /**
-   * The black charge: darkness drawn into (x, y, z) through a black blow's windup.
+   * THE BLUE GATHER (the wyrm's `?blueTiming=a`, tuningMotion.js BLUE_TIMING.glow): light drawn INTO the striking
+   * part (x, y, z) through a blue blow's windup, the black charge's inverse. Call every frame of it; `u` 0..1 how
+   * far the windup is toward its flash. White letters (steel heat) streaming inward on a circle in the screen's
+   * plane, a heart on the part that grows and brightens to its peak at the flash, and the blue dye round it (the
+   * fire field's tint zone, as the blue flare's). `G` the numbers, `k` the scale. Drawn over the scene (a cue).
+   */
+  gather(x0, y0, z0, u, dt, G, k = 1) {
+    if (!G || !Number.isFinite(x0 + y0 + z0 + u) || !(dt > 0)) return;
+    const A = this._axes(), P = this._toCamera(x0, y0, z0), x = P.x, y = P.y, z = P.z;
+    const lerp = (r) => r[0] + (r[1] - r[0]) * u;
+    const kk = K_STEEL + FIRE_SEEN;
+    this._gatherAcc = (this._gatherAcc ?? 0) + dt * G.rate * (0.35 + 0.65 * u);
+    let guard = 0;
+    while (this._gatherAcc >= 1 && guard++ < 10) {
+      this._gatherAcc -= 1;
+      const a = this.lr() * TAU, r = (G.from[0] + (G.from[1] - G.from[0]) * this.lr()) * k * (1.15 - 0.4 * u);
+      const lf = G.life[0] + (G.life[1] - G.life[0]) * this.lr();
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const dx = A.rx * ca + A.ux * sa, dy = A.ry * ca + A.uy * sa, dz = A.rz * ca + A.uz * sa;
+      this._blob(x + dx * r, y + dy * r, z + dz * r, (-dx * r) / lf, (-dy * r) / lf, (-dz * r) / lf, lf, G.size[0] * k, G.size[1] * k, lerp(G.heat), lerp(G.heat) * 1.2, kk);
+    }
+    if (this._gatherAcc > 10) this._gatherAcc = 0;
+    const life = this._frame();
+    if (!(life > 0)) return;
+    const hr = lerp(G.heart) * k * (0.92 + 0.16 * Math.sin((this.game?.time ?? 0) * 40));
+    this._blob(x, y, z, 0, 0, 0, life, hr, hr, lerp(G.heartHeat), lerp(G.heartHeat), kk);
+    const F = this.fire, S = this._screen(x, y, z);
+    if (F?.tint && S.ok) {
+      const w = (6 + 8 * u) * S.cw * k;
+      F.tint(699000, S.px, S.py, w, w * 1.3, TELL_STYLE.blue.flare.tint, G.tint * (0.4 + 0.6 * u), 0, 0.06);
+    }
+  }
+
+  /**
+   * The black charge: darkness drawn into (x, y, z) through a black blow's windup. Call every frame
+   * of it; `u` 0..1 how far the charge is (it thickens), `k` the scale. Smoke (dark letters on a
+   * dark backing) streaming inward, a few violet strokes with it.
    */
   charge(x0, y0, z0, u, dt, k = 1) {
     if (!Number.isFinite(x0 + y0 + z0 + u) || !(dt > 0)) return;
     // the blackout (?black=, combat/blackout.js): the charge keeps the picture dark and is drawn pale
+    // (TELL_STYLE.black.pale: no eclipse, no violet, no dye; a white point and pale motes). The fight's
+    // stream (rnd / rand) is drawn the same in both looks, so a look never moves a seeded fight; the
+    // pale look's own choices come from the look stream (lr / lrand).
     this.game?.blackout?.beat();
     const pale = blackOn(), G = TELL_STYLE.black.pale;
     const C = TELL_CHARGE, A = this._axes();
@@ -589,9 +658,12 @@ export class DuelFx {
       const dx = A.rx * ca + A.ux * sa, dy = A.ry * ca + A.uy * sa, dz = A.rz * ca + A.uz * sa;
       const spark = this.rnd() < C.sparks / C.rate;
       if (pale) {
+        // (a share of the motes, one pale streak each; no violet sparks)
         if (this.lr() < G.motes) this._blob(x + dx * r, y + dy * r, z + dz * r, (-dx * r) / lf, (-dy * r) / lf, (-dz * r) / lf, lf, C.size[1] * k, C.size[1] * 0.6 * k, 0.9 + 0.5 * u, 1.2, K_STEEL);
         continue;
       }
+      // born on a circle round the point (in the screen's plane), it arrives as it dies: two blobs
+      // one behind the other, so each mote is a short streak
       for (let j = 0; j < 2; j++) {
         const rr = r * (1 + 0.1 * j);
         this._blob(x + dx * rr, y + dy * rr, z + dz * rr, (-dx * rr) / lf, (-dy * rr) / lf, (-dz * rr) / lf, lf, C.size[0] * k, C.size[1] * k, C.heat * (0.7 + 0.3 * u) * (1 - 0.3 * j), C.heat * 0.6, K_STEEL);
@@ -607,6 +679,10 @@ export class DuelFx {
       }
     }
     if (this._chargeAcc > 14) this._chargeAcc = 0;
+    // the heart of it: a knot of darkness on the weapon that grows, a white-hot point inside it
+    // that flickers harder as the charge fills
+    // the eclipse: a disc of dark (low heat: dim letters on blacked-out cells) and its corona, a thin
+    // ring of pale cells that flickers; both grow with the charge
     const kn = (C.knot[0] + (C.knot[1] - C.knot[0]) * u) * k;
     const life = this._frame();
     if (life > 0) {
@@ -614,13 +690,16 @@ export class DuelFx {
       if (!pale) this._blob(x, y, z, 0, 0, 0, life, kn, kn, 0.62, 0.62, K_STEEL);
       for (let i = 0; i < n; i++) {
         const a = (i / n) * TAU, fl = 0.55 + 0.45 * this.rnd();
+        // (round on screen: a letter cell is taller than it is wide, the ring is laid in metres)
         if (!pale) this._cell(A, x, y, z, Math.cos(a) * rr, Math.sin(a) * rr, life, D, C.corona * fl * (0.6 + 0.4 * u));
       }
       if (pale) {
+        // the blackout's glint: a white point that grows and flickers harder toward the cue
         const g = (G.glint.size[0] + (G.glint.size[1] - G.glint.size[0]) * u) * k, fl = 1 - G.glint.flicker * u * this.lr();
         this._blob(x, y, z, 0, 0, 0, life, g, g, G.glint.heat * fl, G.glint.heat * fl, K_STEEL);
       }
     }
+    // the dye: everything steel within `zone` m of the weapon prints as dark (fireField.js tint)
     const F = this.fire, S = this._screen(x, y, z);
     if (F?.tint && S.ok) {
       const rpx = (C.zone * k) / S.mpp, id = (this._chargeId ??= 900000 + ((this.rnd() * 90000) | 0));
@@ -701,15 +780,23 @@ export class DuelFx {
     }
   }
 
+  /**
+   * One frame of a glint: one blob of steel per letter cell, snapped to the grid, so the cross is
+   * exactly one row of '-' and one column of '|' (and the star's diagonals one cell wide). It opens
+   * at full size on its first frame (the cue is a timing signal), dims late and draws back into its
+   * heart.
+   */
   _drawGlint(g) {
     const life = this._frame();
     if (!(life > 0)) return;
+    // (once a frame: the frame a glint is born, tellFlash draws it and update comes after)
     if (this._fNow !== undefined && g.frame === this._fNow) return;
     g.frame = this._fNow;
     const st = g.style, t = Math.min(1, g.age / st.life), A = this._axes(), S = this._screen(g.x, g.y, g.z);
     const cw = S.cw * S.mpp, ch = S.ch * S.mpp, D = 12 * S.mpp;
     let x = g.x, y = g.y, z = g.z;
     if (S.ok) {
+      // onto the centre of the cell it falls in
       const ox = ((Math.floor(S.px / S.cw) + 0.5) * S.cw - S.px) * S.mpp, oy = ((Math.floor(S.py / S.ch) + 0.5) * S.ch - S.py) * S.mpp;
       x += A.rx * ox + A.ux * oy;
       y += A.ry * ox + A.uy * oy;
@@ -735,9 +822,11 @@ export class DuelFx {
       this._cell(A, x, y, z, n * cw, -n * ch, life, D, h, kk);
       this._cell(A, x, y, z, -n * cw, n * ch, life, D, h, kk);
     }
+    // (?blueTell=a: the cross dyed blue, a tint zone round it, as the flares are)
     const F = this.fire;
     if (st.tint && F?.tint && S.ok) F.tint(g.id ?? 700000, S.px, S.py, (W + 3) * S.cw * 1.5, (H + 3) * S.ch * 1.8, TELL_STYLE.blue.flare.tint, 1, 0, 0.08);
     if (st.ring) {
+      // a thin ring of strokes opening round the star (round on screen)
       const r = (4 + 9 * t) * cw * g.k, n = 26, h = 0.62 * (1 - t);
       for (let i = 0; i < n; i++) {
         const a = (i / n) * TAU;

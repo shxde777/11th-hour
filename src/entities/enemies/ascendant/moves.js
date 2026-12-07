@@ -1,6 +1,7 @@
 import { TELL } from '../../../combat/rules.js';
 import { DIM } from '../../player/model.js';
 import { makeRealise } from '../duelist/realise.js';
+import { registerReach } from '../../../combat/reach.js';
 import { FORM_POSES, FIST_UP, FIST_FLAT } from './poses.js';
 import { TUNING } from './tuning.js';
 import { meleeMoves, signKeys } from './moves/melee.js';
@@ -389,7 +390,7 @@ export function shoulder(tell, windup, damage, o = {}) {
 export function transform(form) {
   const T = TUNING.transform;
   return {
-    label: form === 2 ? 'Golden Ascension' : 'Thunder Ascension', phase: form, weight: 0, transition: true, cooldown: 0, band: [0, 99], recovery: 0.6,
+    label: form === 2 ? 'Sunfire Ascension' : 'Thunder Ascension', phase: form, weight: 0, transition: true, cooldown: 0, band: [0, 99], recovery: 0.6,
     beats: [{
       tell: R, windup: T.windup, fixed: true, active: 0.15, damage: T.damage, knockback: T.knockback,
       zone: { kind: 'ring', r: T.ringRadius }, ring: T.ringRadius, part: 'feet', track: 0, close: 0,
@@ -608,3 +609,6 @@ export function realise(name, phase = 1, rnd = Math.random, opts = null) {
   if (A && paceOn()) paceCue(A, TUNING);
   return A;
 }
+
+// THE REACH (combat/reach.js, ADR-304): the beats its move data mends (reachTuning.js), every table built above
+registerReach('ring', MOVES);

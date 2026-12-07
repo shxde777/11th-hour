@@ -114,11 +114,13 @@ export function moves(X) {
         },
       ],
     },
-    /** The Axe Heel: the leg up over his head and the heel down through the road (red: dodge). A crater;
+    /** The Axe Heel: the leg up over his head and the heel down through the road (black: a charge; dodge). A crater;
      *  the pieces within 3 m shudder or topple. */
     axeHeel: {
       label: 'Axe Heel', phase: 1, weight: [1.7, 1.1, 0.8], cooldown: 6, band: [0, 3.4], recovery: 0.8, cat: 'area',
-      beats: [pocket({ ...kick('axe', R, 0.8, 30), knockback: 6, ring: 2.6, groundMark: { kind: 'slam' }, wjQuake: 'axe', wjWeight: 'heavy' })],
+      // (black, ADR-combat-standard: every fight one black blow, the owner 2026-12-04; it was red, 0.8 s, 30: the leg held up, a charge;
+      //  `cock` 0.9: the longer charge is all hold, the heel still comes down in ~0.15 s, as fast as before)
+      beats: [pocket({ ...kick('axe', TELL.K, 1.45, 36), fixed: true, cock: 0.9, knockdown: true, knockback: 6, ring: 2.6, groundMark: { kind: 'slam' }, wjQuake: 'axe', wjWeight: 'heavy' })],
     },
     /** The Lazy Step: no blow; he is simply at the hero's flank, hands in his pockets (his footwork). */
     lazyStep: {
@@ -235,7 +237,7 @@ export function moves(X) {
         blinked({ ...kick('round', B, 0.44, 18), knockback: 3, wjWeight: 'light' }, side(1)),
         blinked({ ...punch('hook', N, 0.42, 15), knockback: 3, wjWeight: 'light' }, { behind: FOL.blinkR }),
         blinked({ ...kick('front', B, 0.44, 18), knockback: 3.5, wjWeight: 'heavy' }, side(-1)),
-        blinked({ ...kick('side', R, 0.58, 28), knockback: 7, wjCrash: true, wjWeight: 'huge' }, { at: 0, r: 2.2 }),
+        blinked({ ...kick('side', R, 0.58, 28), knockback: 7, wjCrash: true, wjWeight: 'huge' }, { at: 0, r: 1.75, u: 0.14 }, { close: 0.2 }),
       ],
     },
     /** Dark Spark, Twice: the charged punch, and if it was dodged, the second from behind (red, red). */
@@ -373,7 +375,7 @@ export class WjMelee {
       // (the beat that is on, or the one about to start; its follow-through counts as its own)
       const b = a.beats.find((x) => a.t < x.end + 0.22) ?? null;
       let uses = b && a.t >= b.start - 0.06 ? b.def.wjHands ?? '' : '';
-      // THE CASTING HAND (ADR-255, `?wjCastHand=0|a|b`): a phase-1 spell's right hand (Azure Draw's finger,
+      // THE CASTING HAND (ADR-255, `?wjCastHand=0|a|b`): a phase-1 spell's right hand (the Draw's finger,
       // the Yank's reach) out of its pocket for the cast: 'a' through the whole cast, 'b' only from the
       // pull / the flick (u 0.55 of its windup) on; '0' kept in the pocket (round 3's pin)
       if (b && !uses && (b.def.wjDraw || b.def.wjYank)) {

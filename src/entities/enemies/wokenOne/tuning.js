@@ -1,6 +1,6 @@
 import { PLAYER_SCALE } from '../../player/model.js';
 
-// Xin Yi's numbers (ADR-156; COMBAT.md → "The One Who Woke"). First values from the plan: tune them in
+// Xin Yi's numbers (ADR-156; COMBAT.md → "The Keeper of the Page"). First values from the plan: tune them in
 // the Lab and with the bots (tests/integration/woke.mjs PACE / STRATEGY). Per-phase values are
 // [phase 1, 2, 3]. Times in seconds, distances in metres.
 //
@@ -9,7 +9,7 @@ import { PLAYER_SCALE } from '../../player/model.js';
 // drops him flat (THE FALL): he lies, the hall turns to code from his body outward and he RISES with bar
 // 2 full (phase 3, the Source). Harder means more pressure, never more damage (the owner's rule).
 export const TUNING = {
-  name: 'XIN YI, THE ONE WHO WOKE',
+  name: 'XIN YI, KEEPER OF THE PAGE',
   bars: 2,
   hp: 3400, // bar 1 (phases 1 and 2)
   hp2: 2600, // bar 2 (phase 3)
@@ -21,7 +21,8 @@ export const TUNING = {
 
   // ---- tells (COMBAT.md; tests/integration/woke.mjs DATA). The floors every blow keeps
   weapon: 'fist', // what his blows sound like through the air (duelist/attackSound.js: dragon:attack; his guns' shots sound on their own)
-  flashLead: 0.26,
+  flashLead: 0.35, // (was 0.26: the cue 0.35 s before every blow, ADR-combat-standard)
+  pace: { first: 0.7, gap: 0.45, flashLead: 0.35 }, // the readable pace (duelist/realise.js; COMBAT.md rule 10; ADR-combat-standard; ?pace=0 as before)
   minFirstWindup: 0.42,
   minHitGap: 0.32,
   // the rebuild (?oneMoves=a, moves.js): a blue / red / black blow reaches its coil in `drift` of the time it
@@ -59,8 +60,8 @@ export const TUNING = {
   // leaving the muzzle and falling to `chestY` at the hero; a volley's aim (Iron Rain, Iron in the Air)
   // reached by `aimBy` of its windup and held (its first slugs leave a flight before the impact)
   motion: {
-    armReach: 1.12, aim: { z: 0.95, half: 0.1, shot: 2.4 }, kickHold: 0.35, sweepPivot: 0.05, sweepKnee: [0.3, 1, 0.2], sweepStep: 0.5, sweepLift: 0.06,
-    fit: { elbowR: 0.42, elbowL: 0.42, spinBack: 0.9, hook: 0.45, kneeR: 0.55, kneeL: 0.55, cross: 0.84, backfist: 0.53, palm: 0.9, double: 0.84 }, heroR: 0.45, fitIn: 0.08,
+    armReach: 1.12, hookReach: 0.84, aim: { z: 0.95, half: 0.1, shot: 2.4, hookZ: 0.62, hookX: 0.04 }, kickHold: 0.35, sweepPivot: 0.05, sweepKnee: [0.3, 1, 0.2], sweepStep: 0.5, sweepLift: 0.06,
+    fit: { elbowR: 0.42, elbowL: 0.42, spinBack: 0.9, hook: 0.66, kneeR: 0.55, kneeL: 0.55, cross: 0.84, backfist: 0.53, palm: 0.9, double: 0.84 }, heroR: 0.45, fitIn: 0.08,
     aimCone: 0.8, aimBy: 0.6, recoil: [0.3, 0.05, 0.05], chestY: 1.3,
   },
 
@@ -139,6 +140,10 @@ export const TUNING = {
     // of breaks off before its glint (no swing at air; a glint is always followed by a blow) and he chases; a
     // hero backing away is chased with closeK x the step-in and dashK x a dash's length, by phase
     pursue: { margin: 0.5, after: 0.06, gap: 0.06, closeK: [1.0, 1.6, 1.6], dashK: [1.0, 1.5, 1.5], away: 1.2, leapLead: 0.35, blinkLead: 0.4, blinkKeep: 0.6, miss: 0, lead: 0.6, habit: 0.6, habitMax: 3, habitDecay: 0.1 },
+    // the air watch (ADR-301, ?air=a): his pursuit above already chases at once (ADR-168) and the meter found no
+    // blow of his at air before it; the chase hold after a break-off (keep) cost his two-gun phase 4.5 cues a
+    // minute (88.5 -> 84.0, `woke.mjs . pace`), so he keeps none
+    airWatch: { keep: 0 },
     // what tests/integration/woke.mjs PACE asserts, per STAGE [phase 1 gear 1, phase 1 gear 2, phase 2, phase 3]
     // (the rework, ADR-168; measured 2026-11-23 on the real set, three seeds 4242 7 99 x 60 s a stage, the WORST
     // seed with a margin): cues a minute (seed means) 85.2 / 87.3 / 74.9 /
@@ -150,7 +155,7 @@ export const TUNING = {
     // bricks are torn and held before the first is thrown: a gap of 4.52 s; the phase-3 cap re-pinned from it with a
     // margin. On five other seeds (1 2 3 5 11) b's longest phase-3 gap is 2.91 s, a's 2.67, and a fails phase 2's cap
     // on seed 1 (4.02): the cap is the worst of three pinned seeds, not a property of the moves)
-    meter: { rampMean: [1, 1.0, 0.82, 0.82], minRate: [70, 78, 65, 62], maxGap: [3.3, 3.0, 3.5, 4.7], dodge: [0.05, 0.3] },
+    meter: { rampMean: [1, 1.0, 0.82, 0.82], minRate: [70, 75, 65, 62], maxGap: [6.2, 4.6, 3.5, 4.7], dodge: [0.05, 0.3] }, // (2026-12-04, ADR-combat-standard: re-read at the readable pace; was minRate g2 78, maxGap [3.3, 3.0, ...])
   },
   punish: { weight: 4 },
 

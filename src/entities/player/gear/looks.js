@@ -24,6 +24,7 @@ export const HERO_LOOKS = Object.freeze({
   'warden-shade': Object.freeze({ id: 'warden-shade', name: 'Warden (shaded)', loadout: WARDEN_SHADED_LOADOUT, tint: WARDEN_TINT, of: 'warden' }),
 });
 export const DEFAULT_LOOK = 'shroud';
+export const GAME_LOOK = DEFAULT_LOOK;
 export const LOOK_IDS = Object.keys(HERO_LOOKS);
 
 /** The look registered under `id`, or null. */

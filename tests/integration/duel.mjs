@@ -10,6 +10,7 @@ import { ui, AUDIO, resetWindow } from './shim.mjs';
 import { attachMarks, marksCheck } from './marks.mjs';
 import { swordAudit, printAudit, printImpacts, heldTip } from './swordAudit.mjs';
 
+const QUICK_MIN = 0.28; // s: a quick blow's shortest windup; its glint comes just after its tell (COMBAT.md "The standard", ADR-combat-standard)
 const ROOT = process.argv[2];
 const SCEN = process.argv[3] || 'all';
 const imp = (p) => import(pathToFileURL(`${ROOT}/${p}`).href);
@@ -715,7 +716,7 @@ async function scenarioData() {
         const first = real[0];
         // (a QUICK blow, ADR-226: a normal tell, its windup >= minQuickWindup and its glint inside it)
         const floor = first?.def.quick ? TUNING.minQuickWindup : TUNING.minFirstWindup;
-        if (first?.def.quick && !(first.def.tell === TELL.NORMAL && TUNING.flashLead <= first.impact - first.tellAt + 1e-6)) assert(false, `${tag}: a quick blow is a normal one, its glint inside its windup`);
+        if (first?.def.quick && !(first.def.tell === TELL.NORMAL && QUICK_MIN <= first.impact - first.tellAt + 1e-6 && first.flash > first.tellAt)) assert(false, `${tag}: a quick blow is a normal one, its glint just after its tell`);
         if (!(first && first.impact - first.tellAt >= floor - 1e-6)) assert(false, `${tag}: first real windup ${first ? (first.impact - first.tellAt).toFixed(2) : '-'} >= ${floor}`);
         for (let i = 1; i < real.length; i++) if (!(real[i].impact - real[i - 1].impact >= TUNING.minHitGap - 1e-6)) assert(false, `${tag}: hits ${i - 1}→${i} ${(real[i].impact - real[i - 1].impact).toFixed(2)} s apart >= ${TUNING.minHitGap}`);
         for (const b of real) if (!(b.flash > b.tellAt)) assert(false, `${tag}: hit ${b.hit} flashes after its tell`);
@@ -1012,6 +1013,78 @@ async function scenarioClash() {
   DBM.setDbLock(DBM.DBLOCK_DEFAULT);
   run(G, 4, () => { if (n++ % 4 === 0) input.click(0); }, () => p.state !== 'lock');
   settle(G, 8);
+  return G;
+}
+
+// ================================================================== scenario: parrymove
+// (2026-11-30, ADR-307) ?parryMove=a|b: the hero's parry met on the front of his blade and knocked off, the contact
+// reached over the freeze's first real frames. The blades must still meet, and the sword hand must not jump on the
+// contact frame (the old parry's: 45 - 75 cm in one frame, reported; b is the default). The rules are untouched: every blow is still parried.
+async function scenarioParryMove() {
+  out('\n== scenario PARRYMOVE (?parryMove=a|b: met in front, knocked off; the blades meet, no one-frame jump; ADR-307) ==');
+  const PM = await imp('src/entities/player/parryMove.js');
+  const m0 = PM.parryMove();
+  const G = build();
+  duel(G, { dist: 1.9 });
+  const { game } = G;
+  const d = game.dragon, p = game.player;
+  p.debug.god = true;
+  p.debug.noRiposte = true; // (a parried blue blow would answer with a deathblow combo: this is about the parry)
+  const hand = new THREE.Vector3(), rel = new THREE.Vector3(), last = new THREE.Vector3();
+  const seen = {};
+  try {
+    for (const mode of ['old', 'a', 'b']) {
+      PM.setParryMove(mode);
+      const gaps = [], jumps = [];
+      let parries = 0, track = -1, worst = 0;
+      for (const mv of ['swallow', 'ashRain']) {
+        home(G);
+        place(G, 2.2);
+        run(G, 0.3);
+        G.watch = (n) => {
+          if (n !== 'player:parry') return;
+          parries++;
+          gaps.push(p.deflect.gap);
+          track = 0;
+          worst = 0;
+        };
+        G.defend = makeDefender(G, { lead: PLAIN_LEAD });
+        d.brain.trigger(mv);
+        run(G, 5, (GG) => {
+          GG.game.mouseGround.set(d.position.x, 0, d.position.z);
+          GG.defend.act();
+        }, () => {
+          // (the sword hand from his root, so the pushback's slide is not counted: the frame before the parry,
+          // the contact frame and the three after it)
+          hand.setFromMatrixPosition(p.rig.sword.matrixWorld);
+          rel.copy(hand).sub(p.position);
+          if (track >= 0) {
+            worst = Math.max(worst, rel.distanceTo(last));
+            if (++track > 3) {
+              jumps.push(worst);
+              track = -1;
+            }
+          }
+          last.copy(rel);
+          return d.mode !== 'act';
+        });
+        G.defend = null;
+        G.watch = null;
+        settle(G, 8);
+      }
+      const met = gaps.filter((g) => g <= 0.2).length, J = Math.max(0, ...jumps);
+      seen[mode] = { parries, met, J };
+      const line = `${mode}: ${parries} parried, ${met} of ${gaps.length} with the blades within 0.2 m (${gaps.map((g) => g.toFixed(2)).join(', ')}); the sword hand's largest step from a frame before the contact to three after: ${(J * 100).toFixed(0)} cm`;
+      if (mode === 'old') out(`   ${line} (reported)`);
+      else {
+        assert(parries === seen.old.parries && met >= 7, `?parryMove=${line}`);
+        assert(J <= 0.25, `?parryMove=${mode}: no one-frame jump at the contact (largest ${(J * 100).toFixed(0)} cm a frame, at most 25; the old parry's ${(seen.old.J * 100).toFixed(0)})`);
+      }
+    }
+  } finally {
+    PM.setParryMove(m0);
+    p.debug.noRiposte = false;
+  }
   return G;
 }
 
@@ -2592,6 +2665,41 @@ async function scenarioTraining() {
     T2.stop();
     assert(from === 1 && done && !!r?.ok && d2.phase === 3, `Training's Phase 3 plays from phase 1: phase ${from} → ${d2.phase}, ${r?.ok ? 'shown' : `missing ${JSON.stringify(r?.missing ?? '?')}`}`);
   }
+  // the target dummy (?show=dummy, ADR-review-links): not in the list the suites walk; he stands (AI off),
+  // takes the player's own cuts, never dies of them, and a killing blow all the same sets it up again
+  {
+    const G3 = build();
+    duel(G3, { dist: 4 });
+    const { game: g3, input } = G3;
+    const T3 = g3.lab.training, d3 = g3.dragon;
+    assert(!T3.list().some((s) => s.id === 'dummy') && T3.find('dummy')?.free === true, 'the dummy is found by id but is not in the list the suites play');
+    T3.run('dummy');
+    let f = 0;
+    while (T3.ph !== 'run' && f < Math.round(10 / DT)) { G3.tick(DT); f++; }
+    const placed = T3.ph === 'run', hp0 = d3.hp;
+    let minHp = d3.hp, hits = 0, maxDist = 0;
+    const onHit = () => hits++;
+    g3.events.on('dragon:hurt', onHit);
+    for (let i = 0; i < Math.round(12 / DT); i++) {
+      if (i % Math.round(0.5 / DT) === 0) input.press(0);
+      else if (i % Math.round(0.5 / DT) === 3) input.up(0);
+      if (i === Math.round(6 / DT)) d3.hp = d3.maxHp * 0.1; // (below the refill share)
+      g3.mouseGround?.set?.(d3.position.x, 0, d3.position.z); // (the player aims at him: the dummy leaves the aim to the mouse)
+      G3.tick(DT);
+      minHp = Math.min(minHp, d3.hp);
+      maxDist = Math.max(maxDist, Math.hypot(d3.position.x - g3.player.position.x, d3.position.z - g3.player.position.z));
+    }
+    input.up(0);
+    const stillRun = T3.ph === 'run' && T3.cur?.id === 'dummy';
+    assert(placed && stillRun && g3.player.debug.god && !d3.debug.aiEnabled, `the dummy runs until stopped, AI off, god on (placed ${placed}, ${T3.ph}, AI ${d3.debug.aiEnabled})`);
+    assert(hits > 0 && d3.hp > d3.maxHp * 0.3 - 1e-6 && d3.state !== 'dead' && d3.state !== 'dying', `his cuts land and he never dies (${hits} hits, hp ${hp0.toFixed(0)} → min ${minHp.toFixed(0)} → ${d3.hp.toFixed(0)} of ${d3.maxHp})`);
+    assert(maxDist < 8, `he stands where he was put (the hero at most ${maxDist.toFixed(1)} m from him)`);
+    d3.debug.kill();
+    for (let i = 0; i < Math.round(8 / DT) && !(T3.ph === 'run' && d3.state !== 'dead' && d3.state !== 'dying'); i++) G3.tick(DT);
+    assert(T3.ph === 'run' && T3.cur?.id === 'dummy' && d3.state !== 'dead', `a killing blow sets the dummy up again (${T3.ph}, boss ${d3.state})`);
+    T3.stop();
+    assert(!Object.prototype.hasOwnProperty.call(d3.brain, 'guardUp') && typeof d3.brain.guardUp === 'function', 'stopped, the dummy gives him his own guard back');
+  }
   return G;
 }
 
@@ -2606,15 +2714,35 @@ async function scenarioExecute() {
   assert(d.broken && d.mode === 'broken' && d.state === 'staggered', 'a full posture meter breaks him (on one knee, state staggered)');
   const hp0 = d.hp;
   let exec = 0;
-  G.watch = (n, e) => { if (n === 'player:plungeHit' && e?.execution) exec++; };
+  let lastExec = null;
+  G.watch = (n, e) => { if (n === 'player:plungeHit' && e?.execution) { exec++; lastExec = e; } };
   run(G, 0.2);
+  assert(/Head Cut/.test(game.hud.promptText ?? '') && /Leg Cut/.test(game.hud.promptText ?? ''), `break finisher prompt shown in range ("${game.hud.promptText}")`);
   input.click(0);
   run(G, 0.8);
   G.watch = null;
-  assert(exec === 1 && hp0 - d.hp === DEFENSE.plunge.execDamage, `an attack within ${TUNING.execRange} m executes him: ${hp0 - d.hp} damage (EXECUTION call-out)`);
+  assert(exec === 1 && lastExec?.choice === 'head' && hp0 - d.hp === DEFENSE.plunge.execDamage, `an attack within ${TUNING.execRange} m executes him (head cut): ${hp0 - d.hp} damage (EXECUTION call-out)`);
   assert(!d.broken && d.posture === 0 && d.brain.react?.kind === 'executed', 'the break is spent; he plays the executed reaction');
+  assert(game.hud.promptText === null, 'break finisher prompt clears once execution runs');
   run(G, 2.5, null, () => d.mode === 'foot');
   assert(d.mode === 'foot', 'he rises back into his guard');
+  // Break Finisher: heavy press cuts legs for less damage and restores Guard
+  place(G, 2.4);
+  d.addPosture(d.maxPosture);
+  const hpLeg0 = d.hp;
+  let legHit = null, guardAfter = 0;
+  G.watch = (n, e) => { if (n === 'player:plungeHit' && e?.execution) { legHit = e; guardAfter = p.guard; } };
+  run(G, 0.2);
+  p.guard = 5;
+  p.guardWait = 1.0;
+  input.click(2);
+  run(G, 0.8);
+  G.watch = null;
+  assert(legHit?.choice === 'legs' && hpLeg0 - d.hp === DEFENSE.plunge.legDamage && DEFENSE.plunge.legDamage < DEFENSE.plunge.execDamage, `heavy leg cut deals ${hpLeg0 - d.hp} (< ${DEFENSE.plunge.execDamage})`);
+  assert(guardAfter === Math.min(p.maxGuard, 5 + DEFENSE.plunge.legGuardRestore), `leg cut restores Guard (${guardAfter} / ${p.maxGuard})`);
+  assert(!d.broken && d.posture === 0 && d.brain.react?.kind === 'executed', 'leg cut spends the break and plays executed reaction');
+  p.guard = p.maxGuard;
+  run(G, 2.5, null, () => d.mode === 'foot');
   // out of range: no execution
   d.addPosture(d.maxPosture);
   place(G, 6);
@@ -2622,6 +2750,90 @@ async function scenarioExecute() {
   input.click(0);
   run(G, 0.6);
   assert(d.hp === hp1, 'no execution from 6 m away');
+  return G;
+}
+
+// ================================================================== scenario: swap (P4: Sub-Weapon & Swap Strike)
+async function scenarioSwapStrike() {
+  out('\n== scenario SWAP (sub-weapon charges per fight, KeyX swap strike, guard refill, reset on respawn) ==');
+  const { SUB_WEAPONS, getSubWeapon } = await imp('src/game/subWeapons.js');
+  const G = build();
+  duel(G, { dist: 1.8 });
+  const { game, input } = G;
+  const d = game.dragon, p = game.player;
+  p.debug.god = true;
+  game.subWeapon = 'cinderFang';
+  p.sub.reset(true);
+  const def = getSubWeapon('cinderFang');
+  assert(SUB_WEAPONS.length === 3 && p.sub.uses === def.uses && p.sub.maxUses === def.uses, `sub-weapon starts with ${def.uses} charges per fight`);
+  // drain guard and trigger Swap Strike from close range against an open boss
+  place(G, 1.8);
+  d.brain.react = { kind: 'flinch', t: 0.9, dur: 0.9 };
+  p.guard = 10;
+  p.guardWait = 1.0;
+  const hp0 = d.hp;
+  let swapEv = null, hitEv = null;
+  G.watch = (n, e) => {
+    if (n === 'player:subweapon' && e?.phase === 'strike') swapEv = e;
+    if (n === 'player:hitDragon') hitEv = e;
+  };
+  input.tap('KeyX');
+  run(G, 0.7);
+  G.watch = null;
+  assert(swapEv && swapEv.id === 'cinderFang' && swapEv.uses === def.uses - 1, `KeyX triggers ${def.name} swap strike and spends 1 charge (${p.sub.uses}/${p.sub.maxUses})`);
+  assert(hitEv && (d.hp < hp0 || d.posture > 0), `swap strike connects with boss (hp ${hp0} -> ${d.hp}, posture ${d.posture})`);
+  assert(p.guard >= 10 + def.guardRestore, `swap strike refills guard (${p.guard.toFixed(1)} >= ${10 + def.guardRestore})`);
+  // spend remaining uses, confirm empty sub-weapon refuses additional Swap Strike, then respawn restores uses
+  for (let i = 0; i < def.uses - 1; i++) {
+    run(G, 0.8);
+    input.tap('KeyX');
+    run(G, 0.65);
+  }
+  assert(p.sub.uses === 0, 'spending all charges empties per-fight sub-weapon inventory');
+  const guardBeforeEmpty = p.guard;
+  input.tap('KeyX');
+  run(G, 0.4);
+  assert(p.sub.uses === 0 && p.guard === guardBeforeEmpty, 'empty sub-weapon refuses Swap Strike cleanly');
+  p.respawn();
+  assert(p.sub.uses === def.uses, 'respawn restores full per-fight sub-weapon charges');
+  return G;
+}
+
+// ================================================================== scenario: lungestop
+// The light chain's step stops at fighting range (ADR-lunge-stop): mashed into a duelist who stands his ground
+// (a boss walking in), the step used to carry the hero round and into his body (0.75 m centre to centre); now
+// every swing stops `lungeStand()` m off his nearest hurt surface, and the blows still land.
+async function scenarioLungeStop() {
+  out('\n== scenario LUNGESTOP (the light step stops at fighting range) ==');
+  const LS = await imp('src/entities/player/lightStep.js');
+  const res = {};
+  let G = null;
+  for (const mode of ['0', 'a']) {
+    LS.setLungeStop(mode);
+    G = build();
+    duel(G, { dist: 1.8 });
+    const { game } = G;
+    const d = game.dragon, p = game.player;
+    p.debug.god = true;
+    const bx = d.position.x, bz = d.position.z;
+    let minC = 99, hits = 0, swings = 0, last = null;
+    G.watch = (n) => { if (n === 'player:hitDragon') hits++; };
+    for (let f = 0; f < 240; f++) {
+      if (!p.atk || p.atk.t > p.atk.def.windup + p.atk.def.active) p._buffer('light');
+      game.mouseGround.set(bx, 0, bz);
+      run(G, 1 / 60);
+      d.position.x = bx; // he stands his ground
+      d.position.z = bz;
+      if (p.atk && p.atk !== last) { last = p.atk; swings++; }
+      minC = Math.min(minC, Math.hypot(p.position.x - bx, p.position.z - bz));
+    }
+    G.watch = null;
+    res[mode] = { minC, hits, swings };
+    out(`   ?lungeStop=${mode}: closest ${minC.toFixed(2)} m centre to centre, ${hits} hits of ${swings} swings`);
+  }
+  LS.setLungeStop('a');
+  assert(res.a.minC >= 1.2, `with the stop he keeps fighting range: ${res.a.minC.toFixed(2)} m centre to centre (≥ 1.2; without it ${res['0'].minC.toFixed(2)})`);
+  assert(res.a.hits >= res.a.swings - 2 && res.a.swings >= 8, `his blows still land: ${res.a.hits} hits of ${res.a.swings} swings`);
   return G;
 }
 
@@ -4688,8 +4900,8 @@ async function scenarioDeathblow() {
     assert(t.cine && t.cine.zoom === W.zoom && W.zoom >= -4, `(w) the camera leans at most 4 m in, the letters keep their size (zoom ${t.cine?.zoom})`);
     DBFX.setDbFx('b');
   }
-  RC.setRiposteMode(RC.RIPOSTE_DEFAULT);
   DBFX.setDbFx(DBFX.DBFX_DEFAULT);
+  RC.setRiposteMode(RC.RIPOSTE_DEFAULT);
   assert(RC.RIPOSTE_CUT.opts.includes('old') && RC.RIPOSTE_CUT.opts.includes('planted') && RC.RIPOSTE_DEFAULT === 'deathblow', 'deathblow is the default; old and planted stay options');
   return G;
 }
@@ -4960,6 +5172,196 @@ async function scenarioFxLooks() {
   return build();
 }
 
+// ================================================================== scenario: blackout (ADR-271)
+// ?black= (combat/blackout.js): a black blow's charge drains the picture, clears on every cancel; the
+// violet goes in it; today's look (0) is untouched. ?redTrail= (combat/redTrail.js): a red blow's cut is
+// red from its flare on, never before it, never on another blow.
+async function scenarioBlackout() {
+  out('\n== scenario BLACKOUT (a black blow darkens the picture, clears on every cancel; the red trail from the flare on) ==');
+  const { TELL_STYLE } = await imp('src/combat/rules.js');
+  const B = await imp('src/combat/blackout.js');
+  const RT = await imp('src/combat/redTrail.js');
+  const { K_FIRE } = await imp('src/entities/enemies/duelist/fx.js');
+  const G = build();
+  duel(G, { dist: 5 });
+  const { game, input } = G;
+  const d = game.dragon, p = game.player, O = TELL_STYLE.black.out, bo = game.blackout;
+  run(G, 0.3);
+  const BI = await imp('src/combat/blackImpact.js'), bi = game.blackImpact;
+  assert(bo && typeof bo.beat === 'function' && bi && B.getBlack() === B.BLACK_DEFAULT && B.BLACK_DEFAULT === 'd' && RT.getRedTrail() === 'a' && BI.getBlackImpact() === 'a', 'game.blackout and game.blackImpact are up (ui/tells.js); the owner picks are the defaults: black d, redTrail a, blackImpact a');
+  p.debug.god = true;
+  /** Black Tide from 5 m, the guard held; `cut(t)` may cancel it `t` s into the charge. */
+  const tide = (mode, cut = null) => {
+    B.setBlack(mode);
+    settle(G, 8);
+    home(G);
+    place(G, 5);
+    run(G, 0.3);
+    p.guard = p.maxGuard;
+    let t0 = null, flashT = null, dur = 0, cutT = null, edgeMax = 0;
+    const ks = [];
+    G.watch = (n, e) => {
+      if (n === 'combat:charge' && t0 === null) { t0 = game.time; dur = e.dur; }
+      if (n === 'combat:flash' && e?.tell === TELL.BLACK && flashT === null) flashT = game.time;
+    };
+    d.debug.trigger('blackTide');
+    run(G, 4.5, () => {
+      input.press(1);
+      game.mouseGround.set(d.position.x, 0, d.position.z);
+      if (cut && t0 !== null && cutT === null && game.time - t0 >= cut.at) { cutT = game.time; cut.fn(); }
+    }, () => {
+      ks.push([game.time, bo.k, game.realTime]);
+      edgeMax = Math.max(edgeMax, game.hud.tells.chargeAt >= 0 ? 1 : 0);
+      return (flashT !== null && game.time > flashT + 1) || (cutT !== null && game.time > cutT + 1);
+    });
+    G.watch = null;
+    input.up(1);
+    const kAt = (t) => ks.reduce((best, x) => (Math.abs(x[0] - t) < Math.abs(best[0] - t) ? x : best), [Infinity, 0])[1];
+    return { ks, t0, dur, flashT, cutT, kAt, edgeMax, kMax: Math.max(...ks.map((x) => x[1])) };
+  };
+  // --- today (0): nothing in the grade, the edges still dim, the violet charge drawn
+  const z = tide('0');
+  assert(z.flashT !== null && z.kMax === 0 && z.edgeMax === 1 && B.blackBody() === 1 && B.flareStyle(TELL.BLACK) === TELL_STYLE.black.flare, `?black=0: the grade untouched (max ${z.kMax}), the screen edges dim through the charge, the violet flare and body as before`);
+  // --- a: dark over the last `over` s before the cue, held to the strike, then back
+  const a = tide('a');
+  const V = O.a;
+  assert(a.flashT !== null && a.t0 !== null && a.dur > 1.2, `?black=a: Black Tide charged ${a.dur.toFixed(2)} s, cued`);
+  assert(a.kAt(a.flashT - V.over - 0.1) < 0.02 && a.kAt(a.flashT - V.over / 2) > 0.3 && a.kAt(a.flashT) > 0.95, `... dark only over the last ${V.over} s: ${a.kAt(a.flashT - V.over - 0.1).toFixed(2)} → ${a.kAt(a.flashT - V.over / 2).toFixed(2)} → ${a.kAt(a.flashT).toFixed(2)} at the cue`);
+  assert(a.kAt(a.flashT + O.hold - 2 * DT) > 0.95 && a.kAt(a.flashT + O.hold + O.snap + 3 * DT) === 0, `... held ${O.hold} s to the strike, colour back in ${O.snap} s (${a.kAt(a.flashT + O.hold - 2 * DT).toFixed(2)} → ${a.kAt(a.flashT + O.hold + O.snap + 3 * DT)})`);
+  assert(a.edgeMax === 0 && B.blackBody() === 0 && B.flareStyle(TELL.BLACK) === TELL_STYLE.black.pale.flare && !B.flareStyle(TELL.BLACK).tint && B.flareStyle(TELL.RED) === TELL_STYLE.red.flare, '... the violet goes: no dark screen edges, no darkened body, the black flare undyed; the red flare as it was');
+  // --- b: builds through the whole charge; c: darker (the uniforms a mock pipeline does not have)
+  const b = tide('b');
+  assert(b.kAt(b.t0 + b.dur * 0.5) > 0.3 && b.kAt(b.t0 + b.dur * 0.5) < 0.7 && b.kAt(b.flashT) > 0.95, `?black=b: half dark half way through the charge (${b.kAt(b.t0 + b.dur * 0.5).toFixed(2)}), all of it at the cue`);
+  assert(O.c.depth > O.a.depth && O.c.over === O.a.over && O.b.depth === O.a.depth, 'c is a deeper a, b a slower a: one dimension each');
+  // --- d (the cut, ADR-black-blow-d): nothing through the charge, all of it on the cue's frame, held, an
+  // eased fade over `fade` s; e: all of it from the charge's first frame
+  const cd = tide('d');
+  const fd = O.d.fade, firstDark = cd.ks.find((x) => x[1] > 0);
+  assert(cd.flashT !== null && cd.kAt(cd.flashT - 2 * DT) === 0 && firstDark && firstDark[0] >= cd.flashT - 1e-6 && firstDark[1] === 1, `?black=d: no dark through the charge (${cd.kAt(cd.flashT - 2 * DT)}), the cue's own frame all of it (${firstDark?.[1]} at +${firstDark ? (firstDark[0] - cd.flashT).toFixed(3) : '-'} s)`);
+  // (the fade runs on real time: the strike's hit-stop must not hold the picture dark)
+  const goI = cd.ks.findIndex((x) => x[0] > cd.flashT && x[1] < 1), r0 = cd.ks[goI - 1]?.[2] ?? NaN;
+  const kReal = (r) => cd.ks.reduce((best, x) => (Math.abs(x[2] - r) < Math.abs(best[2] - r) ? x : best), [0, 0, Infinity])[1];
+  const kMid = kReal(r0 + fd / 2);
+  assert(goI > 0 && cd.ks[goI - 1][0] - cd.flashT >= O.hold - 2 * DT && kMid > 0.3 && kMid < 0.7 && kReal(r0 + fd + 3 * DT) === 0, `... held ${(cd.ks[goI - 1]?.[0] - cd.flashT).toFixed(2)} s (${O.hold}), half way back ${fd / 2} s into the fade (${kMid.toFixed(2)}), clear after ${fd} s (${kReal(r0 + fd + 3 * DT)})`);
+  const ce = tide('e');
+  const eFirst = ce.ks.find((x) => x[1] > 0);
+  assert(ce.t0 !== null && eFirst && eFirst[1] === 1 && eFirst[0] - ce.t0 < 2 * DT + 1e-6 && ce.ks.filter((x) => x[0] >= eFirst[0] && x[0] <= ce.flashT + O.hold - 2 * DT).every((x) => x[1] === 1), `?black=e: all of it from the charge's first frame (+${eFirst ? (eFirst[0] - ce.t0).toFixed(3) : '-'} s) through the cue to the strike`);
+  // ... the budget: a blow that comes while the dark fades keeps it (no lightening to drop again); a fourth
+  // drop from light within a second eases in
+  B.setBlack('d');
+  bo.clear();
+  bo.cue();
+  bo.step();
+  bo.release(O.d.fade);
+  const kFade = [];
+  for (let i = 0; i < 6; i++) { game.time += DT; game.realTime += DT; kFade.push(bo.step()); }
+  bo.start(1.5);
+  bo.beat();
+  const kCharge = bo.step();
+  assert(kCharge > 0 && kCharge <= kFade[kFade.length - 1] + 1e-9, `... a charge that starts as the dark fades keeps fading (${kFade[kFade.length - 1].toFixed(2)} → ${kCharge.toFixed(2)}), not re-lit`);
+  // ... and a cue that comes while that fade still runs (k above the budget's `from`) rises from where it is: no jump to full
+  bo.clear();
+  bo.drops.fill(-1e9);
+  bo.cue();
+  bo.step();
+  bo.release(O.d.fade);
+  for (let i = 0; i < 5; i++) { game.time += DT; game.realTime += DT; bo.step(); }
+  const kBefore = bo.k, dropsBefore = bo.stats.drops;
+  bo.cue();
+  const kAfter = bo.step();
+  assert(kBefore >= O.budget.from && kBefore < 1 && kAfter <= kBefore + 0.1 && bo.stats.drops === dropsBefore, `... a cue in the middle of a fade (${kBefore.toFixed(2)}) rises from there (${kAfter.toFixed(2)} on its first frame), not a jump to full, no flash spent`);
+  for (let i = 0; i < Math.ceil(O.budget.ease / DT) + 2; i++) { game.time += DT; game.realTime += DT; bo.step(); }
+  assert(bo.k > 0.99, `... and is all dark ${O.budget.ease} s on (${bo.k.toFixed(2)})`);
+  bo.clear();
+  bo.drops.fill(-1e9);
+  const s0 = { ...bo.stats }, kFirst = [];
+  for (let i = 0; i < O.budget.n + 1; i++) { bo.clear(); bo.cue(); kFirst.push(bo.step()); game.time += 0.1; game.realTime += 0.1; }
+  const cuts = bo.stats.drops - s0.drops, eased = bo.stats.eased - s0.eased;
+  assert(cuts === O.budget.n && eased === 1 && kFirst.slice(0, -1).every((k) => k === 1) && kFirst[kFirst.length - 1] < 0.1, `... the flash budget: ${O.budget.n + 1} drops from light in ${((O.budget.n + 1) * 0.1).toFixed(1)} s: ${cuts} cut in, ${eased} eased (first frame ${kFirst.map((k) => k.toFixed(2)).join(' ')})`);
+  bo.clear();
+  // --- the black impact: hit or miss, the blow lands with a blast at its point; a cancelled one never does
+  const W = game.world, gb = W.groundBlow;
+  const blasts = [];
+  W.groundBlow = (x, z, o) => { if (o?.kind === 'blast') blasts.push({ x, z, t: game.time, power: o.power }); return gb?.call(W, x, z, o); };
+  const lands = (mode) => {
+    BI.setBlackImpact(mode);
+    const f0 = bi.stats.fired, n0 = blasts.length;
+    const r = tide('b');
+    return { r, fired: bi.stats.fired - f0, blasts: blasts.slice(n0) };
+  };
+  const held = lands('a');
+  const T0 = d.T, lead = Array.isArray(T0.flashLead) ? T0.flashLead[0] : T0.flashLead;
+  const dt0 = held.blasts[0] ? held.blasts[0].t - held.r.flashT : NaN;
+  assert(held.fired === 1 && held.blasts.length === 1 && held.blasts[0].power >= 2 && Math.abs(dt0 - lead) < 0.1, `?blackImpact=a: Black Tide on a held guard lands ONE blast (power ${held.blasts[0]?.power}) at its impact (${dt0.toFixed(2)} s after the cue, lead ${lead})`);
+  // (a miss: the hero 12 m off, out of its reach)
+  BI.setBlackImpact('a');
+  B.setBlack('b');
+  settle(G, 8);
+  home(G);
+  place(G, 12);
+  run(G, 0.3);
+  const f1 = bi.stats.fired, hp1 = p.hp;
+  d.debug.trigger('blackTide');
+  run(G, 4, () => game.mouseGround.set(d.position.x, 0, d.position.z), () => bi.stats.fired > f1 && d.mode !== 'act');
+  assert(bi.stats.fired - f1 === 1 && hp1 - p.hp === 0 && bi.stats.last && !bi.stats.last.hit, `... and a miss (the hero 12 m off, no HP lost) lands it too (${bi.stats.fired - f1})`);
+  const none = lands('0');
+  assert(none.fired === 0 && none.blasts.length === 0, '?blackImpact=0: no blast (the blow as before)');
+  BI.setBlackImpact('a');
+  const fc = bi.stats.fired;
+  tide('b', { at: 1.0, fn: () => d.debug.stagger() });
+  assert(bi.stats.fired === fc && !bi.armed, 'a black blow staggered in its charge never lands its blast');
+  W.groundBlow = gb;
+  // --- every cancel path lets go (mode b: dark from the start)
+  const cancels = [
+    ['a stagger', () => d.debug.stagger()],
+    ['a posture break', () => d.debug.postureBreak()],
+    ['a Lab interrupt (another move)', () => d.debug.trigger('plumThrust')],
+    ['a retry', () => { game.events.emit('game:retry', {}); d.debug.reset(); }],
+    ['his death', () => d.debug.kill()],
+  ];
+  for (const [what, fn] of cancels) {
+    const c = tide('b', { at: 0.9, fn });
+    const late = c.ks.filter((x) => x[0] > c.cutT + O.drop + 0.2 && x[0] < c.cutT + 1);
+    assert(c.cutT !== null && c.flashT === null && c.kAt(c.cutT - DT) > 0.2 && late.length > 5 && late.every((x) => x[1] === 0), `${what} at 0.9 s: the dark (${c.kAt(c.cutT - DT).toFixed(2)}) is gone within ${O.drop} s, no cue`);
+    if (what === 'his death' || what === 'a retry') {
+      d.debug.reset();
+      game.flow.debug.toState('boss');
+      d.debug.setAI(false);
+      run(G, 0.5);
+    }
+  }
+  // --- the red trail: the cut red from the flare on; nothing before it; not on another blow
+  const fx = d.fx, ink = fx._ink, sw = fx.sweep;
+  const trail = (mode, move) => {
+    RT.setRedTrail(mode);
+    settle(G, 8);
+    home(G);
+    place(G, 3);
+    run(G, 0.3);
+    let inSweep = false, firstRed = null, flashes = 0;
+    const reds = [];
+    fx.sweep = (...x) => { inSweep = true; try { return sw.apply(fx, x); } finally { inSweep = false; } };
+    fx._ink = (...x) => { if (inSweep && x[11] === K_FIRE) reds.push(game.time); return ink.apply(fx, x); };
+    G.watch = (n, e) => { if (n === 'combat:flash' && e?.tell === TELL.RED) { flashes++; if (firstRed === null) firstRed = game.time; } };
+    d.debug.trigger(move);
+    run(G, 4, () => game.mouseGround.set(d.position.x, 0, d.position.z), () => d.mode !== 'act' && game.time > (firstRed ?? Infinity) + 1.2);
+    G.watch = null;
+    fx.sweep = sw;
+    fx._ink = ink;
+    return { reds, firstRed, flashes };
+  };
+  const off = trail('0', 'twinEmbers');
+  const on = trail('a', 'twinEmbers');
+  assert(off.flashes === 2 && off.reds.length === 0, `?redTrail=0: Twin Embers (${off.flashes} red cues) leaves no red cut`);
+  assert(on.flashes === 2 && on.reds.length > 4 && on.reds.every((t) => t >= on.firstRed), `?redTrail=a: its cuts lay ${on.reds.length} red strokes, none before the first flare`);
+  const white = trail('a', 'plumThrust');
+  assert(white.flashes === 0 && white.reds.length === 0, `... and a parryable blow (Plum Thrust) none (${white.reds.length})`);
+  RT.setRedTrail('0');
+  B.setBlack('0');
+  p.debug.god = false;
+  return G;
+}
+
 async function scenarioFlare() {
   out('\n== scenario FLARE (the flare is the only sign; a parried blue flare is countered; the black charged blow) ==');
   const { GUARD, TELL_STYLE, isFlare, dodgeOnly, tellDefaults } = await imp('src/combat/rules.js');
@@ -5178,7 +5580,9 @@ async function scenarioTelemetry() {
   run(G, 4, () => { input.axis = { x: 0, y: 0 }; }, () => game.state === 'dead');
   assert(game.state === 'dead' && M.killedBy?.attack === 'plumThrust' && M.attempt.get('plumThrust').kills === 1, `killed by Plum Thrust (${game.state}, ${M.killedBy?.attack})`);
   const rec = game.flow.deathRecap();
-  assert(rec[0] === 'SLAIN BY PLUM THRUST' && rec.some((l) => /^Swallow Flicks {2}\d+ of \d+ blows? landed$/.test(l)) && rec.length <= 4, `the death recap: ${JSON.stringify(rec)}`);
+  // (the header, then what the killing blow's tell asked for and the boss's health left (ADR-settings-panel), then at most three moves)
+  const struck = rec.filter((l) => / \d+ of \d+ blows? landed$/.test(l));
+  assert(rec[0] === 'SLAIN BY PLUM THRUST' && /tell: /.test(rec[1] ?? '') && rec.some((l) => /health left$|untouched$/.test(l)) && struck.some((l) => /^Swallow Flicks {2}\d+ of \d+ blows? landed$/.test(l)) && struck.length <= 3, `the death recap: ${JSON.stringify(rec)}`);
   run(G, 1.5);
   const shown = game.hud.bannerUi.rec.children.map((c) => c.textContent);
   assert(shown.length === rec.length && shown[0] === rec[0] && game.hud.bannerUi.rec.classList.contains('on'), `the death screen shows it under YOU DIED (${shown.length} lines)`);
@@ -5901,13 +6305,15 @@ async function scenarioAudit() {
 }
 
 // ================================================================== scenario: oneparry (ADR-279)
+// ?parry=one (the default): every parry anywhere in DEFENSE.parryWindow is a perfect parry, with its look (the spark spit
+// at the blades) and its rewards; ?parry=two: a press 0.20 - 0.22 s early is a plain parry, as before.
 async function scenarioOneParry() {
   out('\n== scenario ONEPARRY (?parry=one: every parry is a perfect parry; two: the plain parry as before) ==');
   const RULES = await imp('src/combat/rules.js'), PS = await imp('src/combat/parrySparks.js');
   const G = build();
   duel(G, { dist: 2.2 });
   const { game, input } = G;
-  const p = game.player;
+  const d = game.dragon, p = game.player;
   p.debug.god = true;
   p.debug.noRiposte = true;
   run(G, 0.4);
@@ -5941,8 +6347,10 @@ async function scenarioOneParry() {
   return G;
 }
 
-// ================================================================== scenario: parryrearm
-// The anti-mash wait counts from the PRESS, not the release: a guard held and let go never makes the next press wait.
+// ================================================================== scenario: parryrearm (ADR-299)
+// The anti-mash wait counts from the PRESS, not the release: a guard held and let go never makes the next press wait
+// (hold, release, tap on time: a parry), a single tap on time parries, a second quick tap after one that parried
+// nothing still waits DEFENSE.parryRearm, and a mash of presses 0.1 s apart parries nothing.
 async function scenarioParryRearm() {
   out('\n== scenario PARRYREARM (the parry press: the wait counts from the press; a released guard is free) ==');
   const G = build();
@@ -5953,6 +6361,7 @@ async function scenarioParryRearm() {
   p.debug.noRiposte = true;
   run(G, 0.4);
   const reset = () => { settle(G, 8); home(G); place(G, 2.2); run(G, 0.3); };
+  // the blow's impact after the trigger, measured once
   reset();
   let imp = null;
   const t0 = game.time;
@@ -5960,6 +6369,7 @@ async function scenarioParryRearm() {
   d.debug.trigger(move);
   run(G, 3, () => game.mouseGround.set(d.position.x, 0, d.position.z), () => imp !== null);
   assert(imp !== null && imp > 0.35, `${move} lands ${imp?.toFixed(2)} s after the trigger`);
+  /** Taps at `taps` s before the impact (the guard held from the start and let go `hold` s before, if given). */
   const answer = (taps, hold = null) => {
     reset();
     let r = null;
@@ -5995,102 +6405,14 @@ async function scenarioParryRearm() {
   return G;
 }
 
-async function scenarioBlackout() {
-  out('\n== scenario BLACKOUT (a black blow darkens the picture, clears on every cancel; the red trail from the flare on) ==');
-  const { TELL_STYLE } = await imp('src/combat/rules.js');
-  const B = await imp('src/combat/blackout.js');
-  const RT = await imp('src/combat/redTrail.js');
-  const { K_FIRE } = await imp('src/entities/enemies/duelist/fx.js');
-  const G = build();
-  duel(G, { dist: 5 });
-  const { game, input } = G;
-  const d = game.dragon, p = game.player, O = TELL_STYLE.black.out, bo = game.blackout;
-  run(G, 0.3);
-  const BI = await imp('src/combat/blackImpact.js'), bi = game.blackImpact;
-  assert(bo && typeof bo.beat === 'function' && bi && B.getBlack() === B.BLACK_DEFAULT && B.BLACK_DEFAULT === 'b' && RT.getRedTrail() === 'a' && BI.getBlackImpact() === 'a', 'game.blackout and game.blackImpact are up (ui/tells.js); defaults: black b, redTrail a, blackImpact a');
-  p.debug.god = true;
-  const tide = (mode, cut = null) => {
-    B.setBlack(mode);
-    settle(G, 8);
-    home(G);
-    place(G, 5);
-    run(G, 0.3);
-    p.guard = p.maxGuard;
-    let t0 = null, flashT = null, dur = 0, cutT = null, edgeMax = 0;
-    const ks = [];
-    G.watch = (n, e) => {
-      if (n === 'combat:charge' && t0 === null) { t0 = game.time; dur = e.dur; }
-      if (n === 'combat:flash' && e?.tell === TELL.BLACK && flashT === null) flashT = game.time;
-    };
-    d.debug.trigger('blackTide');
-    run(G, 4.5, () => {
-      input.press(1);
-      game.mouseGround.set(d.position.x, 0, d.position.z);
-      if (cut && t0 !== null && cutT === null && game.time - t0 >= cut.at) { cutT = game.time; cut.fn(); }
-    }, () => {
-      ks.push([game.time, bo.k]);
-      edgeMax = Math.max(edgeMax, game.hud.tells.chargeAt >= 0 ? 1 : 0);
-      return (flashT !== null && game.time > flashT + 1) || (cutT !== null && game.time > cutT + 1);
-    });
-    G.watch = null;
-    input.up(1);
-    const kAt = (t) => ks.reduce((best, x) => (Math.abs(x[0] - t) < Math.abs(best[0] - t) ? x : best), [Infinity, 0])[1];
-    return { ks, t0, dur, flashT, cutT, kAt, edgeMax, kMax: Math.max(...ks.map((x) => x[1])) };
-  };
-  const z = tide('0');
-  assert(z.flashT !== null && z.kMax === 0 && z.edgeMax === 1 && B.blackBody() === 1 && B.flareStyle(TELL.BLACK) === TELL_STYLE.black.flare, `?black=0: the grade untouched (max ${z.kMax})`);
-  const a = tide('a');
-  const V = O.a;
-  assert(a.flashT !== null && a.t0 !== null && a.dur > 1.2, `?black=a: Black Tide charged ${a.dur.toFixed(2)} s, cued`);
-  assert(a.kAt(a.flashT - V.over - 0.1) < 0.02 && a.kAt(a.flashT - V.over / 2) > 0.3 && a.kAt(a.flashT) > 0.95, `... dark over last ${V.over} s`);
-  assert(a.kAt(a.flashT + O.hold - 2 * DT) > 0.95 && a.kAt(a.flashT + O.hold + O.snap + 3 * DT) === 0, `... held ${O.hold} s to strike, snaps back`);
-  assert(a.edgeMax === 0 && B.blackBody() === 0 && B.flareStyle(TELL.BLACK) === TELL_STYLE.black.pale.flare && !B.flareStyle(TELL.BLACK).tint && B.flareStyle(TELL.RED) === TELL_STYLE.red.flare, '... pale black tell');
-  const b = tide('b');
-  assert(b.kAt(b.t0 + b.dur * 0.5) > 0.3 && b.kAt(b.t0 + b.dur * 0.5) < 0.7 && b.kAt(b.flashT) > 0.95, `?black=b: builds through charge`);
-  const W = game.world, gb = W.groundBlow;
-  const blasts = [];
-  W.groundBlow = (x, z, o) => { if (o?.kind === 'blast') blasts.push({ x, z, t: game.time, power: o.power }); return gb?.call(W, x, z, o); };
-  const lands = (mode) => { BI.setBlackImpact(mode); const f0 = bi.stats.fired, n0 = blasts.length; const r = tide('b'); return { r, fired: bi.stats.fired - f0, blasts: blasts.slice(n0) }; };
-  const held = lands('a');
-  const T0 = d.T, lead = Array.isArray(T0.flashLead) ? T0.flashLead[0] : T0.flashLead;
-  const dt0 = held.blasts[0] ? held.blasts[0].t - held.r.flashT : NaN;
-  assert(held.fired === 1 && held.blasts.length === 1 && held.blasts[0].power >= 2 && Math.abs(dt0 - lead) < 0.1, `?blackImpact=a lands blast (${dt0.toFixed(2)} s)`);
-  BI.setBlackImpact('a'); B.setBlack('b'); settle(G, 8); home(G); place(G, 12); run(G, 0.3);
-  const f1 = bi.stats.fired, hp1 = p.hp;
-  d.debug.trigger('blackTide');
-  run(G, 4, () => game.mouseGround.set(d.position.x, 0, d.position.z), () => bi.stats.fired > f1 && d.mode !== 'act');
-  assert(bi.stats.fired - f1 === 1 && hp1 - p.hp === 0 && bi.stats.last && !bi.stats.last.hit, '... and a miss still lands its blast');
-  const none = lands('0');
-  assert(none.fired === 0 && none.blasts.length === 0, '?blackImpact=0: no blast');
-  BI.setBlackImpact('a');
-  W.groundBlow = gb;
-  for (const [what, fn] of [['a stagger', () => d.debug.stagger()], ['a posture break', () => d.debug.postureBreak()], ['a Lab interrupt', () => d.debug.trigger('plumThrust')], ['a retry', () => { game.events.emit('game:retry', {}); d.debug.reset(); }], ['his death', () => d.debug.kill()]]) {
-    const c = tide('b', { at: 0.9, fn });
-    const late = c.ks.filter((x) => x[0] > c.cutT + O.drop + 0.2 && x[0] < c.cutT + 1);
-    assert(c.cutT !== null && c.flashT === null && c.kAt(c.cutT - DT) > 0.2 && late.length > 5 && late.every((x) => x[1] === 0), `${what}: dark drops cleanly`);
-    if (what === 'his death' || what === 'a retry') { d.debug.reset(); game.flow.debug.toState('boss'); d.debug.setAI(false); run(G, 0.5); }
-  }
-  const fx = d.fx, ink = fx._ink, sw = fx.sweep;
-  const trail = (mode, move) => {
-    RT.setRedTrail(mode); settle(G, 8); home(G); place(G, 3); run(G, 0.3);
-    let inSweep = false, firstRed = null, flashes = 0; const reds = [];
-    fx.sweep = (...x) => { inSweep = true; try { return sw.apply(fx, x); } finally { inSweep = false; } };
-    fx._ink = (...x) => { if (inSweep && x[11] === K_FIRE) reds.push(game.time); return ink.apply(fx, x); };
-    G.watch = (n, e) => { if (n === 'combat:flash' && e?.tell === TELL.RED) { flashes++; if (firstRed === null) firstRed = game.time; } };
-    d.debug.trigger(move);
-    run(G, 4, () => game.mouseGround.set(d.position.x, 0, d.position.z), () => d.mode !== 'act' && game.time > (firstRed ?? Infinity) + 1.2);
-    G.watch = null; fx.sweep = sw; fx._ink = ink;
-    return { reds, firstRed, flashes };
-  };
-  const off = trail('0', 'twinEmbers'), on = trail('a', 'twinEmbers'), white = trail('a', 'plumThrust');
-  assert(off.flashes === 2 && off.reds.length === 0 && on.flashes === 2 && on.reds.length > 4 && on.reds.every((t) => t >= on.firstRed) && white.flashes === 0 && white.reds.length === 0, 'redTrail lays red strokes only after red flare');
-  RT.setRedTrail('a');
-  B.setBlack('b');
-  p.debug.god = false;
-  return G;
+/** BOSSMOTION (opt-in; ADR-302): every move, the stand, the footwork, his reactions and the death on the rig (motionAudit.mjs). */
+async function scenarioBossMotion() {
+  const { bossMotion } = await import('./motionAudit.mjs');
+  await bossMotion({ THREE, imp, build, duel, place, run, DT, out, assert, boss: 'Shen Hui' });
+  return { counts: {}, payload: new Set() };
 }
-
 const SCENARIOS = {
+  bossmotion: scenarioBossMotion,
   motion: scenarioMotion,
   react: scenarioReact,
   strategy: scenarioStrategy,
@@ -6138,6 +6460,7 @@ const SCENARIOS = {
   timing: scenarioTiming,
   guard: scenarioGuard,
   clash: scenarioClash,
+  parrymove: scenarioParryMove,
   trade: scenarioTrade,
   flashchain: scenarioFlashChain,
   clashdance: scenarioClashDance,
@@ -6155,6 +6478,8 @@ const SCENARIOS = {
   streak: scenarioStreak,
   training: scenarioTraining,
   execute: scenarioExecute,
+  swap: scenarioSwapStrike,
+  lungestop: scenarioLungeStop,
   phase: scenarioPhase,
   flow: scenarioFlow,
   win: scenarioWin,
@@ -6175,6 +6500,20 @@ const SCENARIOS = {
   audit: scenarioAudit,
   swordmotion: scenarioSwordMotion,
   ashform: scenarioAshForm,
+  reachbar: async () => {
+    out('\n== scenario REACHBAR (no blow lands more than 0.25 m short of the hero, the median under 0.1 m; ADR-304) ==');
+    const { reachBar } = await import('./contactCheck.mjs');
+    return reachBar({ THREE, imp, build, duel, place, run, settle, DT, out, RESULT, assert, boss: 'ash', level: 'ash' });
+  },
+  // the reach audit (ADR-304, ?reach=): every move's landed blows, the drawn striker's gap to the hero
+  reach: async () => {
+    out('\n== scenario REACH (every move: the drawn striker against the hero on the frame a blow lands; ADR-304) ==');
+    const { reachAudit, reachTable } = await import('./reachAudit.mjs');
+    const R = await reachAudit({ THREE, imp, build, duel, place, run, settle, DT, out, RESULT, boss: 'ash', reach: process.env.GCD_REACH ?? null });
+    reachTable(R.rows, out);
+    if (process.env.GCD_REACH_OUT) fs.writeFileSync(process.env.GCD_REACH_OUT, JSON.stringify(R.rows));
+    return R.G;
+  },
   // the contact pass (ADR-259, ?contact=a): the rules unmoved, the blows drawn on what they strike
   contact: async () => {
     out('\n== scenario CONTACT (blows drawn ON what they strike; the rules unmoved; ADR-259) ==');
@@ -6187,7 +6526,7 @@ const SCENARIOS = {
 // (a perfect one would lock the blades, break him, or send a shot back): they run with ?parry=two)
 {
   const RULES = await imp('src/combat/rules.js');
-  for (const k of ['clash', 'parryfx', 'streak', 'impact', 'moments', 'perfect', 'deathblow', 'flare']) {
+  for (const k of ['clash', 'parrymove', 'parryfx', 'streak', 'impact', 'moments', 'perfect', 'deathblow', 'flare']) {
     const f = SCENARIOS[k];
     if (typeof f !== 'function') continue;
     SCENARIOS[k] = async () => {
@@ -6202,7 +6541,12 @@ const SCENARIOS = {
   }
 }
 const runs = [];
-const OPT_IN = new Set(['probe', 'strategy', 'bots', 'ranged', 'answer', 'audit']); // run only when named
+// (the bench, tests/integration/bench.mjs: the same mortal bots as veil.mjs, opt-in; ADR-304 measured the reach pass on it)
+SCENARIOS.bench = async () => {
+  await (await import('./bench.mjs')).benchScenario({ build, duel, run, TUNING, TELL, DT, THREE, out, mulberry32 }, 'ash');
+  return build(); // (the suite's closing checks read a game's counts)
+};
+const OPT_IN = new Set(['probe', 'strategy', 'bots', 'ranged', 'answer', 'audit', 'bossmotion', 'reach', 'bench', 'reachbar']); // run only when named
 // `all`, one scenario or a comma list; GCD_SKIP (a comma list) leaves scenarios out of `all`
 // (tests/run.mjs runs the long ones as processes of their own, so a new scenario lands in `all`)
 const SKIP = new Set((process.env.GCD_SKIP ?? '').split(',').map((s) => s.trim()).filter(Boolean));

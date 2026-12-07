@@ -15,6 +15,11 @@ import { attachMarks, marksCheck } from './marks.mjs';
 
 const ROOT = process.argv[2];
 const SCEN = process.argv[3] || 'all';
+// (The suite's scenarios were written on the Last Foundry: they run on it (`?fsStage=foundry`) unless GCD_FSSTAGE says
+// otherwise; `nave` runs every scenario on the Nave of Glass, the game's default stage since ADR-321, where the
+// foundry's own layout checks fail by design. The `nave` scenario and the terrain moves on it run in their own task.)
+let STAGE = process.env.GCD_FSSTAGE ?? '';
+globalThis.__fsStage = STAGE || 'foundry'; // (not a `location`: other switches read it, and headless they differ from a page's)
 const imp = (p) => import(pathToFileURL(`${ROOT}/${p}`).href);
 const THREE = await import(pathToFileURL(`${ROOT}/node_modules/three/build/three.module.js`).href);
 const { CONFIG } = await imp('src/core/config.js');
@@ -26,7 +31,7 @@ const { GlyphParticles } = await imp('src/render/particles.js');
 const { FireField } = await imp('src/render/fireField.js');
 const { Colliders } = await imp('src/world/colliders.js');
 const { TELL, RESULT, POSTURE } = await imp('src/combat/rules.js');
-const { LEVELS, SPECIAL_LEVELS, getLevel, levelFromSearch, applyLevel } = await imp('src/levels/index.js');
+const { LEVELS, getLevel, levelFromSearch, applyLevel } = await imp('src/levels/index.js');
 const { createLastFoundry, FOUNDRY } = await imp('src/world/lastFoundry.js');
 const { Destructibles } = await imp('src/world/destructibles.js');
 const { Scars } = await imp('src/world/scars.js');
@@ -38,6 +43,9 @@ setRiposteMode('old');
 const { FalseSaint } = await imp('src/entities/enemies/falseSaint/saint.js');
 const { MOVES, MOVE_NAMES, CLIP, TRANSITIONS, realise, HANDLERS, COUNTERS, STREAKS } = await imp('src/entities/enemies/falseSaint/moves.js');
 const { TUNING } = await imp('src/entities/enemies/falseSaint/tuning.js');
+const { PLAYER_SCALE } = await imp('src/entities/player/model.js');
+// his drawn size against the 1.1x the measurements below were written for (ADR-saint-forms-v2: 1.5x the hero)
+const FS_SIZE = TUNING.scale / (PLAYER_SCALE * 1.1);
 const { Hud } = await imp('src/ui/hud.js');
 const { Bindings, installActions } = await imp('src/core/bindings.js');
 const { TouchControls } = await imp('src/ui/touch.js');
@@ -85,7 +93,7 @@ applyLevel(LVL);
 // the set's colliders, built once (the set is the world agent's: whatever it is, its circles)
 const SET = (() => {
   const c = new Colliders();
-  const set = createLastFoundry(createSharedUniforms(), c);
+  const set = createLastFoundry(createSharedUniforms(), c, { stage: STAGE });
   return { set, circles: c.circles.map((k) => ({ ...k })) };
 })();
 
@@ -123,7 +131,7 @@ function build(seed = SEED, real = true) {
   };
   installActions(input, new Bindings(null));
   const colliders = new Colliders();
-  const set = real ? createLastFoundry(U, colliders) : null;
+  const set = real ? createLastFoundry(U, colliders, { stage: STAGE }) : null;
   if (!set) for (const k of SET.circles) colliders.add(k.x, k.z, k.r, k.tag);
   const counters = { spawns: 0, flares: 0, burns: 0 };
   const world = {
@@ -433,10 +441,10 @@ function throughGate(G, n) {
 // ================================================================== core: levels
 async function scenarioLevels() {
   out('\n== scenario LEVELS (the registry, the URL, the lines, no reward, the boss slot, the set\'s surface) ==');
-  assert(SPECIAL_LEVELS.includes(LVL) && !LEVELS.includes(LVL) && LVL.id === 'foundry', `foundry registered under SPECIAL_LEVELS (${SPECIAL_LEVELS.map((l) => l.id).join(', ')}) keeping LEVELS (${LEVELS.length}) untouched`);
+  assert(LEVELS.includes(LVL) && LVL.id === 'foundry' && LEVELS.indexOf(LVL) === 9, `levels: ${LEVELS.map((l) => l.id).join(', ')} (the tenth)`);
   assert(['?level=foundry', '?lab&level=FOUNDRY', '?level=saint', '?level=falsesaint', '?level=anselm', '?level=mill', '?level=machine'].every((q) => levelFromSearch(q) === LVL), '?level=foundry / saint / falsesaint / anselm / mill / machine pick the level (case-insensitive)');
   const ids = new Set();
-  for (const L of [...LEVELS, ...SPECIAL_LEVELS]) for (const a of [L.id, ...(L.aliases ?? [])]) { assert(!ids.has(a), `the URL id ${a} is one level's only`); ids.add(a); }
+  for (const L of LEVELS) for (const a of [L.id, ...(L.aliases ?? [])]) { assert(!ids.has(a), `the URL id ${a} is one level's only`); ids.add(a); }
   for (const k of ['arrive', 'stir', 'phase2', 'phase3', 'phase4', 'victory', 'fallen', 'restReset', 'again', 'rise']) assert(!!LVL.text[k], `the level has its ${k} line`);
   assert(LVL.name === 'The Last Foundry' && LVL.text.victory === 'THE FALSE SAINT FALLS' && LVL.text.phase2 === 'THE SKIN BREAKS' && LVL.text.phase3 === 'WEAPONS FREE' && LVL.text.phase4 === 'TRUE FRAME', `${LVL.name}: ${LVL.sub}`);
   assert(LVL.reward === undefined, 'no reward ships (the owner has not chosen one)');
@@ -460,6 +468,135 @@ async function scenarioLevels() {
   assert(G.counts['dragon:wake'] === 1 && G.counts['dragon:introDone'] === 1 && d.mode !== 'sleep', 'woken: the duel starts');
   const { SCORE, allTrackFiles } = await imp('src/audio/trackList.js');
   assert(!!SCORE.levels.foundry?.explore && SCORE.levels.foundry.phases.length === 4 && allTrackFiles().includes(SCORE.levels.foundry.explore.file), 'the level has its score (borrowed files)');
+}
+
+// ================================================================== the Nave of Glass (ADR-321)
+// The same fight dressed as a roofless cathedral (`?fsStage=nave`, world/naveSet.js): each of his terrain moves finds
+// its piece in its nave body, a blow along the floor passes under the chandeliers, a wall's glass takes the blows
+// first, the candles burn. (GCD_FSSTAGE=nave runs every other scenario on it too.)
+async function scenarioNave() {
+  out('\n== scenario NAVE (the Nave of Glass on the foundry\'s systems: every role in its nave body, his terrain moves find their pieces, the chandeliers hang over the floor\'s blows, the glass goes first, the candles burn) ==');
+  const was = STAGE;
+  STAGE = 'nave';
+  try {
+    const G = build();
+    const { game } = G;
+    const W = game.world.destructibles;
+    const count = (k) => pieces(G, k).length;
+    const want = { ladle: 4, tank: 5, column: 8, gantry: 8, press: 1, pressHead: 1, pew: 36, statue: 7, candles: 4, wall: 16, window: 14, catwalk: 4, furnace: 1 };
+    const got = Object.fromEntries(Object.keys(want).map((k) => [k, count(k)]));
+    out(`     pieces: ${Object.entries(got).map(([k, v]) => `${k} ${v}`).join(', ')}; floor stones ${W.floor.length}; plates ${count('plate')}`);
+    assert(Object.entries(want).every(([k, v]) => got[k] === v), 'every role stands in its nave body (the foundry\'s kinds), and the new throwables');
+    assert(count('jib') === 0 && count('jibPost') === 0 && count('frame') === 0 && count('conveyor') === 0 && count('pipes') === 0, 'none of the foundry\'s own pieces stand in the nave');
+    const bad = W.list.filter((b) => !b.floor && !(Number.isFinite(b.x + b.z + b.r + b.h) && b.h > 0 && b.hpMax > 0));
+    assert(bad.length === 0, `every piece is placed, sized and has structure (${bad.map((b) => b.kind).join(', ') || 'all'})`);
+    assert(pieces(G, 'wall').filter((b) => b.top?.kind === 'window').length === 14, 'each standing bay holds its window');
+    const F = game.world.forest.foundry;
+    assert(F.ladles.length === 4 && F.ladles.every((L) => L.full && L.jib === null) && F.tanks.length === 5, 'the hazards: four chandeliers full of oil (no crane), five urns with fuses');
+    // his terrain moves find their pieces
+    // (on the nave as it stands at the fight's start: the changes' blasts may bring down what stands near him, below)
+    const d = trDuel(G, 1, 0, -2), T = tr(G), found = {};
+    const L1 = F.ladles[1];
+    for (const [name, hx, hz, bx, bz] of [['crucible', L1.x - 1.2, L1.z, 0, -2], ['relic', 0, 6, 0, -2], ['offertory', 0, 6, 0, -6], ['prostration', 5.5, -2, 0, -6], ['diesIrae', -6, 6, 6, -2]]) {
+      d.position.set(bx, 0, bz);
+      trHeroAt(G, hx, hz);
+      found[name] = T._find(name) ? (T._plan.piece?.kind ?? T._plan.col?.kind ?? T._plan.head?.kind ?? (T._plan.L ? 'ladle' : '?')) : null;
+    }
+    out(`     his terrain moves' pieces: ${Object.entries(found).map(([k, v]) => `${k} ${v ?? 'NONE'}`).join(', ')}`);
+    assert(TR_MOVES.every((k) => !!found[k]), 'each of his terrain moves finds its piece in the nave');
+    // a blow along the floor under a chandelier spares it (the shock's front, a pew struck under it)
+    const L = pieces(G, 'ladle')[0], pew = pieces(G, 'pew').sort((a, b) => Math.hypot(a.x - L.x, a.z - L.z) - Math.hypot(b.x - L.x, b.z - L.z))[0];
+    W.strike(pew.x, pew.z, pew.r, 2, { kind: 'blast', by: 'boss', y: 0.8, src: W.swing?.() ?? -1 });
+    run(G, 0.3);
+    out(`     a floor blow on the pew under a chandelier: the pew ${pew.state}, the chandelier ${L.state} (y0 ${L.y0.toFixed(2)})`);
+    assert(pew.state !== 0 && L.state === 0, 'a blow along the floor breaks the pew and passes under the chandelier');
+    // the wall's glass takes the blows first
+    const wall = pieces(G, 'wall').find((b) => b.top?.kind === 'window'), win = wall.top;
+    W.strike(wall.x, wall.z, 1.2, 0.9, { kind: 'blast', by: 'boss', y: 3, src: W.swing?.() ?? -1 });
+    run(G, 0.3);
+    out(`     a blast on a bay: its window ${win.state}, the wall ${wall.state} (hp ${wall.hp.toFixed(2)} / ${wall.hpMax})`);
+    assert(win.state !== 0 && wall.state === 0, 'a blast on a bay breaks its glass; the wall stands');
+    // what the three changes leave of the chandeliers and urns (where he changes: the middle of the floor)
+    {
+      const G2 = build();
+      trDuel(G2, 4, 0, 0);
+      const up = (k) => pieces(G2, k).filter((b) => b.state === 0).length;
+      out(`     after the three changes in the middle of the floor: chandeliers ${up('ladle')} / 4, urns ${up('tank')} / 5, pews ${up('pew')} / 36, pillars ${up('column')} / 8, windows ${up('window')} / 14`);
+      assert(up('ladle') >= 1, 'a chandelier is left for Crucible after the changes in the middle of the floor');
+    }
+    // the candles burn (the ambience prints them), in every phase, and nothing throws
+    const set = createLastFoundry(createSharedUniforms(), new Colliders(), { stage: 'nave' });
+    let flames = 0;
+    const fake = { U: createSharedUniforms(), fx: { fire: { spawn() { flames++; }, setPalette() { throw new Error('the nave keeps the fire palette'); } }, add: { spawn() {} } }, world: { destructibles: { q: 1, list: [] } }, dragon: { phase: 1, mode: 'foot' }, time: 0 };
+    set.ambience.setup(fake);
+    const per = [];
+    for (let ph = 1; ph <= 4; ph++) {
+      fake.dragon.phase = ph;
+      flames = 0;
+      for (let i = 0; i < 30; i++) set.ambience.update(1 / 60, fake);
+      per.push(flames / 30);
+    }
+    out(`     the candles printed a frame by phase: ${per.map((v) => v.toFixed(0)).join(' / ')} (the chancel's ${set.ambience ? '' : ''}steps, the altar, the stands, the chandeliers)`);
+    assert(per.every((v) => v >= 120), 'the candles burn in every phase (the chancel, the altar, the stands, the chandeliers)');
+  } finally {
+    STAGE = was;
+  }
+}
+
+// ================================================================== the cathedral by day (ADR-saint-cathedral)
+// The fight inside a great cathedral open to its town (`?fsStage=cathedral`, world/cathedralSet.js): every role in its
+// cathedral body, his terrain moves find their pieces, each great west window throws its light on the floor and a
+// broken one goes dark there, his blows leave no letters on the floor (the 'glow' marks), the cutaway only in the fight.
+async function scenarioCathedral() {
+  out('\n== scenario CATHEDRAL (the cathedral by day on the foundry\'s systems: every role in its body, his terrain moves find their pieces, the west windows light the floor and go dark when broken, no dotted marks) ==');
+  const was = STAGE;
+  STAGE = 'cathedral';
+  try {
+    const G = build();
+    const { game } = G;
+    const W = game.world.destructibles;
+    const count = (k) => pieces(G, k).length;
+    const want = { ladle: 4, tank: 5, column: 8, gantry: 8, press: 1, pressHead: 1, pew: 36, statue: 4, candles: 4, wall: 10, window: 10, catwalk: 4, furnace: 1, spire: 7 };
+    const got = Object.fromEntries(Object.keys(want).map((k) => [k, count(k)]));
+    out(`     pieces: ${Object.entries(got).map(([k, v]) => `${k} ${v}`).join(', ')}; floor stones ${W.floor.length}`);
+    assert(Object.entries(want).every(([k, v]) => got[k] === v), 'every role stands in its cathedral body (the foundry\'s kinds)');
+    const bad = W.list.filter((b) => !b.floor && !(Number.isFinite(b.x + b.z + b.r + b.h) && b.h > 0 && b.hpMax > 0));
+    assert(bad.length === 0, `every piece is placed, sized and has structure (${bad.map((b) => b.kind).join(', ') || 'all'})`);
+    assert(pieces(G, 'wall').every((b) => b.top?.kind === 'window'), 'each bay holds its great window');
+    const F = game.world.forest.foundry;
+    assert(F.ladles.length === 4 && F.ladles.every((L) => L.full) && F.tanks.length === 5, 'the hazards: four chandeliers full of oil, five urns with fuses');
+    const d = trDuel(G, 1, 0, -2), T = tr(G), found = {};
+    const L1 = F.ladles[1];
+    for (const [name, hx, hz, bx, bz] of [['crucible', L1.x - 1.2, L1.z, 0, -2], ['relic', 0, 6, 0, -2], ['offertory', 0, 6, 0, -6], ['prostration', 5.5, -2, 0, -6], ['diesIrae', -6, 6, 6, -2]]) {
+      d.position.set(bx, 0, bz);
+      trHeroAt(G, hx, hz);
+      found[name] = T._find(name) ? (T._plan.piece?.kind ?? T._plan.col?.kind ?? T._plan.head?.kind ?? (T._plan.L ? 'ladle' : '?')) : null;
+    }
+    out(`     his terrain moves' pieces: ${Object.entries(found).map(([k, v]) => `${k} ${v ?? 'NONE'}`).join(', ')}`);
+    assert(TR_MOVES.every((k) => !!found[k]), 'each of his terrain moves finds its piece in the cathedral');
+    // the west windows' light: each paints its figure on the wall's texture; a broken one goes dark on the floor
+    const GL = game.world.forest.glassLight;
+    const owned = GL ? GL.windows.map((_, i) => GL.owned(i)) : [];
+    out(`     the west windows' light: ${owned.length} windows, texels each ${owned.join(' / ')}; the shared uniforms ${game.U?.uGlass?.value === GL?.tex ? 'hold it' : 'do NOT hold it'}`);
+    assert(owned.length === 6 && owned.every((n) => n > 1000), 'six west windows each throw their figure');
+    const win = GL.windows[2].def, wp = W.list.find((b) => b.def === win);
+    W.strike(wp.x + 0.3, wp.z, 1.2, 2, { kind: 'blast', by: 'boss', y: wp.y0 + 2, src: W.swing?.() ?? -1 });
+    run(G, 0.3);
+    out(`     a blast on a west window: its glass ${wp.state}, its light ${GL.lit(2) ? 'still lit' : 'out'}, the others ${[0, 1, 3, 4, 5].every((i) => GL.lit(i)) ? 'lit' : 'NOT all lit'}`);
+    assert(wp.state !== 0 && !GL.lit(2) && [0, 1, 3, 4, 5].every((i) => GL.lit(i)), 'a broken window goes dark on the floor; the others stay lit');
+    game.world.restore();
+    run(G, 0.2);
+    assert(GL.lit(2), 'the reset lights it again');
+    // the floor keeps his blows as soot and glow, never as letters
+    const S = game.world.scars, n0 = S.marks.length;
+    S.mark(1, 1, { kind: 'beam', power: 1.2, dx: 1, dz: 0, len: 6, by: 'boss', hot: true });
+    S.mark(-2, 3, { kind: 'blast', power: 1.4, r: 2, by: 'boss', hot: true });
+    S.rubble(2, -2, 1, null, 10);
+    out(`     the marks' style ${game.world.forest.markStyle}: letters laid by a beam, a blast and a heap ${S.marks.length - n0}`);
+    assert(game.world.forest.markStyle === 'glow' && S.marks.length === n0, 'the cathedral\'s floor keeps no dotted letters (glow, then soot)');
+  } finally {
+    STAGE = was;
+  }
 }
 
 // ================================================================== core: data
@@ -494,7 +631,7 @@ async function scenarioData() {
   // (COMBAT.md's floors: the cue 0.35 s before the impact, a first windup of 0.7 s in phase 1, hits 0.45 s apart)
   assert(TUNING.flashLead >= 0.35 - 1e-9 && TUNING.minFirstWindup >= 0.7 - 1e-9 && TUNING.minHitGap >= 0.45 - 1e-9, `his minimums are COMBAT.md's (cue ${TUNING.flashLead} >= 0.35, first windup ${TUNING.minFirstWindup} >= 0.7, hits ${TUNING.minHitGap} >= 0.45 apart)`);
   // every new field is `fs`-prefixed (the engine's names: this list; add an engine field here only if the engine has it)
-  const ENGINE = new Set(('tell flare feint windup hold cock active chance fixed pick damage knockback knockdown zone ring part track close travel dash lift leap air release cast sustain selfHit stance draw stopOn mikiri lock flit follow keys bolt pull grip noWorld groundMark blink dive hazard burn whoosh blockPush guardCost mo sweep '
+  const ENGINE = new Set(('tell flare feint windup hold cock active chance fixed pick damage knockback knockdown zone ring part track close travel dash lift leap air release cast sustain selfHit stance draw stopOn mikiri lock flit follow keys bolt pull grip noWorld groundMark blink dive hazard burn whoosh blockPush guardCost mo sweep closeBy '
     + 'label phase weight cooldown band recovery recoveryKeys counter transition manual hidden cat terrain gapCloser streak recoverOpen').split(' '));
   const bad = new Set();
   for (const name of MOVE_NAMES) {
@@ -574,7 +711,10 @@ async function scenarioPhases() {
     assert(r.stopped, `damage stops at the ${Math.round(TUNING.phaseAt[n - 1] * 100)} % gate (${r.gate})`);
     assert(r.began && seen[n] === 1, `${TRANSITIONS[n]}: phase ${n}, dragon:phase${n}`);
     const lim = TUNING.fsShell.limit[n - 1];
-    assert(d.dressPhase === n && d.shell.phase === n && d.shell.exposure > TUNING.fsShell.limit[n - 2] * 0.5 && d.shell.exposure <= lim + 1e-6, `at its impact: dressPhase ${d.dressPhase}, the shell's phase ${d.shell.phase}, exposure ${d.shell.exposure.toFixed(2)} (limit ${lim})`);
+    // (the default reveal, ?fsReveal=b: the hits bare him, never a change (the owner, 2026-12-01); the story's floors at
+    // each change are ?fsReveal=a's: chromeStory)
+    const hm = d.shell.hitMode;
+    assert(d.dressPhase === n && d.shell.phase === n && (hm ? d.shell.exposure <= lim + 1e-6 : d.shell.exposure > TUNING.fsShell.limit[n - 2] * 0.5 && d.shell.exposure <= lim + 1e-6), `at its impact: dressPhase ${d.dressPhase}, the shell's phase ${d.shell.phase}, exposure ${d.shell.exposure.toFixed(2)} (limit ${lim}${hm ? ': the reveal by hits, no floor at a change' : ''})`);
     assert(game.flow._text(`phase${n}`) === LVL.text[`phase${n}`], `the level's phase-${n} banner: ${LVL.text[`phase${n}`]}`);
     run(G, 3);
     assert(set.ambience.state.phase === n && set.ambience.state.w[n - 1] > 0.5, `the light follows him into phase ${n} (${set.ambience.state.w.map((x) => x.toFixed(2)).join(' / ')})`);
@@ -589,12 +729,15 @@ async function scenarioPhases() {
 
 // ================================================================== core: shell
 async function scenarioShell() {
-  out('\n== scenario SHELL (a cut chips where it lands; the limits by phase; strip; reset; deterministic) ==');
+  out('\n== scenario SHELL (the shell as it shipped, ?fsReveal=0: a cut chips where it lands; the limits by phase; strip; reset; deterministic) ==');
   const { FsShell, PARTS, PART_NAMES, FLOORS } = await imp('src/entities/enemies/falseSaint/shell.js');
+  const { setLook } = await imp('src/entities/enemies/duelist/lookSwitch.js');
+  setLook('fsReveal', '0');
   const wsum = PARTS.reduce((s, p) => s + p.w, 0);
   assert(Math.abs(wsum - 1) < 1e-6 && PART_NAMES.length === 15, `15 parts, their weights sum to 1 (${wsum.toFixed(3)})`);
   const fake = { position: new THREE.Vector3(0, 0, 0), yaw: 0 };
   const S = new FsShell(fake);
+  S.setStory(false);
   const H = TUNING.fsShell.height;
   // a cut at his right cheek (his right = -x at yaw 0)
   const v0 = S.version;
@@ -622,7 +765,7 @@ async function scenarioShell() {
   assert(st > 0 && S.exposure <= TUNING.fsShell.limit[1] + 1e-6 && S.exposure > e2, `strip takes from every part, inside the limit (${e2.toFixed(3)} -> ${S.exposure.toFixed(3)})`);
   // deterministic: the same cuts, the same shell; the reveal order a fixed hash
   const A = new FsShell(fake), B = new FsShell(fake);
-  for (const s of [A, B]) { s.setPhase(3); for (let i = 0; i < 9; i++) s.chip({ x: 0.1 * i - 0.4, y: 1.2, z: 0.1 }, 0.2); }
+  for (const s of [A, B]) { s.setStory(false); s.setPhase(3); for (let i = 0; i < 9; i++) s.chip({ x: 0.1 * i - 0.4, y: 1.2, z: 0.1 }, 0.2); }
   assert(PART_NAMES.every((n) => A.part(n) === B.part(n)) && A.order('chestR', 3) === B.order('chestR', 3) && A.order('chestR', 3) !== A.order('chestR', 4), 'deterministic: the same cuts give the same shell; the reveal order is a fixed hash');
   // through the real fight: a landed cut of the hero's chips him
   const G = build();
@@ -643,6 +786,7 @@ async function scenarioShell() {
   assert(d.debug.shell(1) > 0.999 && d.shell.exposure > 0.999 && typeof d.debug.shell().exposure === 'number', 'debug.shell(k) forces a bare frame; debug.shell() reads the state');
   d.reset();
   assert(d.shell.exposure === 0, 'his reset restores him whole');
+  setLook('fsReveal', null);
 }
 
 // ================================================================== core: molten
@@ -673,11 +817,13 @@ async function scenarioMolten() {
   p.debug.heal();
   p.debug.teleport(d.position.x + 6, d.position.z);
   run(G, 0.6);
-  const dh = d.hp, dp = d.posture;
+  const dh = d.hp, dp = d.posture, hs = d.shell.hitSeq;
   d.debug.pool(d.position.x, d.position.z, 2);
   run(G, 1.4);
   assert(d.hp < dh && d.posture > dp && d.parts.terrain.stats.bossBurns >= 1, `a pool under him burns him (hp ${Math.round(dh)} -> ${Math.round(d.hp)}, posture ${Math.round(dp)} -> ${Math.round(d.posture)})`);
-  assert(d.shell.exposure > 0 || d.shell.exposure === TUNING.fsShell.limit[0], `... and strips his shell (exposure ${d.shell.exposure.toFixed(3)})`);
+  // (the default reveal, ?fsReveal=b: the strip is a hit on the shell, bared as far as his health allows (shell.js HIT_CURVE))
+  const hm = d.shell.hitMode;
+  assert(hm ? d.shell.hitSeq > hs : d.shell.exposure > 0 || d.shell.exposure === TUNING.fsShell.limit[0], `... and strips his shell (${hm ? `${d.shell.hitSeq - hs} hits on the shell` : `exposure ${d.shell.exposure.toFixed(3)}`})`);
   // a ladle broken by any blow spills; drop() cuts one down; ladleNear; the pools expire; reset
   const L = F.ladles[0];
   game.world.destructibles.strike(L.x, L.z, 0.6, 99, { kind: 'blunt', by: 'hero', y: L.h - 0.2 });
@@ -1060,6 +1206,47 @@ async function scenarioMlGrab() {
   p.state = 'idle';
 }
 
+async function scenarioMlPhase1() {
+  out('\n== scenario MLPHASE1 (phase 1\'s torn-out weapons do what they say: Pentecost\'s fire burns a hero in its line; Scourge\'s hook reels him in and punches) ==');
+  // Pentecost: the flamethrower, held. A hero who stands in its line takes its fire (Codex, #276: its impact never lit the jet).
+  {
+    const G = mlDuel(1, 3);
+    const { game } = G;
+    const d = game.dragon, p = game.player;
+    place(G, 2.5);
+    p.debug.god = false;
+    const hp0 = p.hp;
+    const i0 = G.hits.length;
+    const ok = d.brain.trigger('pentecost');
+    let lit = false;
+    run(G, 4, () => { if (d.parts.arsenal?.B?.on) lit = true; }, () => d.mode === 'foot' && d.brain.act === null && lit);
+    const hit = mlHits(G, 'pentecost', i0);
+    out(`     Pentecost: ${ok}, the jet lit ${lit}, ${hit.length} hits on the hero (${hp0} -> ${p.hp} hp)`);
+    assert(ok && lit && p.hp < hp0 && hit.length > 0, 'Pentecost: the flame is lit at its impact and burns a hero who stands in its line');
+  }
+  // Scourge: the lash, then the hook (red). Hooked, the hero is held, reeled in along the floor to arm's length, and struck
+  // (Codex, #276: the reel beat was not a lift, so the next frame let the hero go and the reel never ran).
+  {
+    const G = mlDuel(1, 3);
+    const { game } = G;
+    const d = game.dragon, p = game.player, M = d.parts.melee;
+    place(G, 4.2);
+    p.debug.god = false;
+    p.hp = p.maxHp;
+    const i0 = G.hits.length;
+    const ok = d.brain.trigger('scourge');
+    let reeled = false, near = Infinity;
+    run(G, 7, () => {
+      if (M.grip?.reel) reeled = true;
+      if (reeled) near = Math.min(near, Math.hypot(p.position.x - d.position.x, p.position.z - d.position.z));
+    }, () => M.stats.throws > 0 && d.mode === 'foot');
+    const punch = mlHits(G, 'scourge', i0);
+    out(`     Scourge: ${ok}, caught ${M.stats.caught}, reeled ${reeled}, closest ${near.toFixed(2)} m (arm's length ${TUNING.melee.scourge.armR}), punches ${M.stats.throws}, ${punch.length} blows named scourge`);
+    assert(ok && M.stats.caught >= 1 && reeled, 'Scourge: the hook catches a hero who stands in its line');
+    assert(near <= TUNING.melee.scourge.armR + 0.35 && M.stats.throws === 1 && punch.length > 0, `Scourge: he is reeled in to arm's length (${near.toFixed(2)} m) and punched`);
+  }
+}
+
 async function scenarioMlWalk() {
   out('\n== scenario MLWALK (The Long Walk: light cuts land and do not stop him, a heavy cut does; the straight carries on into the scenery) ==');
   const G = mlDuel(1, 7);
@@ -1182,7 +1369,13 @@ async function scenarioMlLinks() {
     const names = new Set();
     G.watch = (n, e) => { if (n === 'combat:flash' && e?.source === 'dragon') names.add(e.attack); };
     run(G, 40, () => {
-      const g = G.game, dx = d.position.x - p.position.x, dz = d.position.z - p.position.z, dist = Math.hypot(dx, dz);
+      const g = G.game;
+      // (the pair is played in the open: a hero who walks back in each time he is thrown off drives them both to the
+      // foundry's rim, where he stands up to 3 m beyond his floor (bound 13.8 m) and no blow can meet him: with the
+      // reach (ADR-304) the trimmed zones cannot, where before the longer ones sometimes did. The rim is
+      // ADR-304's open item, not what this check is about: it asks whether he goes from move to move)
+      if (Math.hypot(d.position.x, d.position.z) > d.bound - 2.5) { d.position.set(0, 0, 0); p.position.set(0, 0, 3); }
+      const dx = d.position.x - p.position.x, dz = d.position.z - p.position.z, dist = Math.hypot(dx, dz);
       g.mouseGround.set(d.position.x, 0, d.position.z);
       G.input.axis = dist > 2.6 ? { x: dx / dist, y: -dz / dist } : { x: 0, y: 0 };
       if (Math.floor(g.time / 5) % 2) G.input.press(1); else G.input.up(1);
@@ -1279,7 +1472,7 @@ async function scenarioBoostStep() {
       if (d.mode === 'foot' && !B.step && d.brain.modeT > 0.6) { hoverY += d.position.y; hoverN++; maxY = Math.max(maxY, d.position.y); }
       // (the hero keeps his distance: back to 10 m whenever he is closed on and the boss stands in footwork)
       if (d.mode === 'foot' && !B.step && flatDist(d.position, p.position) < 4) placeIn(G, 10);
-      if (process.env.GCD_SDBG && form === 4 && ((game.realTime * 60) | 0) % 6 === 0) out(`      t ${game.time.toFixed(2)} ${d.mode} ${d.brain.act?.name ?? ''} dist ${flatDist(d.position, p.position).toFixed(1)} gap ${d.brain.gapT.toFixed(2)} cool ${B.stepCool.toFixed(2)} step ${!!B.step}`);
+      if (process.env.GCD_SDBG && form === Number(process.env.GCD_SDBG) && ((game.realTime * 60) | 0) % 6 === 0) out(`      t ${game.time.toFixed(2)} ${d.mode} ${d.brain.act?.name ?? ''} dist ${flatDist(d.position, p.position).toFixed(1)} gap ${d.brain.gapT.toFixed(2)} cool ${B.stepCool.toFixed(2)} step ${!!B.step}`);
     });
     const gaps = starts.slice(1).map((t, i) => t - starts[i]);
     const every = Array.isArray(S.every) ? S.every[form - 1] : S.every;
@@ -1289,7 +1482,8 @@ async function scenarioBoostStep() {
     else {
       // (from phase 3 his gap-closers (descent, the punch) and the links fill the range, so footwork to jet in is
       // short; how OFTEN he steps is the tuning pass's: this only holds that he jets at all, seed by seed)
-      assert(B.stats.steps >= (form >= 3 ? 1 : 2), `phase ${form}: he jets at a far hero (${B.stats.steps} steps)`);
+      // (phase 2 asked for two in 16 s until the Long Walk turned black, ADR-combat-standard: its charge spends the time)
+      assert(B.stats.steps >= 1, `phase ${form}: he jets at a far hero (${B.stats.steps} steps)`);
       assert(minD >= S.stop - 0.2, `phase ${form}: never through the hero (closest ${minD.toFixed(2)} m >= ${S.stop - 0.2})`);
       assert(gaps.every((g) => g >= every - 0.05), `phase ${form}: a cooldown between steps (>= ${every} s: ${gaps.map((g) => g.toFixed(2)).join(', ')})`);
       assert(lens.every((l) => l <= S.max * 1.4 + 0.1), `phase ${form}: no step longer than its legs allow (${S.max} m straight)`);
@@ -1700,7 +1894,23 @@ function bodyState(d) {
   const sensors = D.sensors.filter((s) => s.mesh.visible).length;
   return { D, shown, frameOn, sensors };
 }
+/** The looks the body scenarios below were written for (ADR-saint-forms-v2 made others the default): `?fsReveal=a` the story
+ *  by phase (floors at each change), `?fsBody=0` the frame before the owner's sheet, `?fsHead=a` the head before. Those
+ *  switches still ship, so these scenarios still hold them; the defaults are chromeHits / chromeForms'. */
+const OLD_BODY = Object.freeze({ fsReveal: 'a', fsBody: '0', fsHead: 'a' });
+/** fn run with these look switches set (before its build), then back to the defaults. */
+async function withLooks(looks, fn) {
+  const { setLook } = await imp('src/entities/enemies/duelist/lookSwitch.js');
+  for (const [k, v] of Object.entries(looks)) setLook(k, v);
+  try {
+    return await fn();
+  } finally {
+    for (const k of Object.keys(looks)) setLook(k, null);
+  }
+}
+
 async function scenarioBodyReveal() {
+  return withLooks(OLD_BODY, async () => {
   out('\n== scenario BODYREVEAL (every shell part has pieces; the reveal only grows with the exposure; a reset restores him; idle costs nothing) ==');
   const { PART_NAMES } = await imp('src/entities/enemies/falseSaint/shell.js');
   const G = build();
@@ -1747,9 +1957,11 @@ async function scenarioBodyReveal() {
   if (process.env.GCD_BODYHEAP) { globalThis.gc?.(); out(`     retained after a collection: ${((process.memoryUsage().heapUsed - h0) / 1024).toFixed(0)} kB`); }
   const lim = globalThis.gc ? 400e3 : 16e6;
   assert(dh < lim, `20 000 idle dresses allocate next to nothing (${(dh / 1024).toFixed(0)} kB of heap, ${globalThis.gc ? 'exact' : 'loose: run with --expose-gc for the exact count'})`);
+  });
 }
 
 async function scenarioBodyMilestones() {
+  return withLooks(OLD_BODY, async () => {
   out('\n== scenario BODYMILESTONES (the shell\'s phase floors draw the reference\'s four milestones) ==');
   const G = build();
   const d = G.game.dragon;
@@ -1774,10 +1986,14 @@ async function scenarioBodyMilestones() {
   assert(gone('headL') === 1 && gone('chestL') === 1 && fl && !fl.gone && flake && !flake.gone && p4.sensors === 3 && p4.shown <= 4,
     `04 TRUE FRAME: the face all frame, a scrap of jacket at the left hip and skin flakes at the left shoulder left, three sensors (${p4.shown} pieces left)`);
   d.reset();
+  });
 }
 
 async function scenarioBodyWeapons() {
-  out('\n== scenario BODYWEAPONS (the frame\'s weapons open by their values on d, only where the shell is gone; their points) ==');
+  return withLooks(OLD_BODY, async () => {
+  out('\n== scenario BODYWEAPONS (the small weapons as they shipped, ?fsForms=0: they open by their values on d, only where the shell is gone; their points) ==');
+  const { setLook } = await imp('src/entities/enemies/duelist/lookSwitch.js');
+  setLook('fsForms', '0');
   const G = build();
   const d = G.game.dragon;
   duel(G, { dist: 4 });
@@ -1804,7 +2020,7 @@ async function scenarioBodyWeapons() {
   assert(W.mortar.meshes[0].visible && W.mortar.pivot.quaternion.angleTo(q0) > 2 && W.petalsR.cells.visible, 'the mortar tubes rise with d.fsTubeK, the petals open on their cells with d.fsPetalK');
   const names = ['palmR', 'palmL', 'elbowR', 'elbowL', 'shoulderR', 'shoulderL', 'back', 'backR', 'backL', 'calfR', 'calfL', 'core', 'mortar', 'gunR', 'eye', 'head', 'chest'];
   const pts = names.map((n) => d.partPoint(n, new THREE.Vector3()));
-  const bad = names.filter((n, i) => !Number.isFinite(pts[i].x + pts[i].y + pts[i].z) || pts[i].distanceTo(d.position) > 2.6);
+  const bad = names.filter((n, i) => !Number.isFinite(pts[i].x + pts[i].y + pts[i].z) || pts[i].distanceTo(d.position) > 2.6 * FS_SIZE);
   const p = Object.fromEntries(names.map((n, i) => [n, pts[i]]));
   assert(bad.length === 0 && p.head.y > p.chest.y && p.chest.y > p.calfR.y && p.elbowR.distanceTo(p.elbowL) > 0.2, `his ${names.length} points are on his drawn body (bad: ${bad.join(', ') || 'none'}; head ${p.head.y.toFixed(2)}, chest ${p.chest.y.toFixed(2)}, calf ${p.calfR.y.toFixed(2)} m)`);
   // the hand shapes
@@ -1816,9 +2032,12 @@ async function scenarioBodyWeapons() {
   run(G, 1 / 60);
   assert(H.shapes.open.metal.visible && W.iris.ring.visible, 'd.fsHandR = reach: the open hand, the iris on its palm');
   d.reset();
+  setLook('fsForms', null);
+  });
 }
 
 async function scenarioBodyDeath() {
+  return withLooks(OLD_BODY, async () => {
   out('\n== scenario BODYDEATH (his sensors go out one by one as he dies) ==');
   const G = build();
   const d = G.game.dragon;
@@ -1835,6 +2054,7 @@ async function scenarioBodyDeath() {
   out(`     sensors lit every 0.25 s: ${lit.join(' ')}; out at ${JSON.stringify(outs)}`);
   const mono = lit.every((x, i) => i === 0 || x <= lit[i - 1]);
   assert(outs.length === 3 && mono && lit[0] === 3 && bodyState(d).sensors === 0, 'three sensors, out one by one (fx.sensorOut 0, 1, 2), none back');
+  });
 }
 
 // ================================================================== world: the set (the world agent's)
@@ -2345,7 +2565,8 @@ async function scenarioTrProstration() {
     const { game } = G;
     const d = trDuel(G, 3, 2, -4);
     const p = game.player;
-    const col = pieces(G, 'column').find((c) => c.x > 0 && Math.abs(c.z + 1.5) < 0.2);
+    // (the east column nearest z -1.5: the foundry's at (16.6, -1.5); on the nave, GCD_FSSTAGE=nave, a pillar at z -3)
+    const col = pieces(G, 'column').filter((c) => c.x > 0).sort((a, b) => Math.abs(a.z + 1.5) - Math.abs(b.z + 1.5))[0];
     trHeroAt(G, col.x - 5.5, col.z + 1);
     p.debug.god = false;
     const T = tr(G);
@@ -2792,7 +3013,8 @@ async function scenarioArChoir() {
   const s = A.M.find((x) => A._alive(x));
   let ok = false;
   if (s) {
-    run(G, 0.4);
+    // (out of the launcher and coming down within a blade's reach: ADR-320's missiles wait in the launcher first)
+    run(G, 3, null, () => !A._alive(s) || (s.rec.t > s.rec.T * (s.rec.hold || 0) && s.rec.y < 3.2 && s.rec.t > s.rec.T * 0.85));
     const m = s.rec, h = m.cue, sw0 = p.isSwinging, sv = p.sweep.valid, a0 = p.sweep.a.clone(), b0 = p.sweep.b.clone();
     p.isSwinging = () => true;
     p.sweep.valid = true;
@@ -3567,7 +3789,10 @@ async function scenarioTunePace() {
           // 0.3 s, a molten pool's first burn `arm` after its cue)
           if (n === 'combat:flash' && (e?.source === 'dragon' || e?.source === 'world')) flashes.push([game.time, e.tell === TELL.RED || e.tell === TELL.BLACK ? 'D' : 'G', e.attack, game.time + (e.attack === 'molten' ? TUNING.terrain.molten.arm : e.source === 'world' ? 0.3 : TUNING.flashLead)]);
           if (n === 'dragon:windup' && e?.name) picks[e.name] = (picks[e.name] ?? 0) + 1;
+          // (GCD_TPDBG=1: what he did through the longest gap, below)
+          if (process.env.GCD_TPDBG && /dragon:windup|combat:flash|combat:tell/.test(n)) dbgT.push([game.time, `${n.split(':')[1]} ${e?.name ?? e?.attack ?? ''} [${d.mode} ${d.brain.act?.name ?? ''} stops ${d.brain.stats.stops ?? 0} dist ${flatDist(d.position, p.position).toFixed(1)}]`]);
         };
+        const dbgT = [];
         const roam = mulberry32(seed * 31 + ph), goal = { r: 2.5, a: 0, until: -1 };
         const t0 = game.time, s0 = { ...d.brain.stats }, st0 = B.stats.steps;
         for (let i = 0; i < Math.round(SECS / DT); i++) {
@@ -3586,6 +3811,7 @@ async function scenarioTunePace() {
           game.mouseGround.set(d.position.x, 0, d.position.z);
           G.tick(DT);
           if (d.brain.pendingPhase > ph) d.brain.pendingPhase = 0;
+          if (process.env.GCD_TPDBG && i % 30 === 0) dbgT.push([game.time, `· ${d.mode} ${d.brain.act?.name ?? ''} ${d.brain.react?.kind ?? ''} gapT ${(d.brain.gapT ?? 0).toFixed(2)} hero ${p.state} ${flatDist(d.position, p.position).toFixed(1)} m`]);
           const mk = d.mode === 'react' ? `react:${d.brain.react?.kind}` : d.mode === 'act' ? (d.brain.act && d.brain.act.t >= d.brain.act.recoveryStart ? 'recovery' : 'act') : d.mode === 'foot' ? (B.step ? 'step' : flatDist(d.position, p.position) > 5 ? 'foot:far' : 'foot') : d.mode;
           modeT[mk] = (modeT[mk] ?? 0) + game.dt;
         }
@@ -3594,7 +3820,10 @@ async function scenarioTunePace() {
         const T = game.time - t0;
         const ts = [t0, ...flashes.map((f) => f[0]), t0 + T];
         let gapMax = 0;
-        for (let i = 1; i < ts.length; i++) gapMax = Math.max(gapMax, ts[i] - ts[i - 1]);
+        for (let i = 1; i < ts.length; i++) {
+          if (process.env.GCD_TPDBG && ts[i] - ts[i - 1] > gapMax && ts[i] - ts[i - 1] > 4) out(`      GAP P${ph} seed ${seed} ${(ts[i] - ts[i - 1]).toFixed(2)} s at ${(ts[i - 1] - t0).toFixed(1)}: ${dbgT.filter((x) => x[0] > ts[i - 1] - 0.5 && x[0] < ts[i] + 0.1).map((x) => `${(x[0] - t0).toFixed(2)} ${x[1]}`).join(' | ')}`);
+          gapMax = Math.max(gapMax, ts[i] - ts[i - 1]);
+        }
         // (a molten pool laid by a blow of his near another cue is reported (`pools`), not counted: the set's
         // pools are not moved by the fairness guard: an open issue of the terrain handler's, see the report)
         let conflicts = 0, pools = 0;
@@ -3746,6 +3975,346 @@ async function scenarioTuneTraining() {
   assert((only || L.length >= 20) && !bad.length, `every situation plays out and shows what it promises (${L.length - bad.length} of ${L.length}${bad.length ? `; not: ${bad.join(', ')}` : ''})`);
 }
 
+// ================================================================== chrome: the reveal and the weapon forms (ADR-320)
+async function scenarioChromeStory() {
+  out('\n== scenario CHROME STORY (ADR-320: the reveal driven by damage in the reference\'s order; each change the big step; the pieces fall and come back hidden; the full frame at the end; the chrome on his frame only) ==');
+  const { PART_NAMES, FLOORS, APPROACH } = await imp('src/entities/enemies/falseSaint/shell.js');
+  const { FALL } = await imp('src/entities/enemies/falseSaint/look.js');
+  // (the story by phase is `?fsReveal=a` since ADR-saint-forms-v2: the hits, `b`, are the default; chromeHits)
+  const { setLook: setLookS } = await imp('src/entities/enemies/duelist/lookSwitch.js');
+  setLookS('fsReveal', 'a');
+  try {
+    await storyBody(PART_NAMES, FLOORS, APPROACH, FALL);
+  } finally {
+    setLookS('fsReveal', null);
+  }
+}
+
+async function storyBody(PART_NAMES, FLOORS, APPROACH, FALL) {
+  const badT = [];
+  for (const n of [1, 2, 3, 4]) {
+    for (const p of PART_NAMES) {
+      const a = APPROACH[n][p] ?? 0, f0 = FLOORS[n][p] ?? 0, f1 = n < 4 ? (FLOORS[n + 1][p] ?? 0) : 1;
+      if (a + 1e-9 < f0 || a > f1 + 1e-9) badT.push(`P${n} ${p} ${f0}..${a}..${f1}`);
+    }
+  }
+  assert(!badT.length, `every part's approach lies between its phase's floor and the next phase's (${badT.join('; ') || 'all 60'})`);
+  const G = build();
+  const d = G.game.dragon;
+  duel(G, { dist: 4 });
+  G.game.player.debug.god = true;
+  const sh = d.shell;
+  const M = d.rig.materials, PM = G.game.player.rig?.materials ?? {};
+  assert(M.armor.uniforms.uArtChrome.value.x === 1 && M.bevel.uniforms.uArtChrome.value.x === 1 && M.coat.uniforms.uArtChrome.value.x === 0 && M.skin.uniforms.uArtChrome.value.x === 0 && !(PM.armor?.uniforms?.uArtChrome?.value.x > 0),
+    'the chrome is on his frame\'s plates only: not his skin or cloth, not the hero\'s materials');
+  const open = () => PART_NAMES.filter((n) => sh.part(n) > 1e-4);
+  const trail = [];
+  const note = (label) => trail.push(`${label} ${sh.exposure.toFixed(2)}`);
+  note('P1 100%');
+  assert(sh.exposure === 0 && bodyState(d).shown === bodyState(d).D.shards.length, 'the fight opens fully human');
+  d.debug.setHp(0.87);
+  run(G, 0.1);
+  note('P1 87%');
+  const o1 = open();
+  assert(o1.length >= 2 && o1.every((n) => ['headR', 'foreR', 'chestL'].includes(n)) && sh.part('headR') > 0.1 && sh.part('foreR') > 0.1,
+    `phase 1's damage shows metal at the right cheek and the right forearm only (${o1.map((n) => `${n} ${sh.part(n).toFixed(2)}`).join(', ')})`);
+  const knee = new THREE.Vector3().setFromMatrixPosition(d.rig.legs.L.shin.matrixWorld);
+  d.takeHit({ damage: 20, part: 'leg', point: knee, dir: { x: 1, z: 0 }, exact: true });
+  run(G, 0.05);
+  assert(sh.part('legL') === 0 && sh.part('shinL') === 0, `a cut at his left knee in phase 1 chips what is open (${sh.last.part || 'nothing left'}), not the leg`);
+  d.debug.setHp(0.745);
+  run(G, 0.1);
+  note('P1 gate');
+  const e1 = sh.exposure;
+  d.debug.setPhase(2);
+  run(G, 4, null, () => d.dressPhase >= 2);
+  run(G, 2 / 60);
+  const D = bodyState(d).D;
+  const falling = (D.falls ?? []).filter((f) => f.on).length;
+  const e2 = sh.exposure;
+  note('P2 change');
+  assert(e2 > e1 + 0.12 && falling >= 4, `the change to phase 2 is the big step (exposure ${e1.toFixed(2)} -> ${e2.toFixed(2)}) and its pieces fall (${falling} in the air)`);
+  run(G, FALL.big + 0.4);
+  const still = (D.falls ?? []).filter((f) => f.on).length;
+  const astray = D.shards.filter((e) => e.gone && e.meshes.some((m) => m.visible || (m.userData.fsRest && m.parent !== m.userData.fsRest.parent))).length;
+  assert(still === 0 && astray === 0, `the fallen pieces land, go, and hang hidden on his joints again (${still} in the air, ${astray} out of place)`);
+  run(G, 4, null, () => d.mode !== 'act');
+  d.debug.setHp(0.465);
+  run(G, 0.1);
+  note('P2 gate');
+  assert(sh.part('armR') >= 0.75 && sh.part('chestR') >= 0.55 && sh.part('shinR') >= 0.6 && ['armL', 'foreL', 'handL', 'hip', 'legL', 'shinL'].every((n) => sh.part(n) === 0),
+    `phase 2's damage grows the same wounds into the right shoulder, the chest and the right shin (armR ${sh.part('armR').toFixed(2)}, chestR ${sh.part('chestR').toFixed(2)}, shinR ${sh.part('shinR').toFixed(2)}); his left arm, hip and left leg still covered`);
+  for (const [n, hp] of [[3, 0.205], [4, 0.01]]) {
+    d.debug.setPhase(n);
+    run(G, 4, null, () => d.dressPhase >= n);
+    note(`P${n} change`);
+    run(G, 4, null, () => d.mode !== 'act');
+    d.debug.setHp(hp);
+    run(G, 0.1);
+    note(`P${n} ${hp * 100}%`);
+  }
+  const ex = trail.map((s) => Number(s.split(' ').pop()));
+  out(`     ${trail.join(' · ')}`);
+  assert(ex.every((x, i) => i === 0 || x >= ex[i - 1] - 1e-9), 'the reveal never goes back');
+  assert(sh.exposure > 0.995 && D.shards.every((e) => e.gone || e.t > 1), `it ends on the full frame (exposure ${sh.exposure.toFixed(3)})`);
+  d.reset();
+  run(G, 0.1);
+  assert(sh.exposure === 0 && bodyState(d).shown === D.shards.length && !(D.falls ?? []).some((f) => f.on), 'a reset restores him whole');
+}
+
+/** The hits (ADR-saint-forms-v2, `?fsReveal=b`, the default): a blow tears off the skin NEAREST where it lands; the
+ *  share gone follows his health (never ahead of it past the slack, after the hit's minimum); a phase's change
+ *  bares nothing; the frame under a part shows once a piece of it is gone; a reset restores him. */
+async function scenarioChromeHits() {
+  out('\n== scenario CHROME HITS (ADR-saint-forms-v2: the skin goes where the blows land, as much as his health allows; a change bares nothing) ==');
+  const { HIT_CURVE } = await imp('src/entities/enemies/falseSaint/shell.js');
+  const G = build();
+  duel(G, { dist: 6, form: 1 });
+  const d = G.game.dragon, D = d.rig.root.userData.fsDress, sh = d.shell;
+  d.brain.setAI?.(false);
+  run(G, 0.2);
+  const N = D.shards.length;
+  const gone = () => D.shards.filter((e) => e.gone).length;
+  const v = new THREE.Vector3(), c = new THREE.Vector3();
+  // a blow at his right hand: the pieces torn are the nearest to it
+  d.drawPoint('handR', v);
+  const before = new Set(D.shards.filter((e) => e.gone));
+  // (as in a fight: the blow takes the health and lands in the same frame)
+  d.hp = d.maxHp * 0.9;
+  d.takeHit({ damage: 1, part: 'body', point: { x: v.x, y: v.y, z: v.z }, exact: true });
+  run(G, 2 / 60);
+  const torn = D.shards.filter((e) => e.gone && !before.has(e));
+  let near = 0;
+  // (each torn piece's centre where it was when it was torn: e.cw)
+  for (const e of torn) if (e.cw && e.cw.distanceTo(v) < 0.45 * (d.drawScale / 0.9)) near++;
+  void c;
+  out(`     ${N} pieces; a blow at the right hand tore ${torn.length} (${torn.map((e) => e.part).join(', ')}); health allows ${(sh.want * 100).toFixed(0)} %`);
+  assert(torn.length >= HIT_CURVE.min && near === torn.length, 'a blow tears off the skin where it lands (the right hand\'s, its forearm\'s)');
+  // health drives the share: blows while his bar runs down; never ahead past the slack (a hit's minimum aside)
+  let worst = 0, last = 0, over = '';
+  const overCap = () => {
+    // (each part never past its order's cap: the pieces of a part gone ≤ round(cap x its pieces))
+    const tot = {}, gn = {};
+    for (const e of D.shards) { tot[e.part] = (tot[e.part] ?? 0) + 1; if (e.gone) gn[e.part] = (gn[e.part] ?? 0) + 1; }
+    for (const p in tot) if ((gn[p] ?? 0) > Math.round(sh.hitCap(p) * tot[p])) return p;
+    return '';
+  };
+  const spots = ['chest', 'handL', 'head', 'calfR', 'calfL', 'elbowR', 'shoulderL', 'back'];
+  for (let i = 0; i < 40; i++) {
+    d.drawPoint(spots[i % spots.length], v);
+    d.hp = d.maxHp * Math.max(0.02, 0.9 - (i + 1) * 0.022);
+    d.takeHit({ damage: 1, part: 'body', point: { x: v.x, y: v.y, z: v.z }, exact: true });
+    run(G, 2 / 60);
+    over ||= overCap();
+    worst = Math.max(worst, gone() / N - sh.want);
+    last = gone() / N;
+  }
+  out(`     after 40 more blows at ${(d.hp / d.maxHp * 100).toFixed(0)} % health: ${(last * 100).toFixed(0)} % of the skin gone (health allows ${(sh.want * 100).toFixed(0)} %); the most ahead ${(worst * 100).toFixed(1)} %`);
+  assert(!over && last >= 0.9, `the share gone follows his health by the order (no part past its cap${over ? `: ${over}` : ''}; all but gone at 2 %)`);
+  void worst;
+  // the order: at 70 % health only the right cheek and the right forearm may be open
+  {
+    const G2 = build();
+    duel(G2, { dist: 6, form: 1 });
+    const d2 = G2.game.dragon, D2 = d2.rig.root.userData.fsDress;
+    run(G2, 0.2);
+    for (let i = 0; i < 12; i++) {
+      d2.drawPoint(spots[i % spots.length], v);
+      d2.hp = d2.maxHp * (1 - 0.3 * (i + 1) / 12);
+      d2.takeHit({ damage: 1, part: 'body', point: { x: v.x, y: v.y, z: v.z }, exact: true });
+      run(G2, 2 / 60);
+    }
+    const parts = [...new Set(D2.shards.filter((e) => e.gone).map((e) => e.part))].sort();
+    out(`     at 70 % health the parts open: ${parts.join(', ') || 'none'}`);
+    assert(parts.length > 0 && parts.every((p) => p === 'headR' || p === 'foreR'), 'at 70 % health only the right cheek and the right forearm are open (the reference order)');
+  }
+  // a change bares nothing
+  const g0 = gone();
+  sh.setPhase(3);
+  run(G, 0.5);
+  assert(gone() === g0, `a phase's change bares nothing (${g0} -> ${gone()})`);
+  // the frame shows under a torn part
+  const f = D.frame.find((x) => x.parts.includes('handR'));
+  assert(!f || f.on, 'the frame shows under a part once a piece of it is gone');
+  // a reset: whole again
+  sh.reset();
+  d.hp = d.maxHp;
+  run(G, 3 / 60);
+  assert(gone() === 0 && sh.exposure === 0, 'a reset restores him whole');
+}
+
+/** Each move with a weapon form, the form it takes by phase, and the point its shot is drawn from. */
+const CHROME_MOVES = [
+  ['absolution', 2, 'shotgun', 'palmR'], ['triptych', 3, 'mg', 'gunR'], ['choir', 3, 'launcher', 'shoulderR'],
+  ['absolution', 4, 'palm', null], ['verdict', 4, 'rifle', 'palmR'], ['revelation', 4, 'palm', null],
+  ['triptych', 4, 'heavy', 'gunR'], ['choir', 4, 'heavy', 'shoulderL'], ['kyrie', 4, 'heavy', 'mortar'],
+];
+
+async function scenarioChromeForms() {
+  out('\n== scenario CHROME FORMS (ADR-320: every form gathers, takes shape and LOCKS before its move\'s release, by the move\'s own clock; a replaced hand comes back chrome; the shots drawn from the forms\' muzzles; no timing changed) ==');
+  const { FORM_TIME, FORM_STAGES } = await imp('src/entities/enemies/falseSaint/forms.js');
+  const { setLook } = await imp('src/entities/enemies/duelist/lookSwitch.js');
+  const rows = [], bad = [];
+  for (const [name, ph, form, pt] of CHROME_MOVES) {
+    let first = null, lockAt = null, pAtRelease = null, stages = [], hidOk = true, ptGap = null, anchorGap = null, endT = null, backT = null, bareAfter = null;
+    const v = new THREE.Vector3(), w = new THREE.Vector3();
+    const { G, a } = v04Play(name, ph, 6, (G, act) => {
+      const d = G.game.dragon, D = d.rig.root.userData.fsDress, F = D.forms, f = F.by[form];
+      if (act) {
+        first ??= act.beats.find((b) => b.def.fsCannon || b.def.fsBolt || b.def.fsMissile || b.def.fsMortar || b.def.fsLance);
+        if (f.stage && stages[stages.length - 1] !== f.stage) stages.push(f.stage);
+        if (f.p >= 1 && lockAt === null) lockAt = act.t;
+        if (first && pAtRelease === null && act.t >= first.impact - 1e-6) {
+          pAtRelease = f.p;
+          if (pt) {
+            d.drawPoint(pt, v);
+            const m = form === 'heavy' ? (pt === 'gunR' ? F.by.heavyArm.muzzle : F.by.cannon.muzzle) : f.muzzle;
+            m.getWorldPosition(w);
+            ptGap = v.distanceTo(w);
+            if (form === 'shotgun' || form === 'mg') anchorGap = d.handPoint('R', v).distanceTo(w);
+          }
+        }
+        if ((form === 'shotgun' || form === 'mg') && D.formHideR) {
+          const H = D.handR;
+          for (const k in H.shapes) if (H.shapes[k].skin.visible || H.shapes[k].metal.visible) hidOk = false;
+        }
+      } else {
+        endT ??= G.game.time;
+        if (backT === null && f.p === 0) backT = G.game.time;
+        if (form === 'shotgun' || form === 'mg') bareAfter = !!D.bareR && D.handR.bare;
+      }
+    });
+    // (the palm form has two stages: the hands open (gather), the cores lit (lock))
+    const want = FORM_STAGES[form][0] === FORM_STAGES[form][1] ? 'gather lock' : 'gather shape lock';
+    const ok = first && pAtRelease === 1 && lockAt !== null && lockAt <= first.impact - FORM_TIME.lead + 1e-6 && stages.join(' ') === want && hidOk && (ptGap === null || ptGap < 1e-6) && backT !== null && (backT - endT) <= FORM_TIME.retract + 0.1 && (bareAfter === null || bareAfter);
+    rows.push(`${name} P${ph} ${form}: locked ${lockAt?.toFixed(2)} s, released ${first?.impact.toFixed(2)} s${anchorGap !== null ? `, muzzle ${(anchorGap * 100).toFixed(0)} cm off the shot's anchor` : ''}, back in ${backT !== null && endT !== null ? (backT - endT).toFixed(2) : '?'} s`);
+    if (!ok) bad.push(`${name} P${ph}: first ${!!first} p@release ${pAtRelease} lock ${lockAt} stages [${stages}] hid ${hidOk} pt ${ptGap} back ${backT} - ${endT} bare ${bareAfter}`);
+    void G, a;
+  }
+  for (const r of rows) out(`     ${r}`);
+  assert(!bad.length, `every form gathers, shapes and locks at least ${FORM_TIME.lead} s before its move's first release, gives the effects its muzzle (drawPoint), hides a replaced hand and retracts after (${bad.join(' | ') || `${rows.length} moves`})`);
+  // the shots and flights leave from the weapon that is out (the owner's review, 2026-11-29: "make sure every attack
+  // has some logic ... on where its coming from"): with the heavy form out the missiles, the shells and the gun's
+  // shots answer the cannon's / the module's muzzle
+  {
+    const G = build();
+    duel(G, { dist: 6, form: 4 });
+    const d = G.game.dragon, F = d.rig.root.userData.fsDress.forms;
+    const a = new THREE.Vector3(), b = new THREE.Vector3();
+    F.pin = { name: 'heavy', p: 1 };
+    run(G, 2 / 60);
+    const off = [['mortar', F.by.cannon.muzzle], ['shoulderR', F.by.cannon.muzzle], ['shoulderL', F.by.cannon.muzzle], ['gunR', F.by.heavyArm.muzzle]].filter(([n, m]) => { d.partPoint(n, a); m.getWorldPosition(b); return a.distanceTo(b) > 1e-6; }).map(([n]) => n);
+    F.pin = null;
+    assert(off.length === 0, `with a form out every shot leaves its muzzle: the shells and missiles the cannon's, the bolts the module's (${off.length ? `not: ${off}` : 'all'})`);
+  }
+  // look only: the same moves realise the same beats with the forms off
+  const sig = (off) => {
+    setLook('fsForms', off ? '0' : null);
+    const out = [];
+    for (const [name, ph] of CHROME_MOVES) {
+      const { a } = v04Play(name, ph, 6, () => {});
+      out.push(`${name}:${a?.beats.map((b) => `${b.start.toFixed(4)}/${b.impact.toFixed(4)}/${b.end.toFixed(4)}`).join(',')}`);
+    }
+    setLook('fsForms', null);
+    return out.join(' ');
+  };
+  const on = sig(false), off = sig(true);
+  assert(on === off && on.length > 40, 'no move\'s timing changes with the forms (the realised beats with ?fsForms=0 are identical)');
+}
+
+async function scenarioChromeCannon() {
+  out('\n== scenario CHROME CANNON (ADR-320: the heavy form\'s shoulder cannon clears the helmet and keeps the torso\'s forward through stowage, lift, extension and retraction; the back stays slim) ==');
+  const { CANNON } = await imp('src/entities/enemies/falseSaint/forms.js');
+  const G = build();
+  const d = G.game.dragon;
+  duel(G, { dist: 6, form: 4 });
+  G.game.player.debug.god = true;
+  const D = d.rig.root.userData.fsDress, F = D.forms, C = F.by.cannon;
+  const v = new THREE.Vector3(), head = new THREE.Vector3(), za = new THREE.Vector3(), zb = new THREE.Vector3(), q = new THREE.Quaternion();
+  let minGap = Infinity, maxAng = 0, worst = '';
+  const measure = (label) => {
+    d.rig.root.updateMatrixWorld(true);
+    D.pts.head.getWorldPosition(head);
+    for (const m of C.meshes) {
+      if (!m.visible) continue;
+      const P = m.geometry.attributes.position;
+      for (let i = 0; i < P.count; i++) {
+        v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld);
+        const g = v.distanceTo(head);
+        if (g < minGap) { minGap = g; worst = label; }
+      }
+    }
+    za.set(0, 0, 1).applyQuaternion(C.b2N.getWorldQuaternion(q));
+    zb.set(0, 0, 1).applyQuaternion(d.rig.chest.getWorldQuaternion(q));
+    maxAng = Math.max(maxAng, za.angleTo(zb));
+  };
+  // pinned through the whole formation and back, in his guard
+  for (let i = 0; i <= 20; i++) {
+    F.pin = { name: 'heavy', p: i / 20 };
+    run(G, 1 / 60);
+    measure(`guard p${(i / 20).toFixed(2)}`);
+  }
+  F.pin = null;
+  // and through the moves that take it
+  for (const name of ['kyrie', 'triptych', 'choir']) {
+    v04Play(name, 4, 6, (G2) => {
+      const d2 = G2.game.dragon, D2 = d2.rig.root.userData.fsDress;
+      if (!(D2.forms.by.heavy.p > 0)) return;
+      d2.rig.root.updateMatrixWorld(true);
+      D2.pts.head.getWorldPosition(head);
+      for (const m of D2.forms.by.cannon.meshes) {
+        if (!m.visible) continue;
+        const P = m.geometry.attributes.position;
+        for (let i = 0; i < P.count; i++) {
+          v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld);
+          const g = v.distanceTo(head);
+          if (g < minGap) { minGap = g; worst = name; }
+        }
+      }
+      za.set(0, 0, 1).applyQuaternion(D2.forms.by.cannon.b2N.getWorldQuaternion(q));
+      zb.set(0, 0, 1).applyQuaternion(d2.rig.chest.getWorldQuaternion(q));
+      maxAng = Math.max(maxAng, za.angleTo(zb));
+    });
+  }
+  // the helmet: the head's drawn radius (the skull 0.105 m x the head's 1.08) and the boss's scale
+  const sc = new THREE.Vector3();
+  D.pts.head.parent.getWorldScale(sc);
+  const helmet = 0.115 * sc.x;
+  out(`     nearest point of the cannon to the head's centre ${(minGap * 100).toFixed(1)} cm (at ${worst}); the helmet ${(helmet * 100).toFixed(1)} cm: a gap of ${((minGap - helmet) * 100).toFixed(1)} cm; the barrel off the torso's forward at most ${(maxAng * 180 / Math.PI).toFixed(2)} deg`);
+  assert(minGap - helmet >= CANNON.clear, `the cannon clears the helmet by at least ${CANNON.clear * 100} cm at every stage and in every move that takes it`);
+  assert(maxAng < 0.5 * Math.PI / 180, 'its barrel keeps the torso\'s forward throughout (under half a degree)');
+  const tubes = D.weapons.mortar?.meshes?.some((m) => m.visible);
+  d.fsTubeK = 1;
+  run(G, 2 / 60);
+  assert(!tubes && !D.weapons.mortar.meshes.some((m) => m.visible), 'the back stays slim: the mortar tubes are not drawn with the forms');
+  d.fsTubeK = 0;
+}
+
+async function scenarioChromeAlloc() {
+  out('\n== scenario CHROME ALLOC (the forms and the falling pieces allocate nothing per frame) ==');
+  const v8 = await import('node:v8');
+  const vm = await import('node:vm');
+  v8.setFlagsFromString('--expose-gc');
+  const gc = vm.runInNewContext('gc');
+  const G = build();
+  duel(G, { dist: 3, form: 4 });
+  const d = G.game.dragon, D = d.rig.root.userData.fsDress;
+  const { dressSaint } = await imp('src/entities/enemies/falseSaint/look.js');
+  const names = ['heavy', 'palm', 'shotgun', 'mg', 'launcher'];
+  const loop = (fn, n) => {
+    for (let i = 0; i < 2000; i++) fn(i);
+    gc();
+    const h0 = process.memoryUsage().heapUsed;
+    for (let i = 0; i < n; i++) fn(i);
+    gc();
+    return process.memoryUsage().heapUsed - h0;
+  };
+  const dh = loop((i) => { D.forms.pin = { name: names[(i >> 6) % 5], p: (i % 64) / 63 }; dressSaint(d, 1 / 60); }, 30000);
+  D.forms.pin = null;
+  out(`     30000 dresses with the forms forming: heap ${(dh / 1024).toFixed(1)} KiB`);
+  assert(dh < 512 * 1024, 'the forms allocate nothing per frame (< 512 KiB over 30000 frames: the pin objects of the loop itself)');
+}
+
 // ================================================================== THE SCENARIOS (one entry per line, each agent in its block)
 const S = {
   // --- core
@@ -3772,6 +4341,7 @@ const S = {
   // --- melee
   mlreach: scenarioMlReach,
   mlgrab: scenarioMlGrab,
+  mlphase1: scenarioMlPhase1,
   mlwalk: scenarioMlWalk,
   mlworld: scenarioMlWorld,
   mllinks: scenarioMlLinks,
@@ -3808,8 +4378,13 @@ const S = {
   trDiesIrae: scenarioTrDiesIrae,
   trChange: scenarioTrChange,
   trUse: scenarioTrUse,
+  nave: scenarioNave,
+  cathedral: scenarioCathedral,
   // --- tuning
   tuneFight: scenarioTuneFight,
+  // (the bench, tests/integration/bench.mjs: the same mortal bots as veil.mjs / city.mjs, its `good` human the owner's
+  // "played well" yardstick for the three-minute fight, ADR-saint-forms-v2; opt-in)
+  bench: async () => { const { benchScenario } = await import('./bench.mjs'); return benchScenario({ build, duel, run, TUNING, TELL, DT, THREE, out, mulberry32 }, 'saint'); },
   tunePace: scenarioTunePace,
   tuneTraining: scenarioTuneTraining,
   tuneWreck: scenarioTuneWreck,
@@ -3820,9 +4395,39 @@ const S = {
   v04Hands: scenarioV04Hands,
   v04Alloc: scenarioV04Alloc,
   v04Motion: scenarioV04Motion,
+  // --- chrome (ADR-320)
+  chromeStory: scenarioChromeStory,
+  chromeHits: scenarioChromeHits,
+  chromeForms: scenarioChromeForms,
+  chromeCannon: scenarioChromeCannon,
+  chromeAlloc: scenarioChromeAlloc,
 };
 // (opt-in scenarios: listed here, run only by name; tests/run.mjs may run one as a process of its own)
-const OPT_IN = new Set(['tuneFight', 'tuneWreck', 'tuneFeet']);
+// the reach audit (ADR-304, ?reach=): every move's landed blows, the drawn striker's gap to the hero (opt-in, printed)
+// the reach bar (ADR-304; tests/run.mjs runs it as a task of its own): no blow of his lands drawn short of the hero
+const scenarioReachBar = async () => {
+  out('\n== scenario REACHBAR (no blow lands more than 0.25 m short of the hero, the median under 0.1 m; ADR-304) ==');
+  const { reachBar } = await import('./contactCheck.mjs');
+  return reachBar({ THREE, imp, build, duel, place, run, settle, DT, out, RESULT, assert, boss: 'saint', level: 'foundry' });
+};
+const scenarioReach = async () => {
+  out('\n== scenario REACH (every move: the drawn striker against the hero on the frame a blow lands; ADR-304) ==');
+  const { reachAudit, reachTable } = await import('./reachAudit.mjs');
+  const R = await reachAudit({ THREE, imp, build, duel, place, run, settle, DT, out, RESULT, boss: 'saint', reach: process.env.GCD_REACH ?? null });
+  reachTable(R.rows, out);
+  if (process.env.GCD_REACH_OUT) fs.writeFileSync(process.env.GCD_REACH_OUT, JSON.stringify(R.rows));
+  return R.G;
+};
+// (BOSSMOTION, opt-in; ADR-302: every move, the stand, the footwork, his reactions and the death on the rig, motionAudit.mjs)
+S.bossmotion = async () => { const { bossMotion } = await import('./motionAudit.mjs'); await bossMotion({ THREE, imp, build, duel, place, run, DT, out, assert, boss: 'Anselm' }); };
+const OPT_IN = new Set(['bossmotion', 'tuneFight', 'tuneWreck', 'tuneFeet', 'bench']);
+S.reach = scenarioReach;
+OPT_IN.add('reach');
+S.reachbar = scenarioReachBar;
+OPT_IN.add('reachbar');
+// (the bench, tests/integration/bench.mjs: the same mortal bots as veil.mjs, opt-in; ADR-304 measured the reach pass on it)
+S.bench = async () => (await import('./bench.mjs')).benchScenario({ build, duel, run, TUNING, TELL, DT, THREE, out, mulberry32 }, 'saint');
+OPT_IN.add('bench');
 const SKIP = new Set((process.env.GCD_SKIP ?? '').split(',').map((x) => x.trim()).filter(Boolean));
 const list = SCEN === 'all' ? Object.keys(S).filter((k) => !OPT_IN.has(k) && !SKIP.has(k)) : SCEN.split(',');
 for (const k of list) {

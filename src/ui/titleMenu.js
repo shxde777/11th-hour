@@ -1,9 +1,17 @@
+import { applyDeviceMode, getDeviceChoice, hasSavedDeviceChoice, urlDeviceChoice } from '../core/device.js';
+import { t } from '../core/i18n.js';
 import { GAME_VERSION } from './changelog.js';
+import { STORE_BUILD } from '../core/build.js';
 import { button, controlsGrid, el, fillKeyText, tellLegend, touchGrid } from './dom.js';
 import { bossNames } from './bossName.js';
 import { formatTime } from '../game/records.js';
+import { formatCreditsText } from '../game/credits.js';
 import { lookOf } from '../entities/enemies/duelist/lookSwitch.js';
 import { GCD_LOGO } from './gcdLogo.js';
+import { buildEmberClockHeader, buildStoreLogoCrest, GAME_TAGLINE, GAME_TAGLINE_2, HOME_ICONS } from './brandLogo.js';
+import { svgEl } from './dom.js';
+import { buildAsciiDiorama } from './asciiBackdrop.js';
+import { WorldMapPanel } from './worldMapPanel.js';
 import { injectTitleMenuStyle } from './titleMenuStyle.js';
 
 // The title's new layouts (`?menu=a|b|c`; options for the owner, none is the default yet: with no
@@ -20,11 +28,11 @@ import { injectTitleMenuStyle } from './titleMenuStyle.js';
 // selects, never a touch, since iOS Safari takes a tap whose hover changes the page as a hover alone
 // and wants a second tap for the click (the owner's two taps to begin; ADR-270).
 
-const MENUS = ['a', 'b', 'c'];
+const MENUS = ['home', 'a', 'b', 'c'];
 
-/** The layout asked for by `?menu=` ('a' | 'b' | 'c'), or null: the title as before. */
+/** The layout asked for by `?menu=` ('home' | 'a' | 'b' | 'c'), or null for the classic `?menu=0` title. */
 export function menuNow() {
-  const v = lookOf('menu', '0');
+  const v = lookOf('menu', 'home');
   return MENUS.includes(v) ? v : null;
 }
 
@@ -65,6 +73,43 @@ export class TitleMenu {
     injectTitleMenuStyle();
 
     const R = root;
+    this.stageEntries = [];
+    this.loadOn = false;
+    this.aboutOn = false;
+    this.exitOn = false;
+    this.loadEl = null;
+    this.aboutEl = null;
+    this.exitEl = null;
+    this.homeWorldMap = null;
+    this.homeSummaryEl = null;
+    this.creditsArea = null;
+    this.creditsWrap = null;
+    this.creditsOn = false;
+
+    if (look === 'home') {
+      this._buildHome(news);
+      this._buildDrawer();
+      this._buildLoadModal();
+      this._buildAboutModal(news);
+      this._buildExitModal();
+      this._buildDevicePrompt();
+
+      screen.stageButtons = this.stageEntries.filter((e) => e.kind === 'world' || e.kind === 'rush').map((e) => e.btn);
+      screen.navButtons = this.entries.map((e) => e.btn);
+      screen.newsButton = null;
+      screen.testingButton = this.testingButton ?? null;
+      screen.cinemaButton = null;
+      screen.foundryButton = null;
+      screen.interchangeButton = null;
+      screen.labButton = this.labButton ?? null;
+      this.select(this.entries[0]?.id ?? 'start', true);
+      this.refresh();
+
+      this._onKey = (e) => this._key(e);
+      globalThis.addEventListener?.('keydown', this._onKey);
+      return;
+    }
+
     // the corner: WHAT'S NEW and CONTROLS (a: under the list instead)
     const top = el('div', 'gm-top', null, R);
     this.logo = el('pre', 'ab-logo gm-logo', GCD_LOGO.join('\n'), top);
@@ -87,13 +132,405 @@ export class TitleMenu {
     screen.navButtons = this.entries.map((e) => e.btn);
     screen.newsButton = null; // (in navButtons already)
     screen.testingButton = this.testingButton ?? null;
+    screen.cinemaButton = this.cinemaButton ?? null;
     screen.foundryButton = this.foundryButton ?? null;
+    screen.interchangeButton = this.interchangeButton ?? null;
+    screen.labButton = this.labButton ?? null;
     this.select(this.current, true);
     this.refresh();
 
     // the arrow keys walk, Enter acts; read here and marked eaten so the flow's "press any key" skips them
     this._onKey = (e) => this._key(e);
     globalThis.addEventListener?.('keydown', this._onKey);
+  }
+
+  /** New Conqueror's Awakening Home Page matching assets/home page & Story §54 1:1. */
+  _buildHome(news) {
+    const R = this.root;
+    buildAsciiDiorama(R, { variant: 'home' });
+
+    const left = el('div', 'gm-home-left', null, R);
+    const brand = buildEmberClockHeader(left);
+    this.logo = brand.logoEl;
+
+    const nav = el('div', 'gm-home-nav', null, left);
+    const addNav = (id, label, act, cls = '') => {
+      const E = this._entry(nav, 'home', id, `gm-hbtn ${cls}`.trim(), act);
+      for (const c of ['tl', 'tr', 'bl', 'br']) el('span', `gm-hc ${c}`, '', E.btn);
+      const ic = svgEl('svg', { viewBox: '0 0 24 24', class: 'gm-hicon', 'aria-hidden': 'true' }, null, E.btn);
+      if (HOME_ICONS[id]) ic.innerHTML = HOME_ICONS[id];
+      el('span', 'gm-name', label, E.btn);
+      return E;
+    };
+
+    const startE = addNav('start', 'START', () => this._startFromHome(), 'gm-hprimary');
+    this.startButton = startE.btn;
+    const loadE = addNav('load', 'LOAD GAME', () => this.loadModal(!this.loadOn));
+    this.loadButton = loadE.btn;
+    const testE = addNav('testing', 'TESTING', () => this._enterTestingFromHome());
+    this.testingButton = testE.btn;
+    const setE = addNav('settings', 'SETTINGS', () => (this.settings ? this.settings.open() : this.drawer(!this.drawerOn)));
+    this.settingsButton = setE.btn;
+    const aboutE = addNav('about', 'ABOUT', () => this.aboutModal(!this.aboutOn));
+    this.aboutButton = aboutE.btn;
+    this.news = news;
+    if (news) {
+      this.newsBadge = el('span', 'ab-news-badge', '', aboutE.btn);
+      const sync = () => {
+        const n = news.unseenCount();
+        const on = Number.isFinite(n) && n > 0;
+        if (this.newsBadge) {
+          this.newsBadge.textContent = on ? `${n} NEW` : '';
+          this.newsBadge.classList.toggle('on', on);
+        }
+        if (this.aboutNewsBadge) {
+          this.aboutNewsBadge.textContent = on ? `${n} NEW` : '';
+          this.aboutNewsBadge.classList.toggle('on', on);
+        }
+      };
+      news.onChange(sync);
+      this._syncAboutBadge = sync;
+    }
+    const exitE = addNav('exit', 'EXIT', () => this.exitModal(!this.exitOn));
+    this.exitButton = exitE.btn;
+
+    const foot = el('div', 'gm-home-foot', null, R);
+    el('div', 'gm-home-ver', `v${GAME_VERSION}  |  11TH HOUR`, foot);
+    this.coopHomeBtn = button(foot, 'gm-home-device', () => this.stage?.game?.hud?.coopUi?.open?.());
+    this.coopHomeBtn.dataset.coopOpen = 'home';
+    this._syncCoopHomeBtn();
+    this.deviceBadgeBtn = button(foot, 'gm-home-device', () => this.openDevicePrompt(true));
+    this.deviceBadgeBtn.dataset.deviceToggle = 'home';
+    this._syncDeviceBadge();
+  }
+
+  _syncCoopHomeBtn() {
+    if (!this.coopHomeBtn) return;
+    const n = this.stage?.game?.coop?.players?.length ?? 1;
+    this.coopHomeBtn.textContent = n > 1 ? `CO-OP & ONLINE [${n}P]` : 'CO-OP & ONLINE';
+  }
+
+  _syncDeviceBadge() {
+    if (!this.deviceBadgeBtn) return;
+    const mode = this.stage?.game?.deviceMode ?? getDeviceChoice() ?? 'pc';
+    this.deviceBadgeBtn.textContent = mode === 'mobile' ? 'PLATFORM: MOBILE · TOUCH [SWITCH]' : 'PLATFORM: PC · KB/M [SWITCH]';
+  }
+
+  _buildDevicePrompt() {
+    const needPrompt = !urlDeviceChoice() && !hasSavedDeviceChoice();
+    this.devicePromptOn = needPrompt;
+    const D = el('div', `gm-drawer gm-device-prompt${needPrompt ? ' on' : ''}`, null, this.root);
+    const P = el('div', 'gm-dpanel gm-dev-shell ab-panel', null, D);
+    const head = el('div', 'gm-dhead', null, P);
+    el('span', '', t('devicePromptTitle', 'CHOOSE YOUR PLATFORM'), head);
+    el('p', 'gm-about-p', t('devicePromptSub', 'Select how you want to play 11th Hour. You can switch anytime from the Home footer.'), P);
+    const row = el('div', 'gm-dev-grid', null, P);
+
+    const pick = (mode) => {
+      const g = this.stage?.game ?? null;
+      applyDeviceMode(g, mode, { persist: true });
+      this.openDevicePrompt(false);
+      this._syncDeviceBadge();
+    };
+
+    const pcBtn = button(row, 'gm-dev-card', () => pick('pc'));
+    pcBtn.dataset.devicePick = 'pc';
+    el('span', 'gm-dev-k', 'DESKTOP / LAPTOP', pcBtn);
+    el('span', 'gm-dev-t', t('devicePcTitle', 'PC · KEYBOARD & MOUSE'), pcBtn);
+    el('span', 'gm-dev-d', t('devicePcDesc'), pcBtn);
+
+    const mobBtn = button(row, 'gm-dev-card', () => pick('mobile'));
+    mobBtn.dataset.devicePick = 'mobile';
+    el('span', 'gm-dev-k', 'PHONE / TABLET', mobBtn);
+    el('span', 'gm-dev-t', t('deviceMobileTitle', 'MOBILE · TOUCH CONTROLS'), mobBtn);
+    el('span', 'gm-dev-d', t('deviceMobileDesc'), mobBtn);
+
+    this.devicePromptEl = D;
+  }
+
+  openDevicePrompt(on) {
+    this.devicePromptOn = !!on;
+    this.devicePromptEl?.classList?.toggle?.('on', this.devicePromptOn);
+  }
+
+  _startFromHome() {
+    this.openDevicePrompt?.(false);
+    this._closeModals();
+    if (this.current === 'openworld') {
+      this.stage?.begin?.();
+      return;
+    }
+    this.stage?.pick?.('openworld');
+  }
+
+  _enterTestingFromHome() {
+    this.openDevicePrompt?.(false);
+    this._closeModals();
+    if (this.current === 'testing') {
+      this.stage?.begin?.();
+      return;
+    }
+    this.stage?.pick?.('testing');
+  }
+
+  _mapShimGame() {
+    if (this.stage?.game) return this.stage.game;
+    const bestFn = (id) => {
+      try {
+        const b = this.records?.bestFor?.(id);
+        return b ? { clears: b.clears ?? 1, bestGrade: b, bestTime: b } : null;
+      } catch {
+        return null;
+      }
+    };
+    return {
+      level: { id: this.current },
+      records: { best: bestFn },
+      progression: this.screen?.charUi?.prog ?? null,
+      pickLevel: (id) => this.stage?.pick?.(id),
+      startRush: () => this.records?.startRush?.(),
+      flow: { beginFromTitle: () => this.stage?.begin?.() },
+    };
+  }
+
+  _buildLoadModal() {
+    const D = el('div', 'gm-drawer gm-load-modal', null, this.root);
+    D.addEventListener('click', (e) => {
+      if (e.target === D) this.loadModal(false);
+    });
+    const P = el('div', 'gm-dpanel gm-load-shell ab-panel gm-scroll', null, D);
+    const head = el('div', 'gm-dhead', null, P);
+    el('span', '', 'LOAD GAME · WORLD & SAVE TRAVEL', head);
+    const close = button(head, 'gm-close', () => this.loadModal(false));
+    el('span', '', 'CLOSE [ESC]', close);
+
+    const tabsRow = el('div', 'gm-load-tabs', null, P);
+    this.loadTab = 'sanctuary';
+    this._loadTabs = [];
+    this._loadPanes = {};
+
+    const addTab = (id, label) => {
+      const b = button(tabsRow, `gm-arm-tab${id === this.loadTab ? ' on' : ''}`, () => this._setLoadTab(id));
+      b.dataset.loadTab = id;
+      el('span', '', label, b);
+      this._loadTabs.push([id, b]);
+      const pane = el('div', `gm-load-pane${id === this.loadTab ? ' on' : ''}`, null, P);
+      this._loadPanes[id] = pane;
+      return pane;
+    };
+
+    const pSanctuary = addTab('sanctuary', 'SANCTUARY & CONTINUE');
+    const pMap = addTab('map', 'WORLD MAP');
+    const pRealms = addTab('realms', '11 KEEPERS & BOSS RUSH');
+
+    // Tab 1: Save overview + quick Sanctuary / Testing Grounds / Armory / Skills access
+    this.homeSummaryEl = el('div', 'gm-save-box', '', pSanctuary);
+    const sActs = el('div', 'gm-save-acts', null, pSanctuary);
+    const bContinue = button(sActs, 'primary gm-wmap-btn', () => this._startFromHome());
+    const curW = this.worlds.find((w) => w.id === this.current);
+    const curLabel = curW ? curW.name.toUpperCase() : this.current === 'testing' ? 'TESTING GROUNDS SANCTUARY' : this.current === 'openworld' ? 'OPEN WORLD · RESURRECTION WILDS' : 'COMBINED OPEN WORLD';
+    bContinue.textContent = `ENTER ${curLabel} ›`;
+
+    if (this.stage?.pick && !this.records?.inRush) {
+      const T = button(sActs, 'gm-wmap-btn ab-test-btn', () => this.stage.pick('testing'));
+      T.dataset.level = 'testing';
+      T.textContent = this.current === 'testing' ? 'RELOAD TESTING GROUNDS SANCTUARY ›' : 'ENTER TESTING GROUNDS SANCTUARY (5 NPCs) ›';
+      if (!this.testingButton) this.testingButton = T;
+    }
+    const row2 = el('div', 'gm-save-row2', null, pSanctuary);
+    if (this.gear) {
+      const bGear = button(row2, 'gm-close', () => this.armory(true));
+      bGear.dataset.level = 'gear';
+      el('span', '', 'ARMORY · CRAFT / LOOK', bGear);
+      this.gearButton = bGear;
+    }
+    if (this.screen?.charUi) {
+      const bChar = button(row2, 'gm-close', () => {
+        this.loadModal(false);
+        this.screen.openChar();
+      });
+      bChar.dataset.level = 'char';
+      el('span', '', 'CHARACTER & SKILLS [C]', bChar);
+      this.charButton = bChar;
+    } else {
+      this.charButton = null;
+    }
+    const bGoMap = button(row2, 'gm-close', () => this._setLoadTab('map'));
+    el('span', '', 'VIEW WORLD MAP ›', bGoMap);
+
+    // Tab 2: Embedded interactive House ASCII World Map
+    this.homeWorldMap = new WorldMapPanel(this._mapShimGame(), pMap, {
+      embedded: true,
+      onTravel: (id) => this.stage?.pick?.(id),
+      onBossRush: () => this.records?.startRush?.(),
+    });
+
+    // Tab 3: All 11 Keepers + Boss Rush record list (populates screen.stageButtons)
+    el('div', 'gm-dsub', 'SELECT A KEEPER DOMINION TO CHALLENGE OR CONQUER IN ORDER', pRealms);
+    const list = el('div', 'gm-list gm-load-list', null, pRealms);
+    for (const W of this.worlds) {
+      const b = button(list, `gm-e gm-world ${W.id === this.current ? 'on' : ''}`.trim(), () => this._world(W.id));
+      b.dataset.level = W.id;
+      el('span', 'gm-n', two(W.n), b);
+      el('span', 'gm-name', String(W.name).toUpperCase(), b);
+      el('span', 'gm-sub', W.names.short, b);
+      const g = el('span', 'gm-g', '', b);
+      this.stageEntries.push({ id: W.id, kind: 'world', btn: b, grade: g });
+    }
+    if (this.records?.startRush) {
+      const b = button(list, 'gm-e gm-rush gm-x', () => this.records.startRush());
+      b.dataset.level = 'rush';
+      el('span', 'gm-remb', '◆', b);
+      const tx = el('span', 'gm-rtx', null, b);
+      el('span', 'gm-name', 'BOSS RUSH', tx);
+      const sub = el('span', 'gm-sub', 'every keeper, one clock', tx);
+      const g = el('span', 'gm-g', '', b);
+      el('span', 'gm-chev', '›', b);
+      this.rushButton = b;
+      this.screen.rushButton = b;
+      this.stageEntries.push({ id: 'rush', kind: 'rush', btn: b, grade: g, sub });
+    }
+    this.loadEl = D;
+  }
+
+  _setLoadTab(id) {
+    this.loadTab = id;
+    for (const [tid, b] of this._loadTabs ?? []) b.classList.toggle('on', tid === id);
+    for (const [pid, pane] of Object.entries(this._loadPanes ?? {})) pane.classList.toggle('on', pid === id);
+    if (id === 'map') this.homeWorldMap?.refresh?.();
+  }
+
+  _buildAboutModal(news) {
+    const D = el('div', 'gm-drawer gm-about-modal', null, this.root);
+    D.addEventListener('click', (e) => {
+      if (e.target === D) this.aboutModal(false);
+    });
+    const P = el('div', 'gm-dpanel gm-about-shell ab-panel gm-scroll', null, D);
+    const head = el('div', 'gm-dhead', null, P);
+    el('span', '', 'ABOUT · 11TH HOUR', head);
+    const close = button(head, 'gm-close', () => this.aboutModal(false));
+    el('span', '', 'CLOSE [ESC]', close);
+
+    buildStoreLogoCrest(P);
+
+    const lore = el('div', 'gm-about-lore', null, P);
+    el('div', 'gm-about-lead', `${GAME_TAGLINE} ${GAME_TAGLINE_2}`, lore);
+    el('p', 'gm-about-p', 'Awakened from an unmarked grave under the Emberclock Ruins, the Wanderer carries the Tarnished Ledger — a fragment of the Unknown System measuring Will, Steel, and Resonance from Rank F toward EX.', lore);
+    el('p', 'gm-about-p', 'Visit the Testing Grounds Sanctuary to meet all 5 Story NPCs, test mounted physics, weapons, weather and the moonlit waterfall before setting out against the Eleven Keepers.', lore);
+
+    const acts = el('div', 'gm-save-row2', null, P);
+    if (news) {
+      const bNews = button(acts, 'gm-close', () => {
+        this.aboutModal(false);
+        news.open();
+      });
+      bNews.dataset.level = 'news';
+      el('span', '', "WHAT'S NEW", bNews);
+      this.aboutNewsBadge = el('span', 'ab-news-badge', '', bNews);
+      this._syncAboutBadge?.();
+    }
+    const bCtrl = button(acts, 'gm-close', () => this.drawer(true));
+    bCtrl.dataset.level = 'ctrl';
+    el('span', '', 'CONTROLS & TELLS', bCtrl);
+    this.ctrlButton = bCtrl;
+
+    if (this.gear) {
+      const bGear = button(acts, 'gm-close', () => this.armory(true));
+      el('span', '', 'ARMORY', bGear);
+    }
+    this.labButton = null;
+    if (this.stage?.openLab && !STORE_BUILD) {
+      const bLab = button(acts, 'gm-close', () => this.stage.openLab());
+      bLab.dataset.level = 'lab';
+      el('span', '', 'TRAINING LAB', bLab);
+      this.labButton = bLab;
+    }
+    const bCred = button(acts, 'gm-close', () => {
+      this.creditsOn = !this.creditsOn;
+      this.creditsWrap?.classList?.toggle?.('on', this.creditsOn);
+    });
+    el('span', '', 'CREDITS & LICENSES', bCred);
+
+    this.creditsWrap = el('div', 'ab-settings-tray ab-credits-tray', null, P);
+    this.creditsArea = el('pre', 'ab-credits-box', formatCreditsText(), this.creditsWrap);
+    this.aboutEl = D;
+  }
+
+  _buildExitModal() {
+    const D = el('div', 'gm-drawer gm-exit-modal', null, this.root);
+    D.addEventListener('click', (e) => {
+      if (e.target === D) this.exitModal(false);
+    });
+    const P = el('div', 'gm-dpanel gm-exit-shell ab-panel', null, D);
+    const head = el('div', 'gm-dhead', null, P);
+    el('span', '', 'EXIT SANCTUARY', head);
+    const close = button(head, 'gm-close', () => this.exitModal(false));
+    el('span', '', 'CANCEL', close);
+    el('p', 'gm-about-p', 'Step away from the Eleventh Hour? Your Tarnished Ledger, Armory gear, and best boss records are saved automatically in local storage.', P);
+    this.exitNoteEl = el('div', 'gm-exit-note', '', P);
+    const acts = el('div', 'gm-save-row2', null, P);
+    const bStay = button(acts, 'primary gm-close', () => this.exitModal(false));
+    el('span', '', 'RETURN TO MENU', bStay);
+    const bReload = button(acts, 'gm-close', () => globalThis.location?.reload?.());
+    el('span', '', 'RELOAD SESSION', bReload);
+    const bQuit = button(acts, 'gm-close', () => {
+      try {
+        globalThis.close?.();
+      } catch {}
+      if (this.exitNoteEl) {
+        this.exitNoteEl.textContent = 'If the browser prevented closing this tab automatically, you may safely close the tab now.';
+      }
+    });
+    el('span', '', 'CLOSE TAB', bQuit);
+    this.exitEl = D;
+  }
+
+  _closeModals(except = null) {
+    if (except !== 'drawer' && this.drawerOn) this.drawer(false);
+    if (except !== 'armory' && this.armoryOn) this.armory(false);
+    if (except !== 'load' && this.loadOn) {
+      this.loadOn = false;
+      this.loadEl?.classList?.remove('on');
+    }
+    if (except !== 'about' && this.aboutOn) {
+      this.aboutOn = false;
+      this.aboutEl?.classList?.remove('on');
+    }
+    if (except !== 'exit' && this.exitOn) {
+      this.exitOn = false;
+      this.exitEl?.classList?.remove('on');
+    }
+  }
+
+  loadModal(on, tab = null) {
+    if (!this.loadEl) return;
+    if (on) {
+      this._closeModals('load');
+      this.refresh();
+      if (tab) this._setLoadTab(tab);
+    }
+    this.loadOn = !!on;
+    this.loadEl.classList.toggle('on', this.loadOn);
+  }
+
+  aboutModal(on) {
+    if (!this.aboutEl) return;
+    if (on) {
+      this._closeModals('about');
+      this._syncAboutBadge?.();
+    }
+    this.aboutOn = !!on;
+    this.aboutEl.classList.toggle('on', this.aboutOn);
+  }
+
+  exitModal(on) {
+    if (!this.exitEl) return;
+    if (on) {
+      this._closeModals('exit');
+      if (this.exitNoteEl) this.exitNoteEl.textContent = '';
+    }
+    this.exitOn = !!on;
+    this.exitEl.classList.toggle('on', this.exitOn);
   }
 
   // ------------------------------------------------------------------ build
@@ -166,12 +603,11 @@ export class TitleMenu {
       el('span', 'gm-name', String(W.name).replace(/^The /, '').toUpperCase(), txt);
       E.grade = el('span', 'gm-g', '', txt);
     }
-    // one panel (ADR-270, the owner's call): the world in focus on the left, its button and BOSS RUSH
-    // stacked on the right (the rush is an entry of its own there, kept across re-draws)
+    // one panel (ADR-270, the owner's call): the world in focus on the left, BOSS RUSH on the right
+    // (the worlds on the line above are the buttons that begin / travel)
     this.detail = el('div', 'gm-detail gm-open', null, this.body);
     this.infoEl = el('div', 'gm-info', null, this.detail);
     this.xList = el('div', 'gm-acts', null, this.detail);
-    this.actSlot = el('div', 'gm-actslot', null, this.xList);
   }
 
   /** BOSS RUSH, WHAT'S NEW and CONTROLS: under the list (a), the rush under the grid / path and the
@@ -183,7 +619,7 @@ export class TitleMenu {
       el('span', 'gm-remb', '◆', E.btn);
       const tx = el('span', 'gm-rtx', null, E.btn);
       el('span', 'gm-name', 'BOSS RUSH', tx);
-      el('span', 'gm-sub', 'every keeper, one clock', tx);
+      E.sub = el('span', 'gm-sub', 'every keeper, one clock', tx);
       E.grade = el('span', 'gm-g', '', E.btn);
       el('span', 'gm-chev', '›', E.btn);
       this.rushButton = E.btn;
@@ -232,12 +668,15 @@ export class TitleMenu {
       el('span', 'gm-name', 'TESTING', T);
       this.testingButton = T;
     }
+    this.cinemaButton = null;
     this.foundryButton = null;
-    if (this.stage?.pick && this.stage?.current !== 'foundry' && !this.records?.inRush) {
-      const F = button(host, 'gm-e gm-x gm-small ab-foundry-btn', () => this.stage.pick('foundry'));
-      F.dataset.level = 'foundry';
-      el('span', 'gm-name', 'LAST FOUNDRY', F);
-      this.foundryButton = F;
+    this.interchangeButton = null;
+    this.labButton = null;
+    if (this.stage?.openLab) {
+      const L = this._entry(host, 'lab', 'lab', 'gm-x gm-small', () => this.stage.openLab());
+      el('span', 'gm-name', 'LAB', L.btn);
+      L.btn.title = 'the training room with the Cinder Wyrm';
+      this.labButton = L.btn;
     }
   }
 
@@ -406,6 +845,22 @@ export class TitleMenu {
           el('span', 'gm-arm-sub', sub, b);
           if (item.line) b.title = item.line;
         }
+        for (const item of snap.subWeapons ?? []) {
+          const cls = `gm-arm${item.active ? ' on' : ''}${!item.unlocked ? ' locked' : ''}`;
+          const key = item.id ?? 'none';
+          const b = button(this.armoryGridEl, cls, () => {
+            if (!item.unlocked) return;
+            if (this.gear.pickSubWeapon?.(item.id) !== false) this.refreshGear();
+          });
+          b.dataset.cosmetic = `sub:${key}`;
+          b.disabled = !item.unlocked;
+          el('span', 'gm-arm-name', item.sigil ? `${item.sigil} ${item.name}` : item.name, b);
+          const sub = item.unlocked
+            ? (item.id === null ? 'Unequip sub-weapon' : `SUB [X] · ${item.uses} USES · +${item.guardRestore} GD · ${item.active ? 'EQUIPPED' : 'EQUIP'}`)
+            : item.hint;
+          el('span', 'gm-arm-sub', sub, b);
+          if (item.line) b.title = item.line;
+        }
       } else {
         const list = snap.slots?.[this.armoryTab] ?? [];
         for (const item of list) {
@@ -433,18 +888,20 @@ export class TitleMenu {
         const eq = tab.id === 'technique'
           ? (snap.techniques ?? []).find((x) => !x.passive && x.active)
           : (snap.slots?.[tab.id] ?? []).find((x) => x.active);
+        const eqSub = tab.id === 'technique' ? (snap.subWeapons ?? []).find((x) => x.id !== null && x.active) : null;
         const row = button(this.armorySummaryEl, `gm-arm-srow${this.armoryTab === tab.id ? ' on' : ''}`, () => {
           this.armoryTab = tab.id;
           this.refreshGear();
         });
         row.dataset.armorySummary = tab.id;
         el('span', 'gm-arm-sk', tab.label.toUpperCase(), row);
-        el('span', 'gm-arm-sv', eq?.name ?? 'None', row);
+        el('span', 'gm-arm-sv', eqSub && eq ? `${eq.name} · ${eqSub.name}` : eq?.name ?? eqSub?.name ?? 'None', row);
       }
     }
   }
 
   drawer(on) {
+    if (on) this._closeModals('drawer');
     this.drawerOn = !!on;
     this.drawerEl.classList.toggle('on', this.drawerOn);
     if (this.armoryOn) this.armory(false);
@@ -452,6 +909,7 @@ export class TitleMenu {
 
   armory(on) {
     if (!this.armoryEl) return;
+    if (on) this._closeModals('armory');
     this.armoryOn = !!on;
     if (this.armoryOn) {
       if (this.drawerOn) {
@@ -476,14 +934,26 @@ export class TitleMenu {
 
   /** Every entry's grade (and time on a card), then the detail; call again when a record is saved. */
   refresh() {
-    for (const E of this.entries) {
+    const list = [...this.entries, ...(this.stageEntries ?? [])];
+    for (const E of list) {
       if (!E.grade) continue;
       const b = this._best(E.id);
       E.grade.textContent = b ? b.grade : '';
       E.grade.className = `gm-g ${b ? gradeClass(b.grade) : ''}`;
       E.btn.classList.toggle('has-best', !!b);
       if (E.time) E.time.textContent = b ? formatTime(b.timeMs) : '';
+      // the rush's best on its own button (the panel keeps showing a world)
+      if (E.kind === 'rush' && E.sub) E.sub.textContent = b ? `every keeper, one clock · best ${formatTime(b.timeMs)}` : 'every keeper, one clock';
     }
+    if (this.homeSummaryEl) {
+      let cleared = 0;
+      for (const W of this.worlds) if (this._best(W.id)) cleared++;
+      const prog = this.stage?.game?.progression;
+      const lvStr = prog ? `Lv.${prog.state?.level ?? 1} · Rank ${prog.rank ?? 'F'}` : 'Wanderer Ledger';
+      const curW = this.worlds.find((w) => w.id === this.current)?.name ?? (this.current === 'testing' ? 'Testing Grounds · Sanctuary' : 'Sanctuary');
+      this.homeSummaryEl.textContent = `${lvStr}  ·  ${cleared} / ${this.worlds.length} Keepers Conquered  ·  Active: ${curW}`;
+    }
+    this.homeWorldMap?.refresh?.();
     this._detail(true);
     this.refreshGear();
   }
@@ -498,28 +968,17 @@ export class TitleMenu {
     this._detail(false);
   }
 
-  /** The detail of the selection (the last world or the rush shown, if a news / controls / armory entry is it). */
+  /** The detail of the selection: a world (the last one shown while the rush, news or controls entry
+   *  is selected: the rush says all it has on its own button). */
   _detail(force) {
-    const id = this.sel === 'news' || this.sel === 'ctrl' || this.sel === 'gear' || this.sel === 'settings' ? this._shown ?? this.current : this.sel ?? this.current;
+    const other = this.sel === 'news' || this.sel === 'ctrl' || this.sel === 'gear' || this.sel === 'settings' || this.sel === 'char' || this.sel === 'lab' || this.sel === 'rush';
+    const id = other ? this._shown ?? this.current : this.sel ?? this.current;
     if (id === this._shown && !force) return;
     this._shown = id;
     const D = this.infoEl ?? this.detail;
     if (!D) return;
     D.textContent = '';
     this._detailFire = null;
-    if (id === 'rush') {
-      const b = this._best('rush');
-      const h = el('div', 'gm-dt', null, D);
-      el('span', 'gm-dname', 'BOSS RUSH', h);
-      el('div', 'gm-dsub2', `every keeper back to back, on one clock · ${this.worlds.length} fires`, D);
-      this._recLine(D, b);
-      if (this.actSlot) return; // (one panel: the rush's own button is beside the world's)
-      const act = button(D, 'gm-act', () => this.records?.startRush?.());
-      const row = el('span', 'gm-arow', null, act);
-      el('span', 'gm-al', 'BEGIN THE RUSH', row);
-      el('span', 'gm-chev', '›', row);
-      return;
-    }
     const W = this.worlds.find((w) => w.id === id);
     if (!W) return;
     const here = W.id === this.current;
@@ -537,12 +996,9 @@ export class TitleMenu {
     el('span', 'gm-ke', `, ${W.names.title}`, k);
     el('div', 'gm-dsub2', W.sub ?? '', D);
     this._recLine(D, this._best(W.id));
-    if (this.actSlot) this.actSlot.textContent = '';
-    const act = button(this.actSlot ?? D, `gm-act${here ? '' : ' gm-travel'}`, () => this._world(W.id));
-    const row = el('span', 'gm-arow', null, act);
-    el('span', 'gm-al', here ? 'BEGIN HERE' : 'TRAVEL', row);
-    el('span', 'gm-chev', '›', row);
-    if (!here) el('span', 'gm-actsub', 'the sword opens the way', act);
+    // no button here: the world itself (its fire, its card, its line) begins the fight or travels
+    const it = { a: 'its name', b: 'its card' }[this.look] ?? 'its fire';
+    el('div', 'gm-go', here ? `› choose ${it} to begin the fight` : `› choose ${it}: the sword takes you there and the fight begins`, D);
   }
 
   _recLine(D, b) {
@@ -627,10 +1083,26 @@ export class TitleMenu {
     if (!e || !this.screen.visible) return;
     const code = e.code;
     if (this.news?.on || this.settings?.on) return;
+    if (this.stage?.game?.hud?.coopUi?.on) {
+      if (code === 'Escape') {
+        this.stage.game.hud.coopUi.close();
+        this._ate.add(code);
+        e.preventDefault?.();
+      }
+      return;
+    }
     if (this.armoryOn) {
       if (code === 'Escape') {
         this.armory(false);
         this._ate.add(code);
+      }
+      return;
+    }
+    if (this.loadOn || this.aboutOn || this.exitOn) {
+      if (code === 'Escape') {
+        this._closeModals();
+        this._ate.add(code);
+        e.preventDefault?.();
       }
       return;
     }
@@ -654,6 +1126,12 @@ export class TitleMenu {
       return;
     }
     if (code === 'Enter' || code === 'NumpadEnter') {
+      if (this.look === 'home') {
+        const E = this.entries.find((x) => x.id === this.sel) ?? this.entries[0];
+        this._ate.add(code);
+        if (E && E.id !== 'start' && E.id !== 'testing') E.act?.();
+        return;
+      }
       // Enter on the current world (or nothing) is a "press any key": it begins
       if (!this.sel || this.sel === this.current) return;
       const E = this.entries.find((x) => x.id === this.sel);

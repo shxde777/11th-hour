@@ -16,6 +16,7 @@ import {
 import { breakableFloor } from './floor.js';
 import { addSlabRims } from '../render/dragonFloor.js';
 import { hangFrom } from './hang.js';
+import { addSkyline } from './skyline.js';
 
 // The Foxfire Terrace (levels/foxfire.js; ADR-147): a moonlit hill shrine. South to north (the player
 // walks north, -z): the bonfire on its landing, a path of flagstones up the slope between dead trees,
@@ -505,6 +506,7 @@ function buildTerrace(U, colliders) {
   const slabMesh = mesh(slabGeos, slabMat, 'paving');
   group.add(...meshes);
   markCaster(group);
+  addSkyline(group, 'fox', stoneMat);
   breakables.push(...breakableFloor({ slabs: floor, slabGeos, slabMesh, mat: slabMat, rng: mulberry32(CONFIG.seed + 7131), group }).defs);
   addSlabRims(group, slabMat); // (the dragon print's rims: only under ?dpFloor)
 
@@ -516,6 +518,7 @@ function buildTerrace(U, colliders) {
     // the terrace's light, pulled down while the Nine-Tailed Fox stands (thousandFox/beam.js; makeLight)
     light: makeLight(),
     scarInk: [0.012, 0.012, 0.016], // dark cracks in the grey paving
+    cinderLook: { color: [0.55, 1.85, 2.3], colorEnd: [0.1, 0.42, 0.72], glyph: "·'*", size: 0.12 },
     // the hill's grass as the meadow's; a few tufts in the joints of the paving, a little on the path
     grass: {
       density: (x, z) => {

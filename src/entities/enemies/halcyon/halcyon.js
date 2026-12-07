@@ -26,7 +26,7 @@ import { Terrain } from './terrain.js';
 //   - FLIGHT (flight.js): he hovers within sword reach between moves and leaves reach only inside a move
 //     that brings him back; the pass; THE CRASH (a parried flying blow, a perfectly dodged red one: into
 //     the first cover on his deflected line, buried there); the carry (See the World).
-//   - HIS EYES (glare.js): The Stare (blue; a perfect parry sends it back into his eyes), Red Glare (red,
+//   - HIS EYES (glare.js): The Stare (blue; a perfect parry sends it back into his eyes), White Glare (red,
 //     lit at the cue), Scorched Avenue, the moments' beams.
 //   - THE CITY (terrain.js): a car thrown, a tower top burst through or carried and dropped, his own
 //     statue's arm torn off and swung; the cars explode (world/halcyonPlaza.js).
@@ -271,7 +271,12 @@ export class Halcyon extends Duelist {
     const D = b.def;
     if (D.halPass === 'back') this.flight.back(b, u, s, dt);
     else if (D.halPass === 'go') this.flight.go(b, u, s, dt);
-    if (D.halBlink && !b._blinked && u >= (D.halBlink.slow ? 0.45 : 0.12) && s) {
+    // (the blink keeps its time before the impact: under the readable pace the cock's hold comes AFTER u 0.12 on
+    // the pose clock, and a blink before the hold gave a runner the hold to leave in: ADR-combat-standard)
+    const bk = D.halBlink ? (D.halBlink.slow ? 0.45 : 0.12) : 0;
+    const at = this.brain?.act?.t;
+    const blinkNow = D.halBlink && u >= bk && (!(b.H > 0) || !Number.isFinite(at) || b.impact - at <= (1 - bk) * b.W + 1e-4);
+    if (blinkNow && !b._blinked && s) {
       b._blinked = true;
       const pl = this.game.player, K = D.halBlink;
       const yaw = fin(pl?.yaw, wrapAngle(s.ang + Math.PI)) + K.at, r = fin(K.r, 2.2);
@@ -403,19 +408,24 @@ export class Halcyon extends Duelist {
     this.terrain.frame(dt);
     this.flight.frame(dt);
     this.pilot.armsK = (this.pilot.armsK ?? 1) + ((this.phase <= 1 ? 1 : 0) - (this.pilot.armsK ?? 1)) * Math.min(1, dt * 3);
+    // (ADR-295, `?halZip=a`) how much he FLIES his footwork now (poses.js zipFly): his speed forward over
+    // zip.fly.from .. full, in footwork only, eased in and out (no pop as a move takes over)
     const Z = this.T.zip;
     let fly = 0;
     if (Z && halZipOn() && this.mode === 'foot') {
       const v = this.pilot.groundVel, fwd = v.x * Math.sin(this.yaw) + v.z * Math.cos(this.yaw);
       fly = Math.max(0, Math.min(1, (fwd - Z.fly.from) / (Z.fly.full - Z.fly.from)));
     }
+    // (ADR-289, `?halRefMove=a`) how much his footwork in a fight hangs the sheets' hover legs (poses.js
+    // halDuel: the duel stance planted his feet on the air between his blows), eased in and out
     const hk = this.pilot.halFoot ?? 0, hw = halRefMoveOn() && this.mode === 'foot' ? 1 : 0;
     this.pilot.halFoot = hk + (hw - hk) * Math.min(1, dt * 6);
     const fk = this.pilot.halFly ?? 0;
     this.pilot.halFly = fk + (fly - fk) * Math.min(1, dt * (fly > fk ? 10 : 7));
   }
 
-  /** (ADR-289, `?halRefMove=a`) His glide's acceleration in his own axes, smoothed. */
+  /** (ADR-289, `?halRefMove=a`) His glide's acceleration in his own axes, smoothed (pilot.halAcc: the
+   *  hover's brake and bank, poses.js); { f: 0, s: 0 } with the switch off or out of his footwork. Drawn only. */
   _halAcc(dt) {
     const A = (this.pilot.halAcc ??= { f: 0, s: 0 }), v = this.pilot.groundVel;
     const vx = fin(v?.x), vz = fin(v?.z);

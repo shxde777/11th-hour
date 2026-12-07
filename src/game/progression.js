@@ -42,7 +42,41 @@ const fin = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
 export function xpForLevel(level) {
   const lv = Math.max(1, Math.round(fin(level, 1)));
-  return Math.round(100 * Math.pow(1.22, lv - 1));
+  if (lv <= 10) return Math.round(110 * Math.pow(1.26, lv - 1));
+  const at10 = 110 * Math.pow(1.26, 9);
+  return Math.round(at10 * (1 + Math.pow(lv - 10, 1.55) * 0.22));
+}
+
+/**
+ * Dynamic Open World foe scaling: creatures stay dangerous as the Wanderer levels up,
+ * scaling above their zone floor with elite (+3) and mini-boss (+6) tier offsets.
+ */
+export function scaledEnemyLevel(playerLevel, zoneBaseLevel = 1, tierOffset = 0) {
+  const plv = Math.max(1, Math.round(fin(playerLevel, 1)));
+  const zlv = Math.max(1, Math.round(fin(zoneBaseLevel, 1)));
+  const off = Math.round(fin(tierOffset, 0));
+  return clamp(Math.max(zlv + off, Math.round(zlv * 0.45 + plv * 0.90) + off), 1, 100);
+}
+
+/**
+ * Grind-resistant EXP scaling: full/bonus EXP against equal-or-stronger foes,
+ * diminishing returns when farming far below your current level.
+ */
+export function effectiveExpReward(baseExp, foeLevel, playerLevel) {
+  const base = Math.max(1, Math.round(fin(baseExp, 10)));
+  const flv = Math.max(1, Math.round(fin(foeLevel, 1)));
+  const plv = Math.max(1, Math.round(fin(playerLevel, 1)));
+  const diff = flv - plv;
+  if (diff >= 0) return Math.round(base * Math.min(1.85, 1 + diff * 0.08));
+  const penalty = Math.max(0.32, 1 - Math.max(0, -diff - 2) * 0.12);
+  return Math.max(1, Math.round(base * penalty));
+}
+
+export const MAX_WEAPON_LEVEL = 10;
+export function weaponUpgradeCost(weaponLevel) {
+  const lv = Math.max(0, Math.round(fin(weaponLevel, 0)));
+  if (lv >= MAX_WEAPON_LEVEL) return null;
+  return Math.round(75 * Math.pow(1.42, lv));
 }
 
 function defaultState() {
@@ -53,20 +87,26 @@ function defaultState() {
     level: 1,
     exp: 0,
     totalExp: 0,
+    echoes: 0,
+    weaponLevel: 0,
+    mountUnlocked: false,
     statPoints: 0,
     skillPoints: 0,
     attrs,
     skills: [],
-    kills: { mobs: 0, bosses: 0 },
+    kills: { mobs: 0, elites: 0, minibosses: 0, bosses: 0 },
   };
 }
 
 function sanitizeState(raw) {
   const d = defaultState();
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return d;
-  d.level = clamp(Math.round(fin(raw.level, 1)), 1, 99);
+  d.level = clamp(Math.round(fin(raw.level, 1)), 1, 100);
   d.exp = Math.max(0, Math.round(fin(raw.exp, 0)));
   d.totalExp = Math.max(0, Math.round(fin(raw.totalExp, 0)));
+  d.echoes = Math.max(0, Math.round(fin(raw.echoes, 0)));
+  d.weaponLevel = clamp(Math.round(fin(raw.weaponLevel, 0)), 0, MAX_WEAPON_LEVEL);
+  d.mountUnlocked = !!raw.mountUnlocked;
   d.statPoints = Math.max(0, Math.round(fin(raw.statPoints, 0)));
   d.skillPoints = Math.max(0, Math.round(fin(raw.skillPoints, 0)));
   for (const a of ATTRIBUTE_DEFS) {
@@ -79,6 +119,8 @@ function sanitizeState(raw) {
   }
   d.kills = {
     mobs: Math.max(0, Math.round(fin(raw.kills?.mobs, 0))),
+    elites: Math.max(0, Math.round(fin(raw.kills?.elites, 0))),
+    minibosses: Math.max(0, Math.round(fin(raw.kills?.minibosses, 0))),
     bosses: Math.max(0, Math.round(fin(raw.kills?.bosses, 0))),
   };
   return d;
@@ -134,8 +176,49 @@ export class Progression {
   get level() { return this.state.level; }
   get exp() { return this.state.exp; }
   get expToNext() { return xpForLevel(this.state.level); }
+  get echoes() { return this.state.echoes; }
+  get weaponLevel() { return this.state.weaponLevel; }
+  get nextWeaponCost() { return weaponUpgradeCost(this.state.weaponLevel); }
+  get mountUnlocked() { return !!this.state.mountUnlocked; }
   get statPoints() { return this.state.statPoints; }
   get skillPoints() { return this.state.skillPoints; }
+
+  unlockMount() {
+    if (this.state.mountUnlocked) return false;
+    this.state.mountUnlocked = true;
+    this._save();
+    this.events?.emit?.('player:mountUnlock', { mountUnlocked: true });
+    return true;
+  }
+
+  addEchoes(amount, source = 'combat') {
+    const gain = Math.max(0, Math.round(fin(amount, 0)));
+    if (!(gain > 0)) return { gained: 0, echoes: this.state.echoes };
+    this.state.echoes += gain;
+    this._save();
+    this.events?.emit?.('player:echoes', { gained: gain, echoes: this.state.echoes, source });
+    return { gained: gain, echoes: this.state.echoes };
+  }
+
+  spendEchoes(amount) {
+    const cost = Math.max(0, Math.round(fin(amount, 0)));
+    if (!(cost > 0) || this.state.echoes < cost) return false;
+    this.state.echoes -= cost;
+    this._save();
+    this.events?.emit?.('player:echoes', { gained: -cost, echoes: this.state.echoes, source: 'spend' });
+    return true;
+  }
+
+  upgradeWeapon() {
+    const cost = weaponUpgradeCost(this.state.weaponLevel);
+    if (cost == null) return { ok: false, reason: 'max', weaponLevel: this.state.weaponLevel };
+    if (this.state.echoes < cost) return { ok: false, reason: 'echoes', cost, echoes: this.state.echoes };
+    this.state.echoes -= cost;
+    this.state.weaponLevel += 1;
+    this._save();
+    this.events?.emit?.('player:weaponUpgrade', { weaponLevel: this.state.weaponLevel, spent: cost, echoes: this.state.echoes });
+    return { ok: true, weaponLevel: this.state.weaponLevel, spent: cost, mult: 1 + this.state.weaponLevel * 0.12 };
+  }
 
   hasSkill(id) {
     return this.state.skills.includes(id);
@@ -171,13 +254,15 @@ export class Progression {
     const gain = Math.max(0, Math.round(fin(amount, 0)));
     if (!(gain > 0)) return { gained: 0, leveledUp: false, levelsGained: 0, level: this.state.level };
     const s = this.state;
-    if (source === 'skeleton' || source === 'mob') s.kills.mobs++;
+    if (source === 'skeleton' || source === 'mob' || source === 'normal') s.kills.mobs++;
+    else if (source === 'elite') { s.kills.elites++; s.kills.mobs++; }
+    else if (source === 'miniboss') { s.kills.minibosses++; s.kills.mobs++; }
     else if (source === 'boss') s.kills.bosses++;
 
     s.exp += gain;
     s.totalExp += gain;
     let gainedLevels = 0;
-    while (s.level < 99 && s.exp >= xpForLevel(s.level)) {
+    while (s.level < 100 && s.exp >= xpForLevel(s.level)) {
       s.exp -= xpForLevel(s.level);
       s.level += 1;
       s.statPoints += 1;
@@ -227,8 +312,12 @@ export class Progression {
     const fai = Math.max(0, (a.faith ?? 10) - 10);
     const end = Math.max(0, (a.endurance ?? 10) - 10);
     const has = (id) => this.state.skills.includes(id);
+    const wLv = Math.max(0, fin(this.state.weaponLevel, 0));
 
     const out = Object.freeze({
+      weaponLevel: wLv,
+      weaponMult: 1 + wLv * 0.12,
+      weaponPoiseMult: 1 + wLv * 0.03,
       maxHpBonus: vig * 14,
       maxGuardBonus: end * 8,
       flaskBonus: has('shd_flask') ? 1 : 0,
@@ -263,6 +352,10 @@ export class Progression {
       exp: s.exp,
       next: xpForLevel(s.level),
       totalExp: s.totalExp,
+      echoes: s.echoes,
+      weaponLevel: s.weaponLevel,
+      nextWeaponCost: weaponUpgradeCost(s.weaponLevel),
+      mountUnlocked: !!s.mountUnlocked,
       statPoints: s.statPoints,
       skillPoints: s.skillPoints,
       attrs: { ...s.attrs },

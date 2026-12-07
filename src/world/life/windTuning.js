@@ -124,6 +124,16 @@ export const WIND_TUNE = Object.freeze({
     breath: { floor: 0.5, periods: [10, 26] },
     fronts: { every: [8, 14] },
   }),
+  /** Cinema Grove showcase: cool moonlit lake breeze, sweeping gust fronts, responsive tall grass, reeds & canopies */
+  cinema: level({
+    dir: -18, wander: 12, speed: 1.95,
+    breath: { floor: 0.48, periods: [9, 23], fit: 0.12 },
+    fronts: { every: [5.5, 10.5], strength: [0.9, 1.35], speed: [7.5, 9.5], tail: [5, 7.5], lead: 1.0, air: 2.8, spread: 14 },
+    wisps: { color: [0.54, 0.72, 0.78], rate: 0.55, gust: 3.4, alpha: 0.36 },
+    grass: { lean: 0.25, wave: 0.30, front: 0.34, patch: 0.85 },
+    trees: { lean: 0.42, rock: 0.36, front: 0.44, stir: 0.16 },
+    loud: 4.5,
+  }),
   /** the Last Foundry: the furnace draws the night air in across the casting floor from the south */
   foundry: level({
     dir: -100, wander: 9, speed: 1.3,

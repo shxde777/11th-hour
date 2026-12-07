@@ -9,6 +9,18 @@ export function el(tag, className = '', text = null, parent = null) {
   return e;
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** Create an SVG element safely in both browsers (createElementNS) and headless DOM shims. */
+export function svgEl(tag, attrs = null, text = null, parent = null) {
+  const doc = globalThis.document;
+  const e = typeof doc?.createElementNS === 'function' ? doc.createElementNS(SVG_NS, tag) : doc.createElement(tag);
+  if (attrs) for (const [k, v] of Object.entries(attrs)) e.setAttribute?.(k, String(v));
+  if (text != null) e.textContent = String(text);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
 /** Finite number or a fallback. */
 export const num = (v, fallback = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 
@@ -104,12 +116,32 @@ export function fillNumberText(target, text) {
   }
 }
 
-/** Restart a one-shot CSS animation class (forces one reflow; only used on rare events). */
+const FLASH_RAF = new WeakMap();
+
+/** Restart a one-shot CSS animation class without forcing a synchronous layout reflow (ADR-317). */
 export function flashClass(node, cls = 'flash') {
-  if (!node) return;
+  if (!node?.classList) return;
+  let pending = FLASH_RAF.get(node);
+  const hadPending = !!pending?.has(cls);
+  if (hadPending) {
+    globalThis.cancelAnimationFrame?.(pending.get(cls));
+    pending.delete(cls);
+  }
+  if (!hadPending && !node.classList.contains(cls)) {
+    node.classList.add(cls);
+    return;
+  }
   node.classList.remove(cls);
-  void node.offsetWidth;
-  node.classList.add(cls);
+  if (typeof globalThis.requestAnimationFrame === 'function') {
+    if (!pending) FLASH_RAF.set(node, (pending = new Map()));
+    const id = globalThis.requestAnimationFrame(() => {
+      pending.delete(cls);
+      node.classList.add(cls);
+    });
+    pending.set(cls, id);
+  } else {
+    node.classList.add(cls);
+  }
 }
 
 /** A HUD button that never keeps focus (Space/Enter must stay game keys). */
@@ -157,6 +189,7 @@ export const CONTROLS = [
   ['@flask', 'drink flask'],
   ['@lockOn', 'lock-on'],
   ['@technique', 'active technique (spirit)'],
+  ['@subweapon', 'swap strike (refills guard)'],
   ['@interact', 'rest · fight again'],
   ['@pause', 'pause'],
   ['@help', 'help'],

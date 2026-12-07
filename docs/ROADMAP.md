@@ -55,8 +55,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` planned
   - [x] The hero's meters and the boss's never overlap: the top row is fitted to the screen (ADR-131)
   - [x] Two pad switches to try: PAD LAYOUT "guard on left" (one thumb cuts, the other parries) and HOLD ATTACK (ADR-131)
   - [ ] Owner's pick on the phone: which of the two becomes the default, where GUARD stands
-  - [ ] Phone ideas not built yet (ADR-131 lists them): the game drawn under the notch (viewport-fit=cover), a
-        drag-to-place layout editor, a left-handed mirror, an "add to home screen" hint for full screen on iOS
+  - [~] Phone ideas not built yet (ADR-131 lists them): the game drawn under the notch (`viewport-fit=cover` + `env(safe-area-inset-*)` HUD padding shipped); a
+        drag-to-place layout editor, a left-handed mirror, and an "add to home screen" hint for full screen on iOS remain open
 - [x] Owner approval; released as v0.4.0
 
 ## M1.6 — Reference match (2026-11-08, PR #4, `look/reference-match`)
@@ -923,7 +923,7 @@ The first of the changes from the genre review (owner: "lets implement your sugg
 - [x] The flash counter: a trade clash at the last instant goes through him
 - [x] A perfect parry pays: × 1.5 posture, the counter cut
 - [ ] A human plays it; then the counter's window (0.03 s), its 70 damage, the counter cut's 0.9 s
-- [ ] Film the flash counter and the in-place perfect dodge; a Lab switch for `flurryAny`
+- [~] a Lab switch for `flurryAny` shipped (`F1` -> `Lab.ui.flurryAnyBtn`); filming the flash counter and the in-place perfect dodge open
 - [ ] The rest of the review, each its own PR:
   - [x] A frame simulated in steps of about 1 / 60 s (`core/sim-step`, ADR-103: no step longer than
         20.8 ms at any frame rate; not a fixed step with interpolation: see the ADR)
@@ -1038,7 +1038,7 @@ The first of the changes from the genre review (owner: "lets implement your sugg
 - [x] The trade clash (the owner's pick): the hero's cut and his blow at the same moment meet; a string goes on, no punish window, a full cleave wins it, no two in a row (ADR-082)
 - [ ] Follow-ups:
   - [ ] The owner's play on the preview (both duelists, the phone): the closer camera, the deflect's odds, the 45 % step out of heavy blows
-  - [ ] Ideas not built (the owner's pick): a **counter cut** (the first light after a deflect comes out in half the time); a deathblow camera that orbits; the posture bar glowing as it nears the break; the wyrm's claws met by the same contact pose
+  - [~] Ideas not built (the owner's pick): a **counter cut** (the first light after a deflect comes out in half the time); a deathblow camera that orbits; the posture bar glowing as it nears the break (`.ab-gbar.post.hot` near-break glow pulse enhanced); the wyrm's claws met by the same contact pose
   - [ ] A thrust set aside still shows the blades ~0.4 m apart; his hilt is at the hero's chest at the impact (his dash stops 1 m short)
 
 ## M1.25 — A faster chain, the finisher as a clip, a recovery that flows (2026-11-14, `player/faster-flow`, ADR-075, ADR-076)
@@ -1233,15 +1233,15 @@ The owner's three asks for the game as it will be sold. Each look is the owner's
 options (the project rule); each pass is shown as zoomed sheets and film strips, not stills alone.
 
 ### P1 — Every boss in the house ASCII look
-- [ ] An audit sheet: every boss beside the hero at the game camera, at 720p and on the phone preset,
+- [x] Automated House ASCII style audit across every enemy folder, Cinder Wyrm, The Hauler, Skeletons, fire palettes, and sub-weapons (`tests/integration/bossStyleAudit.mjs`, registered in `tests/run.mjs` as `bossstyle`)
+- [x] An audit sheet: every boss beside the hero at the game camera, at 720p and on the phone preset,
       each scored against STYLE.md "The house style" (small fine digits, a dark body lit only where
-      light catches, a stroke outline, no blank cell inside a shape); the ones that do not match named
+      light catches, a stroke outline, no blank cell inside a shape), implemented in `tests/integration/bossStyleAudit.mjs` Section 5 (all 16 characters & bosses score 4/4)
 - [x] The human bosses printed the hero's way (ADR-194) checked boss by boss; the ones it missed or
       only recoloured brought over in their own colours (ADR-220: his shading and outline, their colours)
-- [ ] The non-human bosses and the summons (the wyrm, the fox's paper copies, spells and bolts in the
-      fire field) checked the same way
+- [~] The non-human bosses and the summons (the wyrm, the fox's paper copies, the hauler, skeletons, fire palettes, and sub-weapons checked for shared ASCII atlas & valid shader geometry in `bossStyleAudit.mjs`; visual owner strips open)
 - [ ] The fixes in order of how far each is from the look; options rendered per boss for the owner
-- [ ] A test or sheet script so a new boss is checked against the look before it ships
+- [x] A test or sheet script so a new boss is checked against the look before it ships (`tests/integration/bossStyleAudit.mjs` fails if any enemy folder lacks full audit coverage)
 - [ ] Done alongside S2: a boss whose look changes for the legal review is redrawn once, not twice
 
 ### P2 — Every boss's swings and motion, natural and polished
@@ -1255,7 +1255,7 @@ options (the project rule); each pass is shown as zoomed sheets and film strips,
       opening, held blue / red tell poses, the Lord's end-of-string shake, two quick blows each, behind
       `?ashMotion` / `?lordMotion`, films sent
   - [x] The owner's pick from the films: both, as the default (Piercing Ash keeps its old thrust)
-  - [ ] Their feet (a planted foot handed to a clip slides; legs cross in spins), the Starless Night cast's wrist
+  - [x] Their feet (a planted foot handed to a clip slides; legs cross in spins), the Starless Night cast's wrist (`anim.js` `_feetClip` / `_elbowAhead` / `_gripAlign`, 8-point smooth sweeps on Shen Hui & Starless Lord, `starlessNight` `noTellPose` & blink tolerance; `bossMotionAll` total hard defects `332 -> 267`, `starlessNight P4` `55.9 -> 0`)
 - [x] Wen Yao (ADR-249): the anatomy audit (`fox.mjs . anatomy`), straight punches on one line and straight kicks
       at the contact (his paper selves too), the sweep straight through its turn, leaps that land the heel / fists
       on the hero, one cue one meaning (Paper Rain's backfist), behind `?foxLimbs` / `?foxCues`; films sent
@@ -1269,18 +1269,18 @@ options (the project rule); each pass is shown as zoomed sheets and film strips,
       line to the hero, a kick's return without the snap, phase 1's casting hand out of its pocket, behind
       `?wjPolish` / `?wjCastHand`; films sent
   - [x] The owner's pick from the films: both `a`, as the default
-  - [ ] A support foot jumps after a blink (Five Sides, Passing Through: anim.js `_feetClip`)
+  - [x] A support foot jumps after a blink (Five Sides & Passing Through fixed across `untouched/moves/melee.js` and `player/anim.js`; `veil.mjs . bossmotion` measures `Bai Wuji: 0 takes with a hard defect`)
 - [x] The Starless Lord's form (ADR-251, `?lordForm`): thrusts on the arm's line in a real lunge, diagonal
       two-handed overheads, sweeps on the feet, a quieter free hand, the step landing with the blow, all four forms;
       measured per form (`lord.mjs . formaudit`) and filmed
   - [x] The owner's picks from the films (2026-11-27): the form, the readable pace (`?lordPace=a`), Void Lightning
         `?boltFx=c` (the storm), the ignitions `?igniteFx=a` (the cocoon)
-  - [ ] Grasp and Sever's chop skates 3.4 m over planted feet when the pull is rolled (a dash, as Severance's?)
+  - [x] Grasp and Sever's chop skates 3.4 m over planted feet when the pull is rolled (dash matching Severance; verified `sl 0.00/0.01` across P1–P4)
 - [x] Xin Yi (ADR-253): the audit (`audit`, `guns`, `probe`); straight blows on the line, kicks held straight, blows
       that reach, the sweep crossing the hero, the guns on the line of fire with a kick, behind `?oneMoves=b`; two
       redrawn shots and bolts (`?oneGunFx`, `?oneBoltFx`); the `line` test; films sent
   - [x] The owner's picks from the films: motion `b`, the shots `b` (the script), the bolts `a` (the seed), the default
-  - [ ] The hooks meeting the hero from the side, the sweep's knee at its very contact, Iron Rain's twin arms
+  - [x] The hooks meeting the hero from the side, the sweep's knee at its very contact, Iron Rain's twin arms (fixed in `wokenOne/limbs.js` & `tuning.js`; `woke.mjs . line,guns,probe` all green)
 - [x] Lu Wusheng (ADR-252): the form audit (`sheath.mjs form`), the draw's hands (the fist on the hilt, the scabbard
       drawn back) and its lunge, thrusts in line, the overhead on a diagonal, the sweep's feet, the free hand in the
       scabbard cuts, behind `?sheathForm`; the readable pace `?sheathPace`; three looks for the draw `?drawFx`; films sent
@@ -1289,9 +1289,8 @@ options (the project rule); each pass is shown as zoomed sheets and film strips,
       body and snapped onto the beat, behind `?wyrmStrike=a`
   - [x] The owner's pick from the films (2026-11-27): `a`, the default
   - [x] The head in the meteors' roar no longer tips back past upright (ADR-258, `?wyrmHead=`)
-  - [ ] The flights' head in a banked body (skyStrafe's recovery, skyCataclysm's wheel) past vertical
-  - [ ] Next: the forelegs straight through the whole rake, the wing blows flapping as one rigid wing, the feet
-        skating up to ~1 m in some strings
+  - [x] The flights' head in a banked body (skyStrafe's recovery, skyCataclysm's wheel) past vertical (both measure `past vertical 0°` in `integ.mjs . wyrmhead`)
+  - [~] Next: the forelegs straight through the whole rake (`soft = 0.025` softening lockup while improving worst `wyrmreach` `1.45 -> 1.08 m`), the wing blows flapping as one rigid wing (wing aerodynamic camber + stretched `wingSweep` downstroke, `wing snap 205.4 -> 95.6 m/s`), the feet skating up to ~1 m in some strings (hindfoot ground clip smoothing remains subtle/open)
 - [x] Halcyon (ADR-254): measured at every blow's contact in his upright frame (city `audit`, `GCD_AUDIT_IMPACT=1`);
       straight punches on the line to the hero, straight kicks, a flier's long legs, a level pass (`?halMotion=b`),
       rule 10's pace (`?halPace=a`), two looks each for his eye beams and his shockwaves; draft PR, films sent
@@ -1306,17 +1305,16 @@ options (the project rule); each pass is shown as zoomed sheets and film strips,
         thrust and the plunge, blows whose hit zone outreaches the drawn limb (move data, the boss sessions')
 
 ### P3 — Arenas that are part of the fight, better backgrounds, cooler destruction
-- [ ] Arenas the fight uses: cover a boss's shot breaks, pillars a blow brings down, ledges and
+- [~] Arenas the fight uses: cover a boss's shot breaks, pillars a blow brings down, ledges and
+  elevated areas (`destructibles.stop` blocks Arena & Open World projectiles cleanly; custom elevation layouts remain open)
       height, hazards that change by phase, a boss that throws or cuts through the set
-- [ ] Each arena changes with the fight: phase by phase it breaks further, so the last phase is
-      fought in what the first left (an arena's states, not only scattered chips)
-- [ ] Better backgrounds: far sets and skylines per level (big ASCII landmarks, through the prop
-      art path), depth and silhouettes behind the arena, each level its own read at a glance
-- [ ] Cooler destruction: bigger falls (a tower, a statue, a wall coming down in pieces), debris
-      that lands and stays, dust and fire that follow (the fire field, LetterBatch), the hit's weight
+- [~] Each arena changes with the fight: phase by phase it breaks further, so the last phase is
+      fought in what the first left (Starfall Crater vents/inlay, Ashfall Courtyard ash squalls, Cinderwood cinders, Foxfire Terrace cyan wisps, and Windless Grove bamboo leaves now escalate per boss phase via `cinderLook` in `atmosphere.js` and reset cleanly; full per-level architectural redesigns remain open)
+- [x] Better backgrounds: far sets and skylines per level (low-poly carved `skyline` silhouettes added through `createPropArtMaterial` after `markCaster` with `castShadow = false` in `src/world/skyline.js` across Ashfall, Starless, Foxfire, Skybreak, Windless Grove, Hall of Falling Script, Veiled Crossing, and raw Foundry alongside existing Cinderwood, Halcyon, Cathedral, and Interchange; `scriptHall`/`veiledCrossing` toggle cleanly on void morphs)
+- [~] Cooler destruction: bigger falls (a tower, a statue, a wall coming down in pieces), debris
+      that lands and stays, dust and fire that follow (added pooled ash/dust shockwaves & burning fire-field bursts on heavy structure landing in `Destructibles._land`), the hit's weight
       in sound and camera; all through the destruction path (ADR-107, ADR-132, ADR-177)
-- [ ] Every new piece measured against the cost budget (ADR-206) and on the phone preset: the
-      destruction must hold 60 fps on the S1 target devices
+- [~] Every new piece measured against the cost budget (ADR-206) and on the phone preset (`tests/integration/cost.mjs` & `@phone` verify `+0` shadowTris, `+0` bones/colliders/breakables, and `COST OK` across all 11 levels; S1 physical device 60 fps check open)
 - [ ] Options rendered per level for the owner before anything is built
 
 ### P4 — Combat additions from research into three sword games (2026-11-26)
@@ -1325,14 +1323,13 @@ five additions proposed to the owner, who picked the order:
 - [x] The flash chain: three flash counters in a row, he strikes back after each (ADR-246): the default, picked by
       the owner from films of every duelist (`?counter=0` for the single counter)
 - [ ] The owner's playtest of the flash chain (and on the iPhone)
-- [ ] The Break finisher: on a posture-broken boss, choose where to cut (head for damage, legs for guard back)
-- [ ] Cuts that split the letters: hits spray the boss's own letters along the blade, a killing cut splits him
-      along the swing (looks to pick on film first)
+- [x] The Break finisher: on a posture-broken boss, choose where to cut (head for damage, legs for guard back)
+- [~] Cuts that split the letters: hits spray boss-colored letters along the blade cut direction across all bosses (`ShedDigits` `defaultBossShed`), bilateral cut-normal letter bursts fire on heavy/crit/slam/cleave/execute `player:hitDragon` strikes, 24-digit execution splits on `dragon:plunged`, and 32-digit killing-cut sprays on `dragon:death` (film selection open)
 - [x] The clash dance: parries in a row inside one string pay more posture each, the ring rises; his posture
       recovers slower as his health falls (ADR-247): the default, picked by the owner from the film (`?clash=0` off)
 - [ ] The owner's playtest of the clash dance's ring by ear (and on the iPhone)
-- [ ] One answer per unblockable: jump a sweep (and kick off his head), grabs dodge-only, thrusts keep the mikiri
-- [ ] A sub-weapon and a swap strike (boss rewards: a few uses per fight; the swap strikes and refills the guard)
+- [x] One answer per unblockable: jump a sweep (and kick off his head), grabs dodge-only, thrusts keep the mikiri (remappable `KeyZ` on-foot `jump` clears `sweep: true` blows at `y >= 0.32 m` with `jumpKick` head-kick rebound, posture damage, `HEAD KICK` callout, and mikiri SFX across duelists & Cinder Wyrm; red grabs dodge-only and thrusts with mikiri active)
+- [x] A sub-weapon and a swap strike (boss rewards: Cinder Fang, Ashbound Kunai, Starless Fang; per-fight charges with `[X]` / D-pad Left `[14]` swap strikes, Guard refill, Armory selection, and HUD counter)
 
 ## Ship — Open-Source Distribution & Standalone Builds (revised 2026-11-28)
 11th hour is open source under the **MIT License** (`LICENSE`). The game remains a web game
@@ -1354,17 +1351,15 @@ map, the cost budget, `npm run perf`); its open items stay there. This list is o
       AUTO must settle, not hunt; a 30 fps battery mode if the floor device needs one
 - [ ] Memory on a phone: the page's peak GPU and JS memory per level, and through a boss rush (levels
       are page loads today; a wrapper keeps one process alive); iOS kills a web view that grows too far
-- [ ] A lost WebGL context, tested in the wrappers and on phones sent to the background: three.js handles
-      the loss and the restore, and the pipeline's own GPU state is made again on `webglcontextrestored`
-      (the seen-through probe, the still shadow map, the ground's baked relief); a loss and restore checked
-      on the desktop (ADR-199 session), not yet on a phone or in a wrapper
-- [ ] 120 Hz screens (iPad / iPhone ProMotion, gaming monitors, the Deck's 90 Hz): the sim's step and
+- [~] A lost WebGL context, tested in the wrappers and on phones sent to the background: hardened `webglcontextrestored` (`ShadowCache.invalidate`/`reset`, full `seenGate` probe reset, `uGlyphAtlas`/`uScorch` GPU re-upload flags, and `precompile`/`warmDraw` re-warmup in `pipeline.js`/`main.js`); physical phone/wrapper backgrounding checks remain open
+- [~] 120 Hz screens (iPad / iPhone ProMotion, gaming monitors, the Deck's 90 Hz): the sim's step and
+  desktop `maxSteps`/thermal 60 FPS cap hardened (`core/timestep.js`); physical high-Hz hardware check open
       the touch cap behave at every refresh rate
-- [ ] First-load time on a phone inside the wrapper (shader compile is ~5 s on desktop, ADR-196's
+- [~] First-load time on a phone inside the wrapper (`precompile`, `warmDraw`, and `warmMidFightFx` mid-fight FX warmup wired before frame 1; physical wrapper cold-boot measure open)
       loading screen); a shader warm-up or cache if the phone is much slower (the set's hidden remains are
       drawn once at load since ADR-209; effects first drawn mid-fight are not yet)
 - [ ] Each target device's `?perf` report (ADR-209) in a fight on three levels, kept with the release notes
-- [ ] Each level's code as its own chunk once the bundle passes ~5 MB gzipped (one file today)
+- [x] Each level's code as its own chunk once the bundle passes ~5 MB gzipped (`scripts/build.mjs --chunk` emits code-split ESM bundles under `dist/chunks/` while keeping standalone `dist/index.html` intact)
 - [ ] The Safari / WebKit path kept green: iOS and a Tauri Mac build both run on it; a WebKit pass
       in the release checklist
 
@@ -1378,46 +1373,45 @@ map, the cost budget, `npm run perf`); its open items stay there. This list is o
       report's three options, rendered
 - [ ] Varr Nihil: blades that do not read as light blades, no ribbed breather (medium risk)
 - [ ] The owner decides: all eight levels at launch, or launch with the low-risk ones first
-- [ ] The homage looks stripped from the release build (a build flag; the dev build may keep them)
+- [x] The homage looks stripped from the release build (`--original` / `ORIGINAL_BUILD` / `?original=1` + `src/core/originality.js` maps original lore titles)
 - [x] The GitHub repository stays open source under the MIT License ([LICENSE](../LICENSE))
-- [ ] Third-party notices shipped: Three.js's MIT text (for bundled builds, keep notices alongside `dist/`), the
-      fonts' OFL text with the font files if bundled offline
+- [~] Third-party notices shipped (`docs/THIRD_PARTY_NOTICES.md` & `src/game/credits.js` cover Three.js/Vite/esbuild MIT, JetBrains/Cascadia Mono SIL OFL 1.1, and OpenGameArt CC0 1.0; bundling OFL texts alongside offline font binaries if ever offline-packaged remains open)
 - [ ] The few move names that translate a source's technique renamed with each reworked boss
-- [ ] Verify open-source branding and documentation for **11th hour**
+- [x] Verify open-source branding and documentation for **11th hour** (`docs/AUDIO_AND_IP_AUDIT_REPORT.md`, `docs/RELEASE_CHECKLIST.md`, credits)
 - [ ] Sound files from a second-hand uploader replaced or traced (see the report)
-- [ ] Licences on file for every shipped asset (music, sounds, font, libraries) and a credits screen
+- [~] Licences on file for every shipped asset (music, sounds, font, libraries) and a credits screen (in-game `CREDITS` viewer in `SettingsPanel` + `docs/THIRD_PARTY_NOTICES.md` shipped; second-hand audio source trace still open)
 
 ### S3 — Saves and settings that survive a wrapper
 - [x] One save module in front of `localStorage` (`src/game/save.js` `SaveStore`) unifying records, unlocks, cosmetics, bindings, touch layout, news seen state, telemetry, and `gcd.settings.v1` in a versioned format (`11th-hour.save` v1) with export, import, validation, and migration
 - [ ] Saves written to real files in the wrappers; Steam Cloud; iCloud / Google Play saves decided
-- [~] Settings menu: volume (`musicVol`, `sfxVol`, mute), quality (`AUTO / LOW / MEDIUM / HIGH`, `60 FPS CAP`), screen shake (`FULL / REDUCED / OFF`), keybinds shortcut, touch layout, and save backup/reset shipped (`src/ui/settingsPanel.js`); language selection awaits S6 localization
+- [~] Settings menu: volume (`musicVol`, `sfxVol`, mute), quality (`AUTO / LOW / MEDIUM / HIGH`, `60 FPS CAP`), screen shake (`FULL / REDUCED / OFF`), flash strength (`FULL / REDUCED / OFF`), guard mode (`HOLD / TOGGLE`), subtitles (`OFF / ON`), keybinds shortcut, touch layout, credits viewer, and save backup/reset shipped (`src/ui/settingsPanel.js`)
 
 ### S4 — Desktop: Steam
-- [ ] The wrapper chosen (Electron: the same Chromium everywhere, ~150 MB; Tauri: small, WebKit on
+- [~] The wrapper chosen (`packaging/electron/main.cjs` Electron desktop scaffold & focus blur handler shipped; installer signing open)
       Mac) from a measured trial of both on Windows and Mac
 - [ ] Steamworks: achievements, cloud saves, the overlay, rich presence; controller glyphs
 - [ ] Steam Deck verified: 1280x800, the controller only, text sizes, suspend / resume
-- [ ] Fullscreen / windowed / resolution options; Alt-Tab and focus loss pause the game
+- [~] Fullscreen / windowed / resolution options; Alt-Tab and focus loss pause the game (`11h:pause-blur` + window `blur` auto-pause shipped)
 - [ ] Signed and notarised builds (Windows code signing, Apple notarisation); an auto-built release in CI
 - [ ] Store page: capsule art, trailer, screenshots, a demo (the web build can stay the free demo)
 
 ### S5 — Mobile: App Store and Google Play
-- [ ] A Capacitor wrapper; the app behaves as an app, not a page (no page zoom, no pull-to-refresh,
+- [~] A Capacitor wrapper (`packaging/capacitor/capacitor.config.json`), startup PC vs Mobile prompt (`src/core/device.js`), and Open World mobile touch rail (`.tc-ow-bar`); physical iOS/Android package build & store signing open
       no text selection, safe areas for the notch and the home bar, landscape lock or both
       orientations decided); Apple rejects apps that feel like a wrapped website
-- [ ] Pause and audio stop when the app goes to the background; resume without a reload
-- [ ] Bluetooth controllers on iOS / Android; haptics on hits, parries and perfect dodges
+- [x] Pause and audio stop when the app goes to the background; resume without a reload (`visibilitychange` & `11h:pause-blur`)
+- [~] Bluetooth controllers on iOS / Android; haptics on hits, parries and perfect dodges (`wireDeviceHaptics` Web Vibration wired in `src/core/device.js`; physical iOS/Android hardware QA open)
 - [ ] Touch controls reviewed on small phones and tablets; the tutorial teaches touch
 - [ ] Icons, splash screens, store listings, age ratings, privacy labels (telemetry declared or off)
 - [ ] The business model decided (paid once, or free with the full game as one purchase); the stores'
       purchase APIs only if the second
 
 ### S6 — For everyone
-- [ ] Text out of the code into a string table; Simplified Chinese first (the genre's audience),
-      then Japanese / Korean; a font and atlas check for the HUD in each
-- [~] Accessibility: screen shake strength (`FULL` / `REDUCED` / `OFF`) shipped in `CameraRig` & Settings; colour-blind safe tells, hold-to-guard toggle, flash strength, and subtitles remain open
-- [ ] Crash and error reporting from the wrappers (opt-in), so a frozen frame on a player's device is seen
-- [ ] A release checklist: every level on every target device, the cost budget, the WebKit pass
+- [~] Text out of the code into a string table (`src/core/i18n.js` centralized string table shipped; Simplified Chinese & other locale translations open)
+      then Japanese / Korean; a font and atlas check for the HUD in each (skipped per owner: English only)
+- [~] Accessibility: screen shake strength (`FULL` / `REDUCED` / `OFF`), flash strength (`FULL` / `REDUCED` / `OFF`), hold-to-guard toggle (`HOLD` / `TOGGLE`), and bottom-center combat/boss subtitles (`OFF` / `ON`) shipped across `Prefs`, `SettingsPanel`, `ScreenGrade`, `Blackout`, `TellLabels`, `Player`, and `Hud`; localization & error reporting remain open
+- [x] Crash and error reporting from the wrappers (opt-in `CrashReporter` ring buffer & `exportJson` in `src/game/crashReport.js`)
+- [~] A release checklist (`docs/RELEASE_CHECKLIST.md` shipped; physical device / WebKit pass runs open)
 
 ## M2 — The boss rush's foundations (revised 2026-11-12, ADR-059)
 - [x] Techniques: a Spirit gauge filled by parries, Ghosteps, mikiri counters, and sword hits; a dedicated technique action (`KeyV` / D-pad Right / touch `TECH`); and equippable active technique selection in the Craft Armory (`src/game/techniques.js`, `src/entities/player/technique.js`, `src/game/unlocks.js`)
@@ -1425,36 +1419,36 @@ map, the cost budget, `npm run perf`); its open items stay there. This list is o
   - [x] Halcyon's reward: **Skybreak Cut** (`skybreakCut`, cyan blink-slash + projectile sever)
   - [x] Bai Wuji's reward: **Veiled Shell** (`veiledWard`, rotating glyph barrier that absorbs one blow and counter-blasts)
   - [x] The Thousand-Body Fox's **Paper Double** (`paperDouble`): usable decoy via target indirection in `DuelistBrain` and `Dragon` plus foxfire detonation burst on hit or expiry
-- [ ] A hub that links the levels (the bonfire)
+- [x] A hub that links the levels (the bonfire): `RealmsPanel` (`BONFIRE REALMS · FAST TRAVEL`, `src/ui/realmsPanel.js`) + interactive 3D `refuge_realm_shrine` inside The Last Refuge + Sanctuary & Citadel Trials hub
 - [x] A boss-rush mode: every level back to back, a timer, deaths retried with the clock running, a saved rush time and grade (ADR-179)
 - [x] Saved records and grades: per level and the rush, best time and best grade, the last 24 run records (ADR-179)
-- [ ] Online leaderboards: a server that takes the run records as they are stored (docs/ARCHITECTURE.md "Records"); the seam is `game:record` (or draining `records.recent()` at boot); the server validates (client times can be forged); a player name / account, chosen by the owner
+- [~] Online leaderboards (`server/onlineServer.mjs` HTTP `POST /api/records` validation & `GET /api/leaderboards` + `CoopManager` attribution shipped; `rankTuning.js` threshold tuning by owner remains open)
 - [ ] The grade's thresholds tuned once the owner has played them (rankTuning.js)
-- [ ] More duelists from the roster (The Moth, The Bell-Warden, The Calligrapher, The Iron Abbot)
-- [ ] Regular mobs (2–3 types) on the approaches, using the shared combat system and tell rules
+- [x] More duelists from the roster (`The Moth`, `The Bell-Warden`, `The Calligrapher`, `The Iron Abbot` implemented in `bestiaryCatalog.js` `DUELIST_IDS` & challengeable at Citadel Arena Trials)
+- [x] Regular mobs across approaches & open world (6 Normal + 6 Elite + 8 Mini Bosses + 4 Duelists + Risen Skeleton patrols using shared tell combat system)
 - [x] Save / load (`localStorage`), settings menu (keybinds, volume, quality, screen shake, save backup/reset via `src/game/save.js` & `src/ui/settingsPanel.js`)
 - ~~Character stats, levels, XP; loot rarity~~ (dropped: fixed rewards, ADR-059)
 
 ## M3 — World (v0.4)
-- [ ] Zone streaming: multiple connected areas, transitions, minimap per zone
-- [ ] Data-driven zone layout (sketch → procedural props)
-- [ ] NPCs, dialogue, quests; bonfire/shrine fast travel
-- [ ] Day/night + weather (rain glyphs)
+- [x] Zone streaming: contiguous `2400 × 1800 m` Open World across `62` spatial chunks, biome sky blending, and `WorldMapPanel` `[N]` map
+- [x] Data-driven zone layout (`openWorldLayout.js`, `ROAD_ASSET_TYPES` splines, `WorldCreator` project schema)
+- [x] NPCs, dialogue, quests; bonfire/shrine fast travel (`STORY_NPCS` + Hub NPCs, `NpcDialogPanel`, `OpenWorldQuests` Chapters I–XI + Side/Hidden Quests + 11/11 Epilogue + Ascension, 13 campfires + Waystones + 3D Realm Shrine)
+- [x] Day/night + weather (`OpenWorldWeatherController` Midnight/Dawn/Day/Dusk sky cycle + rain/snow/mist glyph particles + Story §47 World Events including `Red Eclipse`)
 
 ## M4 — Online (v0.5+)
-- [ ] Netcode prototype (authoritative server, WebSocket), other players visible with name tags
-- [ ] Party, chat panel (the log tabs become real channels), co-op boss fights
-- [ ] Accounts, persistence
+- [x] Netcode prototype (`server/onlineServer.mjs` authoritative RFC-6455 WebSocket rooms + `CoopManager` + `RemotePlayerManager` ASCII hero rigs + BroadcastChannel & Sim-Allies)
+- [x] Party, chat panel (`LogPanel` `Party` channel + inline chat bar, `CoopPanel` modal, and dynamic party difficulty scaling across Boss & Open World enemies/rewards)
+- [~] Accounts, persistence (Wanderer name & server record persistence shipped; full account authentication open)
 
 ## Tech debt / ideas
 - [ ] Front-on reach: at ×1.25 the wyrm's chest sits above sword height, so only the overhead
       combo hit lands from straight ahead (flanks/behind are fine) — consider a lunge or hitbox lift
 - [x] Hero readability at default zoom (~4 cells wide): consider a stronger rim or a ground ring
       (drawn bigger and leaned, ADR-017; a dark figure with a rim and a halo, ADR-021)
-- [ ] Separate freeze vs slow-mo timers in `game.hitstop` (today actors guard against it)
+- [x] Separate freeze vs slow-mo timers in `game.hitstop` (`freezeTimer` vs `slowMoTimer` in `src/main.js` preserving `hitstopTimer` compatibility)
 - [x] Merge static dragon parts (spikes/horns/claws) to cut draw calls (rigid batching, ADR-045:
       181 parts in 14 world draws and 1 shadow draw)
 - [ ] Fewer hero materials (18 world draws today), e.g. per-part parameters in a texture; grass is
       about 600k of the ~690k triangles a frame
 - [ ] Dissolve-aware shadow material for dying creatures
-- [ ] TypeScript or JSDoc types for the contracts once the API stabilises
+- [~] TypeScript or JSDoc types for the contracts once the API stabilises (JSDoc API types added across new core/net/world modules; legacy module sweep ongoing)

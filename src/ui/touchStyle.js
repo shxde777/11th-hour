@@ -343,6 +343,37 @@ html.gcd-touch #game { cursor: default; image-rendering: pixelated; }
   pointer-events: none;
 }
 .tc-root.editing .tc-edit-hint { display: flex; }
+
+/* Mobile utility quick-action rail (Jump, Sub-Weapon, Interact, Mount, World Map, RPG Ledger) */
+.tc-ow-bar {
+  position: absolute;
+  left: max(10px, env(safe-area-inset-left));
+  top: max(48px, calc(env(safe-area-inset-top) + 40px));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-width: 52vw;
+  pointer-events: none;
+  z-index: 3;
+}
+.tc-ow-btn {
+  pointer-events: auto;
+  touch-action: none;
+  padding: 5px 8px;
+  min-width: 38px;
+  min-height: 28px;
+  font-family: var(--tc-mono);
+  font-size: calc(8.5px * var(--tc-f, 1));
+  letter-spacing: 0.12em;
+  color: rgba(214, 222, 236, 0.78);
+  background: rgba(8, 12, 18, 0.56);
+  border: 1px solid rgba(207, 214, 230, 0.24);
+}
+.tc-ow-btn.on {
+  color: #fff;
+  border-color: var(--tc-ember);
+  background: rgba(255, 138, 61, 0.28);
+}
 .tc-edit-hint .t { animation: tc-blink 1.6s ease-in-out infinite; }
 .tc-edit-reset {
   pointer-events: auto;

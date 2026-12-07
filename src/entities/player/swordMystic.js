@@ -184,6 +184,10 @@ const cellAt = (I, J, n, ci, cj) => {
 const cmax = (c) => Math.max(c[0], c[1], c[2]);
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const armoryPal = (game) => {
+  if (game?.level?.isCinemaWorld || (game?.U?.uCinemaHero?.value ?? 0) > 0.5) {
+    const cp = game?.player?.cinemaEnchant?.currentDef?.()?.flamePal;
+    if (cp) return { ...cp, tip: GREEN.tip, hot0: GREEN.hot0 };
+  }
   const wp = game?.player?.weaponFx?.palette?.flamePal ?? game?.player?.rig?.weaponItem?.weapon?.palette?.flamePal ?? null;
   if (wp) return wp;
   if (!game?.armoryPreview?.active) return GREEN;

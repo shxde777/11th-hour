@@ -3,6 +3,7 @@ import { DIM } from '../../player/model.js';
 import { compileClip, completeBeat, GUARD } from './poses.js';
 import { TUNING } from './tuning.js';
 import { makeRealise } from '../duelist/realise.js';
+import { registerReach } from '../../../combat/reach.js';
 import { GUARD_CLIPS } from '../duelist/guard.js';
 import { makeHeldKeys } from '../duelist/heldTells.js';
 import { lookOf } from '../duelist/lookSwitch.js';
@@ -15,13 +16,14 @@ import { paceOn, buildPace, paceCue } from './pace.js';
 // right hand (kit.blade spans the scabbard): every blow but a draw is blunt, the scabbard, the pommel, a
 // shoulder, a foot. His own beat fields (sheathed.js reads them; the engine's are ADR-144's):
 //   draw: true      THE DRAW (ADR-144): always blue with the flare, `fixed`, wound up >= 0.9 s. The beat's
-//                   own hit is lethal (sheathed.js hitPlayer: TUNING.draw); a held guard is knocked open
+//                   own hit is his heaviest and knocks down (TUNING.draw.damage; ADR-316: it was a kill, kept behind
+//                   draw.lethal; sheathed.js hitPlayer); a held guard is knocked open
 //                   (takeHit's `breaksGuard`), never hurt. He waits at the cock for a hero who cannot answer
 //                   (the engine's honor gate, `mayCue`), and a chain of draws goes on only past a dodge
 //                   (`stopOn`). The sheath: settled from TUNING.draw.grip of the windup, drawn at its
 //                   impact, re-sheathed in the recovery (the click at draw.home)
 //   bare: true      the blade is out for this beat (Lightless Draw, the hanging cuts' flicks, The Blade Goes
-//                   Home's second cut): drawn as a draw is, but its blow is not lethal
+//                   Home's second cut): drawn as a draw is, but its blow is not a draw's
 //   settle: true    the stance of the draw with no click and no flare (The Hand That Does Not Draw, the
 //                   transitions): the hand on the hilt, never drawn
 //   pathHit: true   (with `selfHit`) A Thousand Li: the hit test covers the path he crossed (sheathed.js)
@@ -95,7 +97,7 @@ const resheatheKeys = (from = CUT_END) => [
 function draw({ windup, hold = [0.15, 0.75], zone, dash = null, end = CUT_END, end2 = null, settle = SETTLE, cock = 0.93, track = 0.92, extra = {} }) {
   const ck = { ...settle, bY: settle.bY - 0.04, pitch: (settle.pitch ?? 0) + 0.02 };
   return {
-    tell: B, flare: true, draw: true, fixed: true, windup, hold, cock, active: 0.08, damage: DRAW.damage, knockback: 2.4,
+    tell: B, flare: true, draw: true, fixed: true, windup, hold, cock, active: 0.08, damage: DRAW.damage, knockback: 2.4, knockdown: !!DRAW.knockdown,
     zone, part: 'hilt', close: 0, track, noSweep: true, follow: 0.24,
     ...(dash ? { dash } : {}),
     stopOn: ['blocked', 'hit'],
@@ -233,7 +235,7 @@ export const MOVES = {
   /** Sweeping the Road: the scabbard swept round at the ankles, as a traveller clears his path. Red: roll through it. */
   reedCutter: {
     label: 'Sweeping the Road', phase: 1, weight: [1.2, 0.9, 0.6], cooldown: 6, band: [0, 3.2], recovery: 0.6,
-    beats: [{ tell: R, windup: 0.64, active: 0.22, damage: 22, knockback: 2.5, knockdown: true, zone: { kind: 'ring', r: 2.9 }, ring: 2.9, part: 'feet', track: 0.6, close: 1.2, keys: sweepKeys(0.62) }],
+    beats: [{ tell: R, windup: 0.64, active: 0.22, damage: 22, knockback: 2.5, knockdown: true, zone: { kind: 'ring', r: 2.9 }, ring: 2.9, part: 'feet', sweep: true, track: 0.6, close: 1.2, keys: sweepKeys(0.62) }],
     recoveryKeys: [[0.4, { ...CROUCH, bY: -0.36, yaw: 0.7, arm: 1, ext: 0.8, sw: [-0.9, -0.5] }]],
   },
   /** Go Back Down the Road: a shoulder check that throws the hero back to a draw's distance (his last warning). */
@@ -264,7 +266,7 @@ export const MOVES = {
 
   /** ONE BREATH: the draw (ADR-144). The settle, the stillness, the click (the blue flare through the
    *  scabbard's mouth), and the cut: one frame at the cock, the next at the end of a cut up to 4.5 m on.
-   *  Parry it or dodge it; a held guard is knocked open; nothing else lives. */
+   *  Parry it or dodge it; a held guard is knocked open; anything else is his heaviest blow (ADR-316: no kill). */
   oneBreath: {
     label: 'One Breath', phase: 1, weight: [4.0, 1.2, 0.4], cooldown: [11, 8, 6], band: [2.2, 8], recovery: 1.15, recoverOpen: 1, cat: 'single',
     beats: [draw({ windup: 1.1, zone: { kind: 'line', r: 5.2, w: 1.3 }, dash: { from: 0.99, to: 1.0, stop: 1.4, max: 4.5 } })],
@@ -570,3 +572,6 @@ export function realise(name, phase = 1, rnd = Math.random, opts = null) {
 }
 
 export { GUARD, ANK };
+
+// THE REACH (combat/reach.js, ADR-304): the beats its move data mends (reachTuning.js), every table built above
+registerReach('grove', MOVES);

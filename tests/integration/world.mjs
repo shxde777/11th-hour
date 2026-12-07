@@ -2,7 +2,7 @@
 // Scorch, GroundFire, Scars and Destructibles on the REAL sets (the forest, the courtyard), wired
 // like src/world/world.js; the hero and the boss are small stand-ins that record what lands on them.
 // usage: node world.mjs <repoRoot> [scenario]
-//   scenario: sets | floor | terrace | colossus | chip | fell | cover | fire | throw | marks | reset | grid | body | wreck | spread | wear | wall | reach | landmarks | edge | budget | bite | slice | placed | mow | tops | all
+//   scenario: hazards (the terrain fights too: ?hazards=, terrainHazards.js) | sets | floor | terrace | colossus | chip | fell | cover | fire | throw | marks | reset | grid | body | wreck | spread | wear | wall | reach | landmarks | edge | budget | bite | roam | slice | placed | mow | tops | all
 // (body / budget run the REAL Dragon on the REAL forest: its body against the world, ARCHITECTURE.md
 // "Destruction" → "The wyrm's body")
 import { pathToFileURL } from 'node:url';
@@ -24,16 +24,23 @@ const { createSharedUniforms } = await imp('src/render/shaderLib.js');
 const { LightPool } = await imp('src/render/lights.js');
 const { GlyphParticles } = await imp('src/render/particles.js');
 const { FireField } = await imp('src/render/fireField.js');
+const { ShedDigits } = await imp('src/render/shedDigits.js');
+const { Pipeline } = await imp('src/render/pipeline.js');
 const { rigidBones } = await imp('src/render/rigidBatch.js');
 const { Colliders } = await imp('src/world/colliders.js');
 const { Scorch } = await imp('src/world/scorch.js');
 const { GroundFire } = await imp('src/world/fire.js');
+const { GroundFx } = await imp('src/world/groundFx.js');
 const { Scars, reseedMarks } = await imp('src/world/scars.js');
 const { Destructibles, STATE, reseedBreaks } = await imp('src/world/destructibles.js');
 const { BREAK, BLOW, FIRE, SCAR } = await imp('src/world/breakTuning.js');
 const { createForest } = await imp('src/world/forest.js');
 const { RIDGE, ridgeAt } = await imp('src/world/forestTuning.js');
-const { mowSwing, meadowHeight, createGrass } = await imp('src/world/grass.js');
+const { mowSwing, meadowHeight, createGrass, createLazyGrass, lazyGrassOn } = await imp('src/world/grass.js');
+const { World } = await imp('src/world/world.js');
+const { Player } = await imp('src/entities/player/player.js');
+const { runFrame } = await imp('src/core/timestep.js');
+const { flashClass } = await imp('src/ui/dom.js');
 const { GRASS } = await imp('src/world/grassTuning.js');
 const { ELDER_COLLIDERS } = await imp('src/world/landmarks.js');
 const ELDER_N = ELDER_COLLIDERS.length;
@@ -66,6 +73,9 @@ const { QUALITY } = await imp('src/world/breakTuning.js');
 const { resolveOn } = await imp('src/world/edge.js');
 const { mulberry32 } = await imp('src/core/rng.js');
 const { setLook } = await imp('src/entities/enemies/duelist/lookSwitch.js');
+const { HAZARDS, setHazards } = await imp('src/entities/dragon/tuningHazards.js');
+const HAZ_HEADLESS = { ...HAZARDS.on }; // (what the sims get with no switch: every piece off)
+const { BULLET } = await imp('src/entities/dragon/bullets.js');
 v8.setFlagsFromString('--expose-gc');
 const gc = vm.runInNewContext('gc');
 
@@ -185,7 +195,248 @@ function wyrm() {
   return W;
 }
 
+/** Distance from (px, pz) to the line through a -> b (2D). */
+function segLine(px, pz, ax, az, bx, bz) {
+  const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1;
+  return Math.abs((px - ax) * dz - (pz - az) * dx) / l;
+}
+
 const S = {
+  // ---------------------------------------------------------------- the terrain fights too (ADR-terrain-hazards)
+  // terrainHazards.js on the REAL wyrm and the REAL forest: trees fall in the opening (a creak, then the
+  // world's red tell before any blow), the log they leave is a wall and cover, the charge crashes into a
+  // big tree and reels, the ground caves in only in the last phase, and the reset clears it all. Off (the
+  // headless default, and ?hazards=off) it does nothing at all.
+  hazards() {
+    assert(!HAZ_HEADLESS.fall && !HAZ_HEADLESS.burn && !HAZ_HEADLESS.cover && !HAZ_HEADLESS.quake, 'headless, with no switch, every piece of the terrain hazards is off (the seeded suites replay as on main)');
+    const timed = (W) => {
+      const T = { tells: [], hits: [], wear: [], causes: [] };
+      W.game.events.on('combat:tell', (e) => T.tells.push({ t: W.game.time, ...e }));
+      // (what may shake a tree down: the wyrm's roar, its heavy steps, its landings)
+      W.game.events.on('dragon:roar', () => T.causes.push({ t: W.game.time, kind: 'roar' }));
+      W.game.events.on('dragon:land', () => T.causes.push({ t: W.game.time, kind: 'land' }));
+      W.game.events.on('dragon:step', (e) => { if (e?.heavy) T.causes.push({ t: W.game.time, kind: 'step' }); });
+      W.game.events.on('world:impact', (e) => { if (e.kind === 'wear') T.wear.push({ t: W.game.time, ...e }); });
+      const th = W.game.player.takeHit.bind(W.game.player);
+      W.game.player.takeHit = (h) => { T.hits.push({ t: W.game.time, attack: h.attack, damage: h.damage, kind: h.kind, tell: h.tell }); return th(h); };
+      return T;
+    };
+    const edgeTree = (D, minR = 22, maxR = 29) => D.list.find((b) => (b.kind === 'tree' || b.kind === 'deadTree') && !b.wall && b.h >= 5 && Math.hypot(b.x, b.z) > minR && Math.hypot(b.x, b.z) < maxR);
+    try {
+      // off: nothing runs, nothing is drawn, no collider is added (the same fight as main)
+      {
+        setHazards('off');
+        const W = wyrm();
+        const { d, game, colliders } = W;
+        const T = timed(W);
+        const t = edgeTree(W.D);
+        W.place(-t.x * 0.3, -t.z * 0.3, 0);
+        const k = 1 - (t.h * 0.55) / Math.hypot(t.x, t.z);
+        const hx = t.x * k, hz = t.z * k;
+        const v0 = colliders.version;
+        W.run(30, () => game.player.position.set(hx, 0, hz));
+        const S = d.terrainHaz.stats;
+        const any = Object.values(S).reduce((a, b) => a + b, 0);
+        assert(any === 0 && !d.terrainHaz._busy && colliders.version === v0 && T.wear.length === 0 && T.tells.length === 0, `?hazards=off: 30 s of the fight with the hero by an edge tree: nothing falls, nothing is thrown, no collider added (${any} event(s), ${T.tells.length} tell(s))`);
+      }
+      // 1. a tree falls only when the wyrm shakes it (2026-12-01: its roar, its heavy steps and landings; never on a
+      // clock): a creak first, then the world's red tell, then the blow (never a blow before its cue)
+      {
+        setHazards('fall,cover');
+        const W = wyrm();
+        const { d, game, D, colliders } = W;
+        const T = timed(W);
+        const t = edgeTree(D);
+        W.place(-t.x * 0.3, -t.z * 0.3, 0);
+        const k = 1 - (t.h * 0.55) / Math.hypot(t.x, t.z);
+        const hx = t.x * k, hz = t.z * k;
+        // (the pipeline's seen-through pass: a falling piece of the boss's over him holds it off, ADR-106 / 2026-12-01)
+        game.pipeline = { seenHold: 0 };
+        let held = 0;
+        W.run(12, () => game.player.position.set(hx, 0, hz));
+        const n12 = T.wear.length;
+        const tRoar = game.time;
+        d.emit('dragon:roar', { strength: 1 });
+        W.run(6, () => {
+          game.player.position.set(hx, 0, hz);
+          if (game.pipeline.seenHold > 0) held++;
+        });
+        const S = d.terrainHaz.stats;
+        // every creak follows something of the wyrm's that shook it (the fight's own roar at its start too)
+        const causeless = T.wear.filter((w) => !T.causes.some((c) => w.t - c.t >= 0 && w.t - c.t < 0.25));
+        assert(T.wear.length >= 1 && causeless.length === 0, `every tree that falls was shaken down by the wyrm (${T.wear.length} creak(s): ${T.wear.map((w) => { const c = T.causes.filter((k) => w.t >= k.t).pop(); return c ? c.kind + ' +' + (w.t - c.t).toFixed(2) + ' s' : 'no cause'; }).join(', ')})`);
+        const creak = T.wear.find((w) => w.t >= tRoar);
+        const tell = T.tells.find((e) => e.source === 'world' && e.attack === 'fallingDebris' && creak && e.t >= creak.t);
+        const hit = T.hits.find((h) => h.attack === 'fallingDebris' && tell && h.t >= tell.t);
+        assert(n12 <= 1 && creak && creak.t - tRoar < 0.2, `its roar shakes an edge tree loose: it creaks at once (${creak ? (creak.t - tRoar).toFixed(2) : '-'} s after the roar; ${n12} creak(s) before it, from the fight's own roar; ${S.falls} fall(s))`);
+        assert(tell && creak && tell.t - creak.t >= 0.9, `its red tell comes after the creak (${tell && creak ? (tell.t - creak.t).toFixed(2) : '-'} s: the creak is ${HAZARDS.fall.creak} s)`);
+        assert(held > 0, `while its trunk comes down on him the hero is not seen through it (the ghost held off: ${held} frame(s) with the hold set; the renderer counts it down)`);
+        assert(!hit || (tell && hit.t - tell.t >= 0.45), `a hero who stands still under it is hit only after its cue (${hit && tell ? `hit ${(hit.t - tell.t).toFixed(2)} s after the tell, ${hit.damage.toFixed(0)} dmg` : 'not hit'})`);
+        const logs = d.terrainHaz.logs.filter((g) => g.on);
+        const cols = logs.reduce((a, g) => a + g.cols.length, 0);
+        assert(logs.length >= 1 && cols >= 2 && logs.every((g) => g.cols.every((c) => colliders.circles.includes(c) && c.soft)), `its trunk lies as a log and a wall: ${logs.length} log(s), ${cols} soft collider circle(s) along them (the wyrm ploughs through, the hero does not)`);
+        // cover: a bullet's step across the log stops on it (the log is chipped), one over it flies on
+        // (the log the hero stood by: the roar's tree came down on him)
+        const g = logs.slice().sort((a, b) => Math.hypot(a.x + a.dx * a.len * 0.5 - hx, a.z + a.dz * a.len * 0.5 - hz) - Math.hypot(b.x + b.dx * b.len * 0.5 - hx, b.z + b.dz * b.len * 0.5 - hz))[0];
+        if (g) {
+          const mx = g.x + g.dx * g.len * 0.5, mz = g.z + g.dz * g.len * 0.5;
+          const ax = mx - g.dz * 2, az = mz + g.dx * 2, bx = mx + g.dz * 2, bz = mz - g.dx * 2;
+          const hp = g.hp;
+          assert(d.terrainHaz.blocks(ax, az, bx, bz, 0.3, 0.8) && g.hp < hp, `a bullet low across the log stops on it (hp ${hp.toFixed(2)} -> ${g.hp.toFixed(2)})`);
+          assert(!d.terrainHaz.blocks(ax, az, bx, bz, 0.3, 3.0), 'a bullet high over the log flies on');
+          // a real orb from the wyrm's field, flying at a hero behind the log: it bursts on the log
+          const px = mx + g.dz * 2.5, pz = mz - g.dx * 2.5;
+          game.player.position.set(px, 0, pz);
+          const hits0 = T.hits.length, b0 = d.terrainHaz.stats.blocked;
+          d.bullets.spawn(BULLET.ORB, 'test', mx - g.dz * 7, 0.9, mz + g.dx * 7, Math.atan2(g.dz, -g.dx), 14);
+          W.run(1.5, () => game.player.position.set(px, 0, pz));
+          assert(d.terrainHaz.stats.blocked > b0 && T.hits.length === hits0, `an orb flying at the hero behind the log bursts on it (${d.terrainHaz.stats.blocked - b0} stopped, ${T.hits.length - hits0} hit(s) on him)`);
+          // the breath: the log shades a hero who hugs it
+          assert(d.terrainHaz.shields(mx - g.dz * 9, mz + g.dx * 9, mx + g.dz * 1.2, mz - g.dx * 1.2), 'the breath at a hero hugging the far side of the log is taken by the log');
+          assert(!d.terrainHaz.shields(-60, -60, -60, -50), 'in the open, the breath is not shaded');
+        }
+        // the reset: every log's wall goes
+        const ours = logs.flatMap((x) => x.cols);
+        d.reset();
+        W.world.destructibles.reset();
+        const left = d.terrainHaz.logs.filter((x) => x.on).length;
+        const stray = ours.filter((c) => colliders.circles.includes(c)).length;
+        assert(left === 0 && stray === 0, `the reset clears the logs and their colliders (${left} log(s), ${stray} collider(s) left)`);
+      }
+      // 3. the charge crashes into a big tree: it bursts away from the hero, the run stops, the wyrm reels
+      {
+        setHazards('cover');
+        const W = wyrm();
+        const { d, game, D } = W;
+        const T = timed(W);
+        const t = D.list.find((b) => b.kind === 'deadTree' && !b.wall && b.h >= HAZARDS.cover.crash.minH && Math.hypot(b.x, b.z) < 17);
+        const R = Math.hypot(t.x, t.z), ux = t.x / R, uz = t.z / R;
+        // the wyrm 13 m from the tree toward the middle, facing it; the hero 5 m past it
+        const wx = t.x - ux * 13, wz = t.z - uz * 13;
+        W.place(wx, wz, Math.atan2(ux, uz));
+        const hx = t.x + ux * 5, hz = t.z + uz * 5;
+        game.player.position.set(hx, 0, hz);
+        let staggered = 0, sawStagger = false;
+        game.events.on('dragon:stagger', () => (sawStagger = true));
+        d.debug.trigger('charge');
+        W.run(4.5, () => {
+          game.player.position.set(hx, 0, hz);
+          if (d.brain.action?.name === 'stagger') staggered += 1 / 60;
+        });
+        const chargeHit = T.hits.find((h) => h.attack === 'charge');
+        assert(d.terrainHaz.stats.crashes === 1 && t.state !== STATE.INTACT, `the charge runs into the dead tree and crashes (${d.terrainHaz.stats.crashes} crash(es); the tree ${t.state === STATE.INTACT ? 'stands' : 'is down'})`);
+        assert(sawStagger && staggered >= HAZARDS.cover.crash.stagger - 0.1, `the wyrm reels for ${staggered.toFixed(2)} s (crash.stagger ${HAZARDS.cover.crash.stagger}; its ordinary stagger ${WYRM.stagger.time})`);
+        assert(!chargeHit, `the hero behind the tree is not reached by the charge (${chargeHit ? chargeHit.damage + ' dmg' : 'no hit'})`);
+        // without cover on, the same run ploughs on (as main)
+        setHazards('off');
+        const W2 = wyrm();
+        W2.place(wx, wz, Math.atan2(ux, uz));
+        let st2 = false;
+        W2.game.events.on('dragon:stagger', () => (st2 = true));
+        W2.game.player.position.set(hx, 0, hz);
+        W2.d.debug.trigger('charge');
+        W2.run(4.5, () => W2.game.player.position.set(hx, 0, hz));
+        assert(!st2 && W2.d.terrainHaz.stats.crashes === 0, '?hazards=off: the same charge ploughs on (no crash, no stagger)');
+      }
+      // 4. the ground breaks: rocks with a cue at a heavy landing; pits only in the last phase, gone at the reset
+      {
+        setHazards('quake');
+        const W = wyrm();
+        const { d, game } = W;
+        const T = timed(W);
+        W.place(0, -6, 0);
+        const hx = 0, hz = 2;
+        W.run(25, () => game.player.position.set(hx, 0, hz));
+        assert(d.terrainHaz.pits.every((p) => !p.on) && d.terrainHaz.stats.pits === 0, 'no pit opens in phase 1');
+        // a heavy landing near the hero throws rocks, cued before they land
+        const r0 = d.terrainHaz.stats.rocks;
+        let t0 = game.time;
+        // (a landing cracks the floor with HAZARDS.quake.chance: a few, spaced past its gap, until one does)
+        for (let i = 0; i < 4 && d.terrainHaz.stats.rocks === r0; i++) {
+          t0 = game.time;
+          game.events.emit('dragon:land', { x: 0, z: -2 });
+          W.run(i < 3 ? 6 : 2, () => game.player.position.set(hx, 0, hz));
+        }
+        const rockTell = T.tells.find((e) => e.attack === 'quakeRock' && e.t >= t0);
+        const rockHit = T.hits.find((h) => h.attack === 'quakeRock' && h.t >= t0);
+        assert(d.terrainHaz.stats.rocks - r0 >= 2 && rockTell, `a heavy landing throws ${d.terrainHaz.stats.rocks - r0} rock(s) up, cued (tell ${rockTell ? (rockTell.impactIn ?? 0).toFixed(2) + ' s before' : 'none'})`);
+        assert(!rockHit || (rockTell && rockHit.t - rockTell.t >= 0.45), `a rock hits a hero who stands still only after its cue (${rockHit && rockTell ? (rockHit.t - rockTell.t).toFixed(2) + ' s' : 'no hit'})`);
+        d.debug.phase3();
+        let opened = null;
+        W.run(20, () => game.player.position.set(hx, 0, hz));
+        assert(d.terrainHaz.stats.pits === 0, `in the last phase no pit opens without a slam (20 s with the wyrm still: ${d.terrainHaz.stats.pits})`);
+        // its heavy landings split the burning ground: a crack from where it struck toward the hero, the pit at its end
+        const sx = 0, sz = -6;
+        // (each landing cracks the floor with quake.chance and splits it with pit.chance: as many as it takes)
+        for (let i = 0; i < 16 && !opened; i++) {
+          game.events.emit('dragon:land', { x: sx, z: sz });
+          W.run(7.5, () => {
+            game.player.position.set(hx, 0, hz);
+            if (!opened) opened = d.terrainHaz.pits.find((p) => p.on) ?? null;
+          });
+        }
+        const tellCave = T.tells.find((e) => e.attack === 'caveIn');
+        assert(d.phase === 3 && opened && tellCave, `in the last phase a landing splits the ground into a pit (${d.terrainHaz.stats.pits} pit(s), r ${opened ? opened.r.toFixed(1) : '-'} m), cued (${tellCave ? 'tell ' + tellCave.impactIn.toFixed(2) + ' s before' : 'no tell'}; state ${d.state}, phase ${d.phase}, rocks ${d.terrainHaz.stats.rocks})`);
+        if (opened) {
+          const off = segLine(opened.x, opened.z, sx, sz, hx, hz);
+          assert(opened.sx === sx && opened.sz === sz && off < 0.05, `its crack runs from where it landed toward the hero, the pit at its end (${Math.hypot(opened.x - sx, opened.z - sz).toFixed(1)} m out, ${off.toFixed(2)} m off the line)`);
+        }
+        if (opened) {
+          assert(opened.open, 'the pit has caved in after its warning');
+          const ticks0 = T.hits.filter((h) => h.attack === 'caveIn' && h.kind === 'fire').length;
+          W.run(2, () => game.player.position.set(opened.x, 0, opened.z));
+          const ticks = T.hits.filter((h) => h.attack === 'caveIn' && h.kind === 'fire').length - ticks0;
+          assert(ticks >= 3, `standing in the pit burns (${ticks} contact tick(s) in 2 s)`);
+        }
+        d.reset();
+        assert(d.terrainHaz.pits.every((p) => !p.on) && d.terrainHaz.shots.every((s) => !s.on), 'the reset clears the pits and what is in the air');
+      }
+      // 2. a burning tree sheds branches, cued, and may go over burning
+      {
+        setHazards('burn');
+        const W = wyrm();
+        const { d, game, D } = W;
+        const T = timed(W);
+        W.place(0, -10, 0);
+        const t = edgeTree(D, 14, 26);
+        const R = Math.hypot(t.x, t.z);
+        const hx = t.x * (1 - 2.5 / R), hz = t.z * (1 - 2.5 / R);
+        game.player.position.set(hx, 0, hz);
+        W.world.destructibles.ignite(t.x, t.z, t.r + 0.1, 1);
+        W.run(7, () => game.player.position.set(hx, 0, hz));
+        const S = d.terrainHaz.stats;
+        const bt = T.tells.find((e) => e.attack === 'burningBranch');
+        const bh = T.hits.find((h) => h.attack === 'burningBranch');
+        assert(S.branches >= 1 && bt, `a tree alight by the hero sheds ${S.branches} flaming branch(es), cued`);
+        assert(!bh || (bt && bh.t - bt.t >= 0.45), `a branch hits only after its cue (${bh && bt ? (bh.t - bt.t).toFixed(2) + ' s' : 'no hit'})`);
+        // a burning tree that goes over: its fall is the world's red blow (cued from the moment it goes), and
+        // burning splinters fly where its crown lands
+        const c0 = S.collapses, sp0 = S.splinters;
+        const t1 = game.time;
+        assert(d.debug.hazard('collapse'), 'the Lab can send a burning tree over');
+        W.run(4, () => game.player.position.set(hx, 0, hz));
+        const ct = T.tells.find((e) => e.attack === 'fallingDebris' && e.t >= t1);
+        assert(S.collapses > c0 && ct && S.splinters > sp0, `it goes over burning, told (${ct ? ct.impactIn.toFixed(2) + ' s before it lands' : 'no tell'}), and ${S.splinters - sp0} burning splinter(s) fly where its crown lands`);
+        // every blow of the terrain on him in this fight came at least 0.45 s after a cue of its own
+        const ours = new Set(['fallingDebris', 'burningBranch', 'burningSplinter']);
+        let worst = Infinity, n = 0;
+        for (const h of T.hits) {
+          if (!ours.has(h.attack)) continue;
+          n++;
+          // (its own cue: the latest one at least 0.45 s back that it still falls in the window of. Two blows of one
+          // kind may be in the air at once: a second branch cued before the first lands is not the first's cue)
+          let own = null;
+          for (const e of T.tells) if (e.attack === h.attack && e.t <= h.t - 0.45 && h.t - e.t <= (e.impactIn ?? 3) + 0.3) own = e;
+          let last = null;
+          for (const e of T.tells) if (e.attack === h.attack && e.t <= h.t) last = e;
+          worst = Math.min(worst, own ? h.t - own.t : last ? h.t - last.t : -1);
+        }
+        assert(worst >= 0.45, `each of the ${n} blow(s) of the burning trees on a hero standing still came after its own cue (the least lead ${Number.isFinite(worst) ? worst.toFixed(2) : '-'} s)`);
+      }
+    } finally {
+      setHazards('off');
+    }
+  },
   // ---------------------------------------------------------------- the phone's readout and the warm draw (ADR-209)
   // dev/perfReadout.js (?perf): what it keeps of each frame, its numbers and its report; with no document
   // it shows nothing. render/precompile.js warmDraw: the set's hidden remains drawn once at load, left
@@ -443,14 +694,16 @@ const S = {
 
   // ---------------------------------------------------------------- the sets list their breakables
   sets() {
-    for (const [name, make, kinds] of [['forest', createForest, ['tree', 'deadTree', 'stone', 'boulder', 'flagstone', 'bone']], ['courtyard', createCourtyard, ['pillar', 'lantern']], ['throne', createThroneHall, ['shard', 'slab', 'hover', 'swords', 'banner', 'cairn', 'cart']], ['ring a', ringSet('a'), ['tile', 'post', 'butte', 'butteTop', 'banner', 'mud', 'hoodoo']], ['ring b', ringSet('b'), ['tile', 'post', 'butte', 'butteTop', 'terrace', 'banner']], ['ring c', ringSet('c'), ['tile', 'post', 'butte', 'butteTop', 'spire', 'cairn']], ['grove', createWindlessGrove, ['bamboo', 'graveSword', 'paving', 'flagstone', 'stele', 'lantern', 'boulder', 'post']], ['script hall', createScriptHall, ['tile', 'step', 'flagstone', 'pillar', 'wall', 'liftDoor', 'gate', 'bench', 'planter', 'watcher', 'post', 'screen', 'rack', 'dais', 'codePillar']], ['city', createHalcyonPlaza, ['car', 'lamp', 'sign', 'shopSign', 'screen', 'statue', 'statueHead', 'statueArm', 'towerBase', 'towerTop', 'blockFront', 'kiosk', 'barrier', 'bench', 'hydrant', 'trafficLight', 'bin', 'shelter', 'asphalt', 'sidewalk']], ['crossing', createVeiledCrossing, ['car', 'slab', 'towerTop', 'towerBase', 'ruin', 'fallenTower', 'bridgeDeck', 'bridgePier', 'bridgeSpan', 'gantry', 'gantryBeam', 'bus', 'tank', 'heap', 'lamp', 'signal', 'floatSlab', 'floatCar', 'floatCorner', 'asphalt', 'sidewalk', 'scramble']], ['foundry', createLastFoundry, ['plate', 'flagstone', 'ladle', 'jibPost', 'jib', 'column', 'gantry', 'press', 'pressHead', 'conveyor', 'frame', 'tank', 'ingots', 'girder', 'slag', 'pipes', 'catwalk', 'furnace', 'wall']]]) {
+    for (const [name, make, kinds] of [['forest', createForest, ['tree', 'deadTree', 'stone', 'boulder', 'flagstone', 'bone']], ['courtyard', createCourtyard, ['pillar', 'lantern']], ['throne', createThroneHall, ['shard', 'slab', 'hover', 'swords', 'banner', 'cairn', 'cart']], ['ring a', ringSet('a'), ['tile', 'post', 'butte', 'butteTop', 'banner', 'mud', 'hoodoo']], ['ring b', ringSet('b'), ['tile', 'post', 'butte', 'butteTop', 'terrace', 'banner']], ['ring c', ringSet('c'), ['tile', 'post', 'butte', 'butteTop', 'spire', 'cairn']], ['grove', createWindlessGrove, ['bamboo', 'graveSword', 'paving', 'flagstone', 'stele', 'lantern', 'boulder', 'post']], ['script hall', createScriptHall, ['tile', 'step', 'flagstone', 'pillar', 'wall', 'liftDoor', 'gate', 'bench', 'planter', 'post', 'screen', 'rack', 'dais', 'codePillar']], ['city', createHalcyonPlaza, ['car', 'lamp', 'sign', 'shopSign', 'screen', 'statue', 'statueHead', 'statueArm', 'towerBase', 'towerTop', 'blockFront', 'kiosk', 'barrier', 'bench', 'hydrant', 'trafficLight', 'bin', 'shelter', 'asphalt', 'sidewalk']], ['crossing', createVeiledCrossing, ['car', 'slab', 'towerTop', 'towerBase', 'ruin', 'fallenTower', 'bridgeDeck', 'bridgePier', 'bridgeSpan', 'gantry', 'gantryBeam', 'bus', 'tank', 'heap', 'lamp', 'signal', 'floatSlab', 'floatCar', 'floatCorner', 'asphalt', 'sidewalk', 'scramble']], ['foundry', createLastFoundry, ['plate', 'flagstone', 'ladle', 'column', 'gantry', 'press', 'pressHead', 'tank', 'pew', 'statue', 'candles', 'spire', 'window', 'catwalk', 'furnace', 'wall']]]) {
       const { D, set, colliders, U } = build(make);
       const L = D.list;
       // (Cinderwood: 664 since every tree of the wall and the landmarks break, 2026-11-16; 183 on 2026-11-15,
       // 80 before. The duelists' arenas break everything but their landmarks since 2026-11-16: the
       // courtyard 78 → 456 (293 of them its floor's slabs), the crater 36 → 222 (105 of its floor's plates); 255 on 2026-11-22, its felled trunks
       // swapped for the challengers' graves, banners and carts round it)
-      const [lo, hi] = { forest: [20, 1900], courtyard: [380, 520], throne: [180, 280], 'ring a': [1, 5000], 'ring b': [1, 5000], 'ring c': [1, 5000], terrace: [300, 520], grove: [420, 900], 'script hall': [300, 520], city: [300, 460], crossing: [280, 520], foundry: [440, 560] }[name]; // (the grove: 788 since ADR-151's clumps, 2026-11-22; 536 before)
+      // (the foundry builds its default stage, the cathedral (ADR-saint-cathedral): standing whole, it has no fallen
+      // masonry heaps as the roofless nave did, but its open arcade's spires)
+      const [lo, hi] = { forest: [20, 1900], courtyard: [380, 520], throne: [180, 280], 'ring a': [1, 5000], 'ring b': [1, 5000], 'ring c': [1, 5000], terrace: [300, 520], grove: [420, 900], 'script hall': [300, 520], city: [300, 460], crossing: [280, 520], foundry: [440, 640] }[name]; // (the foundry: the cathedral's quarter since ADR-roam-whole-map, 569) // (the grove: 788 since ADR-151's clumps, 2026-11-22; 536 before)
       assert(L.length >= lo && L.length <= hi, `${name}: ${L.length} breakables (${lo}..${hi})`);
       for (const k of kinds) assert(L.some((b) => b.kind === k), `${name}: has a breakable ${k}`);
       if (name === 'forest') {
@@ -1817,6 +2070,7 @@ const S = {
   // ---------------------------------------------------------------- sliced bamboo (BREAK.slice): one cut, the top off at once
   slice() {
     const SL = BREAK.slice;
+    reseedBreaks(); // (the stump's slant is a draw: from a known point, not where the scenarios before left the stream)
     const { D, step, log } = build(createWindlessGrove);
     const stalks = D.list.filter((b) => b.kind === 'bamboo');
     assert(stalks.length > 100 && stalks.every((b) => b.slice && b.lightPiece && b.ranged), `the grove's ${stalks.length} stalks are all sliced light pieces`);
@@ -1866,6 +2120,75 @@ const S = {
     step(2);
     D.reset();
     assert([b, c].every((x) => x.state === STATE.INTACT && x.body.cutY === 0 && x.body.visible && !x.stub.visible), 'the reset: they stand whole again');
+  },
+
+  // ---------------------------------------------------------------- the whole map (border.js, ADR-roam-whole-map):
+  // every level ends at something drawn, and whoever walks out stops against it, never at an invisible circle
+  roam() {
+    const rad = 0.45, bossR = 0.8;
+    for (const L of LEVELS) {
+      const { world, colliders } = build((U, c) => L.buildSet(U, c));
+      const E = world.edge, set = world.forest;
+      assert(E && E.walk, `${L.id}: the map ends at something that stands (a walk edge: the ground is the whole map, ${E ? `${Math.min(...E.W).toFixed(1)} - ${Math.max(...E.W).toFixed(1)} m` : 'none'})`);
+      if (!E?.walk) continue;
+      // the canes close the grove themselves (no colliders past their first row: the thicket is what he stops in)
+      const canes = set.border?.kind === 'none';
+      let open = 0, loose = 0, worst = 0, far = 0;
+      for (let i = 0; i < 72; i++) {
+        const a = (i / 72) * Math.PI * 2, ux = Math.cos(a), uz = Math.sin(a);
+        const end = E.heroAt(ux * 10, uz * 10);
+        // from two thirds of the way out, straight on (what stands inside stops him too: also drawn)
+        const p = { x: ux * end * 0.66, z: uz * end * 0.66 };
+        for (let s = 0; s < 500; s++) {
+          p.x += ux * 0.2;
+          p.z += uz * 0.2;
+          world.resolve(p, rad, CONFIG.world.playerBound, false, 'hero');
+        }
+        const r = Math.hypot(p.x, p.z);
+        far = Math.max(far, r);
+        if (!(r < 130)) open++;
+        // what holds him: the nearest collider's face within a hand of his
+        let gap = Infinity;
+        for (const c of colliders.circles) gap = Math.min(gap, Math.hypot(p.x - c.x, p.z - c.z) - c.r - rad);
+        if (!canes && gap > 0.3) {
+          loose++;
+          worst = Math.max(worst, gap);
+        }
+        // the boss on the same ground: as far out as it goes, never past it
+        const b = { x: ux * 200, z: uz * 200 };
+        world.resolve(b, bossR, Infinity, false, 'boss');
+        const br = Math.hypot(b.x, b.z), bEnd = E.heroAt(b.x, b.z) - bossR;
+        // (exact on the rings; on Cinderwood's lanes, ADR-197, within a lane's side walls of it)
+        if (!(br <= bEnd + (E.exact ? 1e-3 : 0.6) && br > bEnd - (E.exact ? 0.05 : 1.5))) open += 100;
+      }
+      assert(open === 0, `${L.id}: walking out every way (72) he is stopped (out to ${far.toFixed(1)} m), and a boss sent off the map is held on the same ground`);
+      assert(loose === 0, canes ? `${L.id}: the wall of canes holds him (no stone: the thicket is the end)` : `${L.id}: every stop is against something drawn, a collider's face within 0.3 m of his (${loose} of 72 were not: worst ${Number.isFinite(worst) ? worst.toFixed(2) : '-'} m clear)`);
+    }
+    // the Skybreak crown (?ring=c) has its own rim and its own walk edge: ground out to the rim's far side, the hero
+    // stopped by the rim's colliders, a boss held on the same ground and able to reach the neck toward the bonfire
+    {
+      const { world, colliders } = build(ringSet('c'));
+      const E = world.edge;
+      assert(E && E.walk && E.exact, `ring c: the crown has a walk edge (ground ${E ? `${Math.min(...E.W).toFixed(1)} - ${Math.max(...E.W).toFixed(1)} m` : 'none'})`);
+      if (E?.walk) {
+        let loose = 0;
+        for (let i = 0; i < 72; i++) {
+          const a = (i / 72) * Math.PI * 2, ux = Math.cos(a), uz = Math.sin(a);
+          const p = { x: ux * 6, z: uz * 6 };
+          for (let s = 0; s < 400; s++) {
+            p.x += ux * 0.2;
+            p.z += uz * 0.2;
+            world.resolve(p, rad, CONFIG.world.playerBound, false, 'hero');
+          }
+          let gap = Infinity;
+          for (const c of colliders.circles) gap = Math.min(gap, Math.hypot(p.x - c.x, p.z - c.z) - c.r - rad);
+          if (gap > 0.3 && Math.hypot(p.x, p.z) < E.heroAt(p.x, p.z) - rad - 0.3) loose++;
+        }
+        const b = { x: 0, z: 200 };
+        world.resolve(b, bossR, Infinity, false, 'boss');
+        assert(loose === 0 && b.z > 30 && b.z <= E.heroAt(0, 30) + 0.01, `ring c: walking out every way (72) he stops against the rim, never short of it in open ground (${loose}); a boss sent south reaches the neck (z ${b.z.toFixed(1)})`);
+      }
+    }
   },
 
   // ---------------------------------------------------------------- bites (BREAK.chip, ?chip=a): a blow takes the bricks where it struck
@@ -2759,6 +3082,344 @@ function topsOld() {
       setLook('mowLook', null);
     }
 }
+
+// Track 2 (ADR-317): CPU, memory and spike invariants — spatial collider bitwise equivalence,
+// partial instance buffer uploads + compile-guarded empty-draw skipping, opt-in ?lazyGrass=1,
+// rigidBones dirty guard, GroundFx stateVersion skip, flashClass without synchronous reflow,
+// Pipeline atlas cache + lazy seenRT sizing, and visualStep catch-up semantics.
+S.cpuopt = () => {
+  // 1. Spatial Colliders: bitwise identical resolve() & contains() vs brute-force linear scan
+  {
+    const rng = mulberry32(305);
+    const col = new Colliders();
+    const removed = [];
+    for (let i = 0; i < 400; i++) {
+      const c = col.add((rng() - 0.5) * 90, (rng() - 0.5) * 90, 0.25 + rng() * 2.2, i % 3 === 0 ? 'tree' : 'stone');
+      if (i % 4 === 0) c.soft = true;
+      if (i % 19 === 0) removed.push(c);
+    }
+    // Dense overlapping cluster to exercise multi-circle push ordering and pad overflow
+    for (let i = 0; i < 18; i++) col.add(2 + (rng() - 0.5) * 1.6, -3 + (rng() - 0.5) * 1.6, 0.9 + rng() * 0.8, 'stone');
+    for (const c of removed) col.remove(c);
+    for (let i = 0; i < removed.length; i += 2) col.restore(removed[i]);
+
+    const linearResolve = (pos, radius, bound, soft) => {
+      let hit = false;
+      const C = col.circles;
+      for (let iter = 0; iter < 2; iter++) {
+        for (let i = 0; i < C.length; i++) {
+          const c = C[i];
+          if (soft && c.soft) continue;
+          const dx = pos.x - c.x, dz = pos.z - c.z;
+          const min = radius + c.r;
+          const d2 = dx * dx + dz * dz;
+          if (d2 < min * min) {
+            const d = Math.sqrt(d2) || 1e-4;
+            const push = min - d;
+            pos.x += (dx / d) * push;
+            pos.z += (dz / d) * push;
+            hit = true;
+          }
+        }
+      }
+      if (bound !== Infinity) {
+        const d = Math.hypot(pos.x, pos.z);
+        const max = bound - radius;
+        if (d > max) {
+          pos.x *= max / d;
+          pos.z *= max / d;
+          hit = true;
+        }
+      }
+      return hit;
+    };
+    const linearContains = (x, z, scale) => {
+      for (const c of col.circles) {
+        const dx = x - c.x, dz = z - c.z, r = c.r * scale;
+        if (dx * dx + dz * dz < r * r) return true;
+      }
+      return false;
+    };
+
+    let diffs = 0, hits = 0, containsDiffs = 0;
+    for (let q = 0; q < 240; q++) {
+      const inCluster = q < 60;
+      const x = inCluster ? 2 + (rng() - 0.5) * 3 : (rng() - 0.5) * 100;
+      const z = inCluster ? -3 + (rng() - 0.5) * 3 : (rng() - 0.5) * 100;
+      const rad = q % 5 === 0 ? 3.2 : 0.65;
+      const bound = q % 3 === 0 ? 45 : Infinity;
+      const soft = q % 2 === 0;
+      const a = { x, z }, b = { x, z };
+      const ha = col.resolve(a, rad, bound, soft);
+      const hb = linearResolve(b, rad, bound, soft);
+      if (ha) hits++;
+      if (ha !== hb || a.x !== b.x || a.z !== b.z) diffs++;
+      for (const sc of [0.9, 1.0, 1.4]) {
+        if (col.contains(x, z, sc) !== linearContains(x, z, sc)) containsDiffs++;
+      }
+    }
+    assert(diffs === 0 && hits > 40 && containsDiffs === 0, `Colliders spatial grid matches linear scan bitwise (${hits} pushes, ${diffs} resolve diffs, ${containsDiffs} contains diffs)`);
+  }
+
+  // 2. Partial updateRanges + compile-guarded empty-draw skipping in GlyphParticles, FireField, ShedDigits, MowFx
+  {
+    const U = createSharedUniforms();
+    const gp = new GlyphParticles(U, { max: 64 });
+    const ff = new FireField(U, { max: 64 });
+    const sd = new ShedDigits({ U }, { max: 64 });
+    assert(gp.mesh.visible && ff.blobs.visible && sd.mesh.visible, 'particle/fire/shed meshes start visible so precompile() compiles shaders');
+    gp.update(1 / 60, 0);
+    ff.update(1 / 60);
+    sd.update(1 / 60);
+    assert(gp.mesh.visible && ff.blobs.visible && sd.mesh.visible, 'empty particle/fire/shed meshes stay visible until first render compiles shaders');
+    gp.mesh.onAfterRender();
+    ff.blobs.onAfterRender();
+    sd.mesh.onAfterRender();
+    gp.update(1 / 60, 0);
+    ff.update(1 / 60);
+    sd.update(1 / 60);
+    assert(!gp.mesh.visible && !ff.blobs.visible && !sd.mesh.visible, 'empty particle/fire/shed meshes hide after first render to skip empty draws');
+    gp.spawn({ x: 1, y: 1, z: 1, life: 1, size: 0.2, glyph: 1 });
+    gp.spawn({ x: 2, y: 1, z: 1, life: 1, size: 0.2, glyph: 2 });
+    gp.update(1 / 60, 0.016);
+    const gpRef = gp.iPos.updateRanges[0];
+    gp.update(1 / 60, 0.033);
+    assert(gp.mesh.visible && gp.iPos.updateRanges.length === 1 && gp.iPos.updateRanges[0] === gpRef && gpRef.start === 0 && gpRef.count === 6 && gp.iColor.updateRanges[0].count === 8, 'GlyphParticles uploads only live range [0, n*itemSize] with a reused record');
+    ff.spawn({ x: 0, y: 0.5, z: 0, life: 1, r0: 0.5, r1: 0.8 });
+    ff.update(1 / 60);
+    const ffRef = ff.iPos.updateRanges[0];
+    ff.update(1 / 60);
+    assert(ff.blobs.visible && ff.iPos.updateRanges.length === 1 && ff.iPos.updateRanges[0] === ffRef && ffRef.count === 3, 'FireField uploads only live blob range with a reused record');
+    sd.burst(0, 1, 0, 1, 0, 3, { ink: [1, 1, 1], rim: [1, 0.8, 0.5], ember: [1, 0.4, 0.1] });
+    sd.update(1 / 60);
+    const sdRef = sd.iPos.updateRanges[0];
+    sd.update(1 / 60);
+    assert(sd.mesh.visible && sd.iPos.updateRanges.length === 1 && sd.iPos.updateRanges[0] === sdRef && sdRef.count === 9 && sd.iData.updateRanges[0].count === 6, 'ShedDigits uploads only live digit range with a reused record');
+    gp.clear();
+    ff.clear();
+    sd.clear();
+    assert(!gp.mesh.visible && !ff.blobs.visible && !sd.mesh.visible, 'clear() hides particle/fire/shed meshes after first render');
+
+    // MowFx first-cut shader compile guard: stays on layer 1 until rendered once, then skips empty draws
+    const Wm = build(createForest, () => 1);
+    Wm.world.grass = createLazyGrass(Wm.game.U, { count: 400, extent: 16, density: () => 1, height: () => 0.45 });
+    Wm.world.scorch.update(1 / 60);
+    const tops = Wm.world.scorch.tops;
+    const maskBeforeDraw = tops.mesh.layers.mask;
+    tops.mesh.onAfterRender();
+    Wm.world.scorch.update(1 / 60);
+    const maskAfterDraw = tops.mesh.layers.mask;
+    assert(maskBeforeDraw === 1 && maskAfterDraw === 0, `MowFx stays on layer 1 until first render compiles shader, then hides when empty (${maskBeforeDraw} -> ${maskAfterDraw})`);
+  }
+
+  // 3. rigidBones.sync() skips texture upload when no bone moved
+  {
+    const Wb = build(createForest, () => 1);
+    const rb = rigidBones(Wb.game.U);
+    rb.sync();
+    const v0 = rb.texture.version;
+    rb.sync();
+    const v1 = rb.texture.version;
+    const src = rb.batches[0]?.sources?.[0];
+    src.position.x += 0.5;
+    src.updateMatrix();
+    src.updateMatrixWorld(true);
+    rb.sync();
+    const v2 = rb.texture.version;
+    assert(v1 === v0 && v2 > v1, `rigidBones.sync skips unchanged texture uploads (${v0} == ${v1} < ${v2})`);
+  }
+
+  // 4. ?lazyGrass=1 switch (default off) + createLazyGrass materialize()
+  {
+    const U = createSharedUniforms();
+    const dens = (x, z) => (x * x + z * z < 100 ? 0.8 : 0);
+    const lg = createLazyGrass(U, { count: 400, extent: 16, density: dens, height: () => 0.45 });
+    const sc = new THREE.Scene();
+    sc.add(lg.mesh);
+    lg.setCount(120);
+    assert(lg.lazy === true && lg.blades.n === 0 && lg.mesh.visible === false && lg.densityAt(0, 0) === 0.8 && lg.heightAt(0, 0) === 0.45, 'createLazyGrass allocates 0 blades while keeping densityAt/heightAt/setCount API');
+    lg.materialize(sc);
+    assert(lg.lazy === false && lg.blades.n > 0 && lg.mesh.geometry.instanceCount <= 120, `createLazyGrass.materialize() builds real blades on demand (${lg.blades.n} blades, drawn ${lg.mesh.geometry.instanceCount})`);
+    const offByDefault = lazyGrassOn() === false;
+    const mkWorldGame = () => {
+      const u = createSharedUniforms();
+      const events = new Events();
+      return {
+        THREE, CONFIG, U: u, events, time: 0, dt: 1 / 60, fxDt: 1 / 60, state: 'boss',
+        scene: new THREE.Scene(), lights: new LightPool(u),
+        fx: { alpha: new GlyphParticles(u, { max: 64, additive: false }), add: new GlyphParticles(u, { max: 64, additive: true }), fire: new FireField(u, { max: 64 }) },
+        level: { id: 'cinderwood', buildSet: (uu, col) => ({ group: new THREE.Group(), bonfire: { x: 0, z: 25 }, nest: { x: 0, z: -8 }, treeSpots: [], bare: [], slabs: [], breakables: [], sky: null, grass: null }) },
+      };
+    };
+    const wDef = new World(mkWorldGame());
+    let wOpt;
+    setLook('lazyGrass', '1');
+    try {
+      const onWhenSet = lazyGrassOn() === true;
+      wOpt = new World(mkWorldGame());
+      assert(offByDefault && onWhenSet && !wDef.grass.lazy && wDef.grass.blades.n > 0 && wOpt.grass.lazy === true && wOpt.grass.blades.n === 0, `?lazyGrass=1 is off by default (default blades ${wDef.grass.blades.n}, ?lazyGrass=1 blades ${wOpt.grass.blades.n})`);
+    } finally {
+      setLook('lazyGrass', null);
+    }
+  }
+
+  // 5. flashClass avoids forced synchronous layout reflow and handles double calls in one frame
+  {
+    let reflowReads = 0;
+    const classes = new Set();
+    const node = {
+      classList: {
+        contains: (c) => classes.has(c),
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+      },
+      get offsetWidth() { reflowReads++; return 100; },
+    };
+    const prevRaf = globalThis.requestAnimationFrame;
+    const prevCaf = globalThis.cancelAnimationFrame;
+    const q = [];
+    let cancelled = 0;
+    globalThis.requestAnimationFrame = (fn) => { q.push(fn); return q.length; };
+    globalThis.cancelAnimationFrame = (id) => { if (q[id - 1]) { q[id - 1] = null; cancelled++; } };
+    try {
+      flashClass(node, 'hit');
+      const addedFirst = classes.has('hit');
+      flashClass(node, 'hit');
+      const clearedFirst = !classes.has('hit');
+      // Second call on the same frame must cancel the pending rAF, keep class removed, and reschedule
+      flashClass(node, 'hit');
+      const stayedClearedOnDouble = !classes.has('hit');
+      for (const fn of q) if (fn) fn();
+      const restoredOnRaf = classes.has('hit');
+      assert(reflowReads === 0 && addedFirst && clearedFirst && stayedClearedOnDouble && cancelled === 1 && restoredOnRaf, `flashClass restarts class via rAF with 0 offsetWidth reads and handles double calls in one frame (cancelled ${cancelled})`);
+    } finally {
+      if (prevRaf === undefined) delete globalThis.requestAnimationFrame; else globalThis.requestAnimationFrame = prevRaf;
+      if (prevCaf === undefined) delete globalThis.cancelAnimationFrame; else globalThis.cancelAnimationFrame = prevCaf;
+    }
+  }
+
+  // 6. Pipeline caches glyph atlases across setSize() DPR steps and lazily sizes seenRT
+  {
+    const U = createSharedUniforms();
+    const scene = new THREE.Scene(), fxScene = new THREE.Scene();
+    const cam = new THREE.PerspectiveCamera(45, 16 / 9, 0.1, 100);
+    let bufW = 1280, bufH = 720;
+    const renderer = {
+      extensions: { has: () => true },
+      autoClear: true,
+      setSize(w, h) { bufW = w; bufH = h; },
+      setPixelRatio() {},
+      getDrawingBufferSize(v) { return v.set(bufW, bufH); },
+      setRenderTarget() {},
+      setClearColor() {},
+      clear() {},
+      render() {},
+    };
+    const pipe = new Pipeline(renderer, scene, fxScene, cam, U);
+    pipe.setSize(1280, 720, 1);
+    const atlas1 = pipe.asciiMat.uniforms.tArt.value;
+    const grid1 = pipe.asciiMat.uniforms.tGrid.value;
+    const hero1 = pipe.asciiMat.uniforms.tHeroArt.value;
+    const seenBefore = pipe.seenRT.width;
+    pipe.setSize(960, 540, 1);
+    const atlas2 = pipe.asciiMat.uniforms.tArt.value;
+    pipe.setSize(1280, 720, 1);
+    const atlas3 = pipe.asciiMat.uniforms.tArt.value;
+    const grid3 = pipe.asciiMat.uniforms.tGrid.value;
+    const hero3 = pipe.asciiMat.uniforms.tHeroArt.value;
+    // Trigger _renderSeen once to confirm lazy allocation resizes seenRT to full W x H
+    const hero = new THREE.Group();
+    pipe.setSeenThrough(hero);
+    U.uPlayerScreen.value.set(0.5, 0.5, 18, 0);
+    const ran = pipe._renderSeen();
+    assert(atlas1 === atlas3 && grid1 === grid3 && hero1 === hero3 && atlas1 !== atlas2, 'Pipeline reuses cached glyph atlases across setSize() DPR transitions');
+    assert(seenBefore === 1 && ran === true && pipe.seenRT.width === 1280 && pipe.seenRT.height === 720, `Pipeline lazily allocates seenRT on first occlusion (${seenBefore}px -> ${pipe.seenRT.width}x${pipe.seenRT.height})`);
+  }
+
+  // 7. GroundFx skips per-frame _standing scans while destructibles.stateVersion is unchanged
+  {
+    const W = build(createForest, () => 1);
+    const gfx = new GroundFx(W.game, W.world);
+    let scans = 0;
+    const origStanding = gfx._standing.bind(gfx);
+    gfx._standing = (b) => { scans++; return origStanding(b); };
+    gfx.update(1 / 60);
+    const firstScans = scans;
+    scans = 0;
+    for (let i = 0; i < 30; i++) gfx.update(1 / 60);
+    const idleScans = scans;
+    W.world.destructibles.stateVersion++;
+    gfx.update(1 / 60);
+    const afterChangeScans = scans;
+    const nPieces = W.world.destructibles.list.length;
+    assert(firstScans >= nPieces && idleScans === 0 && afterChangeScans === nPieces, `GroundFx skips _standing scan while stateVersion is unchanged (init ${firstScans}, 30 idle frames ${idleScans}, after change ${afterChangeScans})`);
+  }
+
+  // 8. runFrame passes (dt, stepIdx, stepCount) + real game.visualStep = false catch-up semantics
+  {
+    const seen = [];
+    runFrame(0.05, (dt, i, n) => seen.push([i, n]), () => {});
+    assert(seen.length === 3 && seen[0][0] === 0 && seen[1][0] === 1 && seen[2][0] === 2 && seen.every(([, n]) => n === 3), `runFrame passes (stepIdx, stepCount) across catch-up steps (${JSON.stringify(seen)})`);
+
+    // Player: hit flash ticks identically every sim step even when game.visualStep === false,
+    // while secondary cloth/hair/streamers defer until game.visualStep === true.
+    const mkPlayer = () => {
+      const Wp = build(createForest, () => 1);
+      Object.assign(Wp.game, {
+        hitstop() {}, punch() {}, kick() {},
+        camera: new THREE.PerspectiveCamera(45, 16 / 9, 0.1, 100),
+        cameraRig: { focus: new THREE.Vector3(), keep() {} },
+        mouseGround: new THREE.Vector3(),
+        input: { moveAxis: () => ({ x: 0, y: 0 }), act: () => false, actPressed: () => false, actReleased: () => false, down: () => false, pressed: () => false, mouseDown: () => false, mousePressed: () => false },
+        settings: { quality: 2 },
+        visualStep: true,
+      });
+      Wp.game.camera.position.set(0, 12, 24);
+      const pl = new Player(Wp.game);
+      Wp.game.player = pl;
+      pl.update(1 / 60);
+      return { g: Wp.game, pl };
+    };
+    const a = mkPlayer(), b = mkPlayer();
+    let coatSkipped = 0, coatVisual = 0;
+    const origCoat = a.pl.anim._coat.bind(a.pl.anim);
+    a.pl.anim._coat = (dt) => { if (a.g.visualStep) coatVisual++; else coatSkipped++; return origCoat(dt); };
+    for (let s = 0; s < 6; s++) {
+      if (s === 4) { a.pl.flash = 1.0; b.pl.flash = 1.0; }
+      a.g.visualStep = s === 5;
+      b.g.visualStep = true;
+      a.g.time += 1 / 60;
+      b.g.time += 1 / 60;
+      a.pl.update(1 / 60);
+      b.pl.update(1 / 60);
+    }
+    const pFinite = Number.isFinite(a.pl.position.x + a.pl.position.z + a.pl.flash + a.pl.bladeHot);
+    assert(Math.abs(a.pl.flash - b.pl.flash) < 1e-6 && coatSkipped === 0 && coatVisual === 1 && pFinite, `Player with visualStep=false ticks flash identically (${a.pl.flash.toFixed(4)} vs ${b.pl.flash.toFixed(4)}) and defers cloth (${coatSkipped} skipped, ${coatVisual} visual)`);
+
+    // Dragon: glow/material timers tick identically every sim step even when game.visualStep === false,
+    // while wing membranes and grass pushers defer until game.visualStep === true.
+    const wa = wyrm(), wb = wyrm();
+    let memSkipped = 0, memVisual = 0, pushSkipped = 0, pushVisual = 0;
+    for (const w of wa.d.model.wings) {
+      const origMem = w.membrane.update.bind(w.membrane);
+      w.membrane.update = (...args) => { if (wa.game.visualStep) memVisual++; else memSkipped++; return origMem(...args); };
+    }
+    const origPush = wa.d._refreshPushers.bind(wa.d);
+    wa.d._refreshPushers = () => { if (wa.game.visualStep) pushVisual++; else pushSkipped++; return origPush(); };
+    wa.d.glow = wb.d.glow = 0;
+    wa.d.glowTarget = wb.d.glowTarget = 1;
+    for (let s = 0; s < 6; s++) {
+      wa.game.visualStep = s === 5;
+      wb.game.visualStep = true;
+      wa.game.time += 1 / 60;
+      wb.game.time += 1 / 60;
+      wa.d.update(1 / 60);
+      wb.d.update(1 / 60);
+    }
+    const dFinite = Number.isFinite(wa.d.glow + wa.d.rig.pt.head.x + wa.d.rig.pt.head.y + wa.d.rig.pt.head.z);
+    assert(Math.abs(wa.d.glow - wb.d.glow) < 1e-6 && memSkipped === 0 && memVisual === 2 && pushSkipped === 0 && pushVisual === 1 && dFinite, `Dragon with visualStep=false ticks glow identically (${wa.d.glow.toFixed(4)} vs ${wb.d.glow.toFixed(4)}) and defers membranes/pushers (${memSkipped}/${pushSkipped} skipped, ${memVisual}/${pushVisual} visual)`);
+  }
+};
 const near = (a, b, eps) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= eps;
 function near0(a, b, eps = 1e-6) {
   return near(a, b, eps);

@@ -4,11 +4,19 @@ import { DIM, BODY, HAIR_CLUSTERS, HERO_SCALE, sheetOffset } from './model.js';
 import { SWINGS, FH } from './swings.js';
 import { atEase, fencerGuard, applyWeaponCategoryStance } from './stances.js';
 import { idlesOld, idlesRef, idlesMode, easeArms, guardArms, newRests, tickRests, pickEase, actStart, lowRest, toLowRest, trailing, easeRests, fightRests, stowHidden, EASE_HABITS, EASE_TRICKS, FIGHT_ACTS, FIGHT_ACTS_REF, EASE_REF_EXTRA, IDLES, COMBO_FLICK } from './idles.js';
-import { refStand, refReady, refGuard, guardMode, REF_GUARD, HOLDS, holdMode, holdHabits } from './refStance.js';
+import { refStand, refReady, refGuard, guardMode, REF_GUARD, REF_STAND, REF_READY, HOLDS, holdMode, holdHabits, stanceMode } from './refStance.js';
+import { guardFeetMode, guardFeet, rollRiseMode, rollKneeMode, rollTurnMode, ROLL_TURN, ROLL_KNEE_AT, ROLL_KNEE_RELEASE, ROLL_KNEE_SHARE, ROLL_LINE, rollLineK, rollLineU, uprightToBody, bodyToUpright } from './settle.js';
 import { offHandLook } from './offHand.js';
 import { CLOTH, clothMode } from './clothCalm.js';
-import { BEARING, FLICK, bearingOn, flickOn } from './bearing.js';
+import { BEARING, FLICK, bearingOn, flickOn, flickFromFinish } from './bearing.js';
 import { feelLook, warpPhase } from './feel.js';
+import { parryMoveDef } from './parryMove.js';
+import { atkFeetKeep, atkLevelK, ATK_LEVEL_AT, comboCloakOn } from './lightStep.js';
+import { anticsList, anticsKey, ANTICS } from './antics.js';
+import { rollRunTune } from './rollRun.js';
+import { Joins, joinsTune } from './joins.js'; // ?joins= (ADR-hero-joins)
+import { plantsFeet, plantFeet } from './feetPlant.js'; // ?feetPlant= (ADR-hero-feet-plant)
+import { VerletChain } from '../../physics/verletChain.js';
 
 // Procedural animation for the Wanderer, keyed to the owner's concept sheets ("Movement" / "Combat
 // key poses"). Every frame a target POSE (a flat Float32Array) is built for the current clip as a
@@ -186,6 +194,8 @@ export function dirLerp(out, i, ax, ay, az, bx, by, bz, t, mem = null) {
   }
   v3(out, i, x, y, z);
 }
+/** dirLerp between two poses' blades (joins.js: the way round an inertial join takes). */
+const dirPath = (out, i, a, b, t, mem) => dirLerp(out, i, a[i], a[i + 1], a[i + 2], b[i], b[i + 1], b[i + 2], t, mem);
 /** Turn the blade direction p[i..i+2] toward (x, y, z) by t, round the outside (see dirLerp). */
 function dirTo(p, i, x, y, z, t) {
   if (!(t > 0)) return;
@@ -213,8 +223,8 @@ function bodyPointTo(p, i, x, y, z, t) {
 }
 
 const SCRATCH = new Float32Array(N);
+const REAR_STAND = new Float32Array(N); // (attackPose: the stance a dash's rear foot steps home to, `rearHome`)
 const SCR_LEGS = new Float32Array(N);
-const FEET_WANT = new Float32Array(8); // foot planner: [x, y, z, yaw] the clip wants, right then left
 const SW_T = new Float32Array(3); // loco: the moving blade's target direction
 
 // ---------------------------------------------------------------- poses
@@ -343,6 +353,7 @@ export function guard(p, A) {
 }
 
 const SCR_FIGHT = new Float32Array(N);
+const SCR_RR = new Float32Array(N); // (the run's pose over the roll's tail: HeroAnimator._rollRun)
 /** Where the hero STANDS (ADR-114, stances.js): at ease, or in the fencer's guard once a fight is
  *  on, blended by A.fightW (HeroAnimator.update). The hero's animator only (A.freeHand): a
  *  duelist's footwork reads guard(), and guard() stays the base every other clip is written over.
@@ -406,7 +417,7 @@ export function stand(p, A) {
  *  written over guard()'s low blade and hand; entered from the fencer's guard, the cross-fade swung
  *  the steel 100° in three frames, up to 1.7 m a frame at the point, and dipped the hand 25 cm.
  *  Coming back to the guard out of a roll it rose 74 cm a frame: LOCO_SETTLE.) */
-const SWORD_ENTRY = 0.16, LOCO_SETTLE = 0.24; // s
+const SWORD_ENTRY = 0.16, LOCO_SETTLE = 0.24, ROLL_RISE_SETTLE = 0.28; // s
 function swordFromEntry(p, A, dur, arm = true) {
   if (!A.freeHand || !A.from) return;
   const e = 1 - smoothstep(0, dur, A.t);
@@ -452,26 +463,29 @@ function footCycle(p, i, side, u, A, w, fi) {
  *  the chest follows, the hips trail behind (A.turnLag = how far the visual heading lags the
  *  root, ≤ 0 when turning left) while the planted feet catch up with steps. */
 function applyMountPose(p, A, busy) {
-  // Seat the Hero in the Spectral Warhorse saddle (~0.56 m above walk pelvis baseline)
+  // Seat the Hero cleanly on top of the Warhorse leather saddle (~1.44 m pelvis on ~1.42 m saddle seat)
   const spNorm = clamp((A.speedS || 0) / 12, 0, 1);
-  const bob = Math.sin((A.time || 0) * (3.5 + spNorm * 7.5)) * (0.015 + 0.03 * spNorm);
-  p[P.bodyY] = 0.56 + bob;
+  const bob = Math.sin((A.time || 0) * (3.5 + spNorm * 7.5)) * (0.012 + 0.024 * spNorm);
+  p[P.bodyY] = 0.50 + bob;
   p[P.bodyX] = 0;
-  p[P.bodyZ] = 0.02 * spNorm;
-  p[P.pelvX] = 0.04;
+  p[P.bodyZ] = -0.02 + 0.02 * spNorm;
+  p[P.pelvX] = 0.06 + 0.04 * spNorm;
+  p[P.pelvY] = 0;
   p[P.pelvZ] = 0;
-  p[P.footFlat] = 0.25;
-  // Spread thighs around horse barrel into stirrups
-  v3(p, P.rF, -0.32, 0.42, 0.08);
-  v3(p, P.lF, 0.32, 0.42, 0.08);
-  v3(p, P.rK, -0.68, 0.16, 1);
-  v3(p, P.lK, 0.68, 0.16, 1);
-  p[P.rFy] = -0.18;
-  p[P.lFy] = 0.18;
+  p[P.footFlat] = 0.10;
+  // Bend knees cleanly around the horse rib barrel (~90 deg) so boots hang in the stirrup rings (~0.85 m y)
+  v3(p, P.rF, -0.29, 0.85, 0.08);
+  v3(p, P.lF, 0.29, 0.85, 0.08);
+  v3(p, P.rK, -0.58, -0.35, 0.78);
+  v3(p, P.lK, 0.58, -0.35, 0.78);
+  p[P.rFy] = -0.16;
+  p[P.lFy] = 0.16;
+  p[P.rFf] = -0.22;
+  p[P.lFf] = -0.22;
   if (!busy) {
-    // Lean slightly forward into gallop, free hand holding spectral reins
+    // Seated lean into gallop, free hand holding reins
     p[P.spX] = 0.12 + 0.14 * spNorm;
-    p[P.hdX] = -0.04 - 0.08 * spNorm;
+    p[P.hdX] = -0.06 - 0.08 * spNorm;
     p[P.twoHand] = 0;
     to3(p, P.lH, 0.14, -0.14, 0.34, 1);
     to3(p, P.lP, 0.52, -0.45, -0.45, 1);
@@ -856,7 +870,7 @@ function swingClip(name) {
       two: keys.some((k) => k.two > 0), // (a two-handed clip keeps its free hand: offHand.js)
       flat: Array.isArray(def.flat) ? def.flat : SW_UP,
       camLift: Number.isFinite(def.camLift) ? def.camLift * SW_DEG : 0, // (camLift(): degrees in swings.js)
-      rF: def.rF ?? null, lF: def.lF ?? null, step: def.step ?? null, drag: def.drag ?? 0.22, home: def.home ?? SW_HOME,
+      rF: def.rF ?? null, lF: def.lF ?? null, step: def.step ?? null, drag: def.drag ?? 0.22, home: def.home ?? SW_HOME, rearHome: def.rearHome ?? null,
       lead: Array.isArray(def.lead) ? def.lead : SW_LEAD, fy: Array.isArray(def.fy) ? def.fy : null,
       fold: Number.isFinite(def.fold) ? def.fold : 1, // × the bite's chest fold and head nod (attackPose)
       hipCoil: keys.find((k) => k.hip != null && k.u >= 0.9 && k.u <= 1.0)?.hip ?? null, // the hips' turn at the coil
@@ -1035,6 +1049,10 @@ function swingPose(p, A, k, t, W, Ac, R) {
       if (g !== 1) p[T.ch] *= 1 + (g - 1) * gIn;
     }
   }
+  // (the light chain's level, lightStep.js `?atkLevel=`: the hips keep a share of their rise and fall about the cuts'
+  // own mid crouch)
+  const lvK = atkLevelK(A.player?.atk?.def);
+  if (lvK !== 1) p[P.bodyY] = ATK_LEVEL_AT + (p[P.bodyY] - ATK_LEVEL_AT) * lvK;
   const H = C.hand;
   if (H && u < H.U[1]) {
     // the sword hand's way to the coil comes round in FRONT of his chest: a straight line from one
@@ -1104,7 +1122,7 @@ function attackPose(p, A) {
     lungeFeet(p, A, st ? phaseTime(st[0], W, Ac, R) : 0.03, st ? phaseTime(st[1], W, Ac, R) : W + Ac * 0.45, C?.drag ?? 0.22, true, follow);
     if (C) A.pathCh = C.chFeet;
   }
-  if (k.spin) spinTurn(p, A, k.spin, t, W, Ac, k.spinFeet ?? 'carry');
+  if (k.spin) spinTurn(p, A, k.spin, t, W, Ac, k.spinFeet ?? 'carry', Number.isFinite(k.spinLean) ? k.spinLean : 1);
   if (k.turn) {
     // a partial pivot carried through the follow-through (the feet turn with it), turning back late
     // in the recovery. It starts at mid-strike: turning the body while the blade is hit-tested moved
@@ -1113,21 +1131,24 @@ function attackPose(p, A) {
   }
   if (k.hop) {
     // a skip: off the ground through the windup's end and the strike's start, landing in the cut
-    const h = k.hop * Math.sin(Math.PI * clamp((t - W * 0.35) / (W * 0.65 + Ac * 0.55), 0, 1));
+    const lvK = atkLevelK(A.player?.atk?.def); // (the chain's level: the skip shrinks with it)
+    const h = k.hop * lvK * Math.sin(Math.PI * clamp((t - W * 0.35) / (W * 0.65 + Ac * 0.55), 0, 1));
     p[P.bodyY] += h;
     // (`tuck`: how far the feet lift, × the hop. Under 1 the legs hang; over 1 the knees draw up
     // under him, the rear foot more than the front: a leap, not a hover)
     const tuck = k.tuck ?? 0.7;
     p[P.rF + 1] += h * tuck;
     p[P.lF + 1] += h * tuck * (tuck > 1 ? 0.8 : 1);
-    p[P.footFlat] = lerp(p[P.footFlat], 0.4, clamp(h / k.hop, 0, 1));
+    p[P.footFlat] = lerp(p[P.footFlat], 0.4, clamp(h / (k.hop * lvK), 0, 1));
   }
   const rec = (t - W - Ac) / R;
   // the fraction of the recovery after which he starts home. A clip's last keys are still moving
   // then, so the follow-through runs into the way home without a stop (it was held to 0.5 of the
   // recovery, past the last key: the blade stood still for two frames and then snapped home in 0.12 s,
   // as fast as the cut)
-  const home = k.kind === 'clip' ? swingClip(k.clip)?.home ?? SW_HOME : 0.315;
+  // (the chain's last light cut, its chiburi from the finish, bearing.js `?flickFrom=finish`: no way home inside the
+  // recovery, the blade stays where the cut put it and the chiburi carries on from there)
+  const home = flickFromFinish() && d.combo === 5 && d.kind === 'light' ? 1.01 : k.kind === 'clip' ? swingClip(k.clip)?.home ?? SW_HOME : 0.315;
   if (rec > home) {
     // back toward the ready stance: the rear foot stays planted, the foot that stepped draws back
     // home in a recovery step (the foot planner settles the rest), and the sword hand comes round in
@@ -1144,7 +1165,9 @@ function attackPose(p, A) {
     blend(p, p, SCRATCH, b, HOME_WAY);
     for (let j = 0; j < FOOT_CH.length; j++) p[FOOT_CH[j]] = FOOT_KEEP[j];
     p[P.rH + 2] += 0.24 * Math.sin(Math.PI * b);
-    const u = smoothstep(0.42, 0.9, rec); // home a beat before the blade crosses back in front of the legs
+    // (`rearHome`: the rear foot steps in first (below), the front one after it, `front` of the recovery)
+    const RH = k.feet === 'dash' ? swingClip(k.clip)?.rearHome : null;
+    const u = RH ? smoothstep(RH.front[0], RH.front[1], rec) : smoothstep(0.42, 0.9, rec); // home a beat before the blade crosses back in front of the legs
     // (the foot that STEPPED: it was always the left, so after a right-foot step the rear left foot
     // stepped 13 cm forward while the right stayed out. A dash and the thrust land the left in front)
     const sL = k.feet === 'dash' || k.kind === 'thrust' || A.stepL !== false, fI = sL ? P.lF : P.rF, fY = sL ? P.lFy : P.rFy;
@@ -1152,8 +1175,23 @@ function attackPose(p, A) {
     const uh = Math.min(1, u / 0.9);
     p[fI] = lerp(p[fI], SCRATCH[fI], uh);
     p[fI + 2] = lerp(p[fI + 2], SCRATCH[fI + 2], uh);
-    p[fI + 1] = lerp(p[fI + 1], ANK, u) + 0.07 * Math.sin(Math.PI * u);
+    p[fI + 1] = lerp(p[fI + 1], ANK, u) + (RH ? RH.frontLift : 0.07) * Math.sin(Math.PI * u);
     p[fY] = lerp(p[fY], SCRATCH[fY], uh);
+  }
+  // (`rearHome` on a dash clip, swings.js: the rear foot, left behind the lunge, steps through to its place in the
+  // stance (in front of him: ~0.8 m), from `rear[0]` to `rear[1]` of the recovery with the knee lifting `lift` m, a beat
+  // before the front foot draws back, so the attack ends with both feet home. Without it the stance planner stepped it
+  // in after the attack had ended; squeezed into the way home's last third (0.08 s for 0.8 m) it read as a snap)
+  const RH = k.feet === 'dash' && rec > 0 ? swingClip(k.clip)?.rearHome : null;
+  if (RH && rec > RH.rear[0]) {
+    stand(REAR_STAND, A);
+    const ur = smoothstep(RH.rear[0], RH.rear[1], rec), urh = Math.min(1, ur / 0.9);
+    const v = clamp((rec - RH.rear[0]) / (RH.rear[1] - RH.rear[0]), 0, 1);
+    p[P.rF] = lerp(p[P.rF], REAR_STAND[P.rF], urh);
+    p[P.rF + 2] = lerp(p[P.rF + 2], REAR_STAND[P.rF + 2], urh);
+    p[P.rF + 1] = lerp(p[P.rF + 1], ANK, ur) + RH.lift * Math.sin(Math.PI * v);
+    p[P.rFy] = lerp(p[P.rFy], REAR_STAND[P.rFy], urh);
+    p[P.rFf] = lerp(p[P.rFf], REAR_STAND[P.rFf], urh);
   }
   // inertia: the root's push-off leaves the chest behind the hips; its brake pitches it on over the
   // planted foot (A.leanF: the smoothed root acceleration, the loco's lean spring, set in update()
@@ -1246,7 +1284,7 @@ function pivotYaw(p, yaw) {
  *              lungeFeet: A.spots) by SPIN_HOP.up, are carried round in the air and land on the
  *              stance spots by SPIN_HOP.down, planted from there; the rest of the turn is taken on
  *              the balls of the feet. */
-function spinTurn(p, A, dir, t, W, Ac, mode = 'carry') {
+function spinTurn(p, A, dir, t, W, Ac, mode = 'carry', lean = 1) {
   const t0 = W - 0.1, t1 = W + Ac, hop = mode === 'hop';
   if (t <= t0) return;
   const H = SPIN_HOP, S = A.spots, tr = A.trav;
@@ -1346,12 +1384,16 @@ function spinTurn(p, A, dir, t, W, Ac, mode = 'carry') {
   // he drops into the turn and leans to the inside of it (he stood bolt upright through it, turning
   // like a figure on a turntable), and his head SPOTS: it stays on the target while the body turns
   // away, comes round ahead of the body and finds the target again before the shoulders do
-  p[P.bodyY] -= 0.07 * w;
-  p[P.spZ] -= dir * 0.13 * w;
-  p[P.spX] += 0.06 * w;
+  // (`lean` x the drop and the lean, combat.js `spinLean`: Whirling Tempest's two-handed level turn keeps its back
+  // nearer upright, the owner: "make it not look like hes breaking his back")
+  p[P.bodyY] -= 0.07 * w * lean;
+  p[P.spZ] -= dir * 0.13 * w * lean;
+  p[P.spX] += 0.06 * w * lean;
   p[P.hdY] = clamp(p[P.hdY] - dir * SPIN_SPOT * Math.sin(TAU * e) - dir * 0.1 * w, -NECK_TURN, NECK_TURN);
 }
 const NECK_TURN = 1.0; // rad: the most the head turns on the chest in a whirl (it reached 76°)
+const _kA = new THREE.Vector3(), _kW = new THREE.Vector3(), _kP = new THREE.Vector3(), _kC = new THREE.Vector3();
+const NECK_WHIP = 14; // rad/s: a duelist's head whipping round to the other side in a spin (_neckYaw, ADR-302)
 const SPIN_SPOT = 0.6; // rad: how far the head turns back toward the target (and then ahead of the body) in a whirl
 const SPIN_OV = { tau: 0.033, len: 0.2 }; // the whirl's overshoot: its spring's time constant (peak ~14° at 2 frames), how long it runs (s)
 const SPIN_LEAD = [0.22, 0.12]; // rad (× sin over the turn): the hips run ahead of the whirl, the chest trails it
@@ -1527,13 +1569,19 @@ const DASH = {
   lLand: 0.275, // s: front foot touchdown (the dash is ~93 % done)
   rSpot: [-0.16, 0.2], lSpot: [0.15, 0.58], // touchdown spots (model x, z)
   rReach: -0.5, // model z: the stretched rear leg drags its toe from here on
+  // s: the windup the times above were tuned on (the cleave's 0.08). A dash that starts later (Piercing Gale's
+  // 0.3 s windup, `dashW`) shifts them by the difference: unshifted, both touchdowns fell inside its windup, the
+  // feet stayed on their spots while the dash carried him 3 m on, and the rear one hung 0.8 m up off the grass
+  // through the whole recovery, dropping only after the attack had ended (the owner, 2026-12-02)
+  w0: 0.08,
 };
 function dashFeet(p, A, W) {
   const t = A.t, E = A.entry, tr = A.trav;
   // (this attack's own charge: the stale releaseK, set only by a heavy, gave the sprint slash the last
   // cleave's timing)
   const k = clamp(fin(A.player?.atk?.charge, 0), 0, 1);
-  const tR1 = lerp(DASH.rLand[0], DASH.rLand[1], k), tL0 = tR1 - DASH.lLift, tL1 = DASH.lLand;
+  const sh = Math.max(0, W - DASH.w0);
+  const tR1 = sh + lerp(DASH.rLand[0], DASH.rLand[1], k), tL0 = tR1 - DASH.lLift, tL1 = sh + DASH.lLand;
   const m0 = A.mark(0, W), m1 = A.mark(1, tL0), m2 = A.mark(2, tR1), m3 = A.mark(3, tL1);
   // rear (right) foot
   let x, y, z, fl;
@@ -1670,6 +1718,8 @@ function chargePose(p, A) {
  *  across his back from behind and across his front from ahead.
  *  Before Session 14: one hand at the right ribs, the blade 25° up across the belly.) */
 const BLOCK_FEET = [-0.22, -0.33, 0.14, 0.34]; // the stance it settles into: right x, z; left x, z
+const GUARD_FEET = [0, 0, 0, 0, 0, 0], STAND_TOES = [-0.3, 0.25]; // (settle.js guardFeet; refStand's toes)
+const GUARD_HIP = -0.25; // refGuard's hips
 function blockPose(p, A) {
   guard(p, A);
   // (ADR-207: the hero's guard after the owner's reference footage, refStance.js; `?guard=ward` the cross
@@ -1711,11 +1761,23 @@ function blockPose(p, A) {
   }
   // a tap of the guard (a parry attempt) keeps the feet where they are; held, the stance settles
   // into the block's after ~0.2 s (each tap used to cost two settle steps in and two out again)
-  const E = A.entry, fw = smoothstep(0.16, 0.4, A.t), BF = ref ? REF_GUARD.feet : BLOCK_FEET;
+  // (`?guardFeet=a|b`, settle.js, ADR-308: the feet stay in the stance he stands in, the hips keep its turn)
+  const gfm = ref ? guardFeetMode() : 'today';
+  let BF = ref ? REF_GUARD.feet : BLOCK_FEET, toeR = ref ? -0.7 : -0.75, toeL = ref ? 0.15 : 0.1;
+  if (gfm !== 'today') {
+    const f = clamp(fin(A.fightW), 0, 1);
+    BF = guardFeet(GUARD_FEET, f, REF_STAND, REF_READY, STAND_TOES, HOLDS[holdMode()]?.toes ?? STAND_TOES, gfm);
+    toeR = BF[4];
+    toeL = BF[5];
+    const hip = lerp(GUARD_HIP, REF_READY.hip, f * f * (3 - 2 * f));
+    p[P.spY] += p[P.pelvY] - hip; // the chest keeps the guard's turn
+    p[P.pelvY] = hip;
+  }
+  const E = A.entry, fw = smoothstep(0.16, 0.4, A.t);
   v3(p, P.rF, lerp(E[0], BF[0], fw), ANK, lerp(E[2], BF[1], fw));
   v3(p, P.lF, lerp(E[3], BF[2], fw), ANK, lerp(E[5], BF[3], fw));
-  p[P.rFy] = lerp(E[6], ref ? -0.7 : -0.75, fw);
-  p[P.lFy] = lerp(E[7], ref ? 0.15 : 0.1, fw);
+  p[P.rFy] = lerp(E[6], toeR, fw);
+  p[P.lFy] = lerp(E[7], toeL, fw);
   p[P.footFlat] = 0.92;
   const r = A.recoil;
   if (r > 0.001) {
@@ -1856,7 +1918,7 @@ function kdir(p, i, t, k) {
 function rollPose(p, A) {
   const t = A.t;
   guard(p, A);
-  p[P.pitch] = lin(t, ROLL.pitch);
+  p[P.pitch] = rollPitch(t);
   p[P.bodyX] = 0;
   p[P.bodyZ] = 0;
   p[P.bodyY] = kf(t, ROLL.y); // the ground clamp in apply() lifts the ball as it turns
@@ -1877,6 +1939,7 @@ function rollPose(p, A) {
   v3(p, P.lP, 0.6, -0.6, -0.5);
   kv3(p, P.rF, t, ROLL.rF);
   kv3(p, P.lF, t, ROLL.lF);
+  rollKneeSpots(p, t);
   kv3(p, P.rK, t, ROLL.rK);
   v3(p, P.lK, 0.25, 0, 1);
   p[P.rFy] = p[P.lFy] = 0;
@@ -1892,13 +1955,75 @@ function rollPose(p, A) {
     to3(p, P.lF, E[3] - tx, ANK + up, E[5] - tz, push);
   }
   // knees to the chest through the tuck and the roll
-  const tuck = smoothstep(0.06, 0.15, t) * (1 - smoothstep(0.34, 0.42, t));
+  const RL = rollKneeMode() === 'a' ? ROLL_KNEE_RELEASE : ROLL_TUCK_OFF;
+  const off = 1 - smoothstep(RL[0], RL[1], t);
+  const tuck = smoothstep(0.06, 0.15, t) * off;
   bodyPointTo(p, P.rF, -0.12, -0.42, 0.2, tuck);
-  bodyPointTo(p, P.lF, 0.12, -0.4, 0.22, Math.max(tuck, 0.8 * smoothstep(0.04, 0.1, t) * (1 - smoothstep(0.34, 0.42, t))));
+  bodyPointTo(p, P.lF, 0.12, -0.4, 0.22, Math.max(tuck, 0.8 * smoothstep(0.04, 0.1, t) * off));
   to3(p, P.rK, -0.2, 0.5, 1, tuck);
   to3(p, P.lK, 0.2, 0.5, 1, tuck);
   p[P.footFlat] = lerp(0.9, 0, tuck);
+  rollLine(p, A, t);
   swordFromEntry(p, A, SWORD_ENTRY);
+}
+/** `?rollKnee=a` (settle.js, ADR-roll-knee): until the turn ends, the feet's kneel spots (model space) turn over
+ *  with him, rotated about his pivot by ROLL_KNEE_SHARE of the pitch still to come, so the tuck lets the feet go to the kneel BELOW
+ *  the hip; at the end of the turn (pitch 2π) the rotation is nothing and the spots are the ground's. */
+function rollKneeSpots(p, t, dst = p, ww = 1) {
+  if (rollKneeMode() !== 'a') return;
+  const w = smoothstep(ROLL_KNEE_AT[0], ROLL_KNEE_AT[1], t) * ww * ROLL_KNEE_SHARE;
+  const d = Math.min(0, p[P.pitch] - TAU) * w; // (only the turn still to come: `?rollTurn=b` rolls on past upright)
+  if (!(Math.abs(d) > 1e-5)) return;
+  _eul.set(d, p[P.yaw], 0, 'YXZ');
+  const ox = p[P.bodyX], oy = DIM.pivot + p[P.bodyY], oz = p[P.bodyZ], cy = Math.cos(p[P.yaw]), sy = Math.sin(p[P.yaw]);
+  // (dst: the roll's own feet, or the run's laid over the roll's tail, ?rollRun=, turned by the roll's pitch)
+  p = dst;
+  for (const i of RK_FEET) {
+    // into his yaw frame, turned by d about his x axis there, and back (_eul: yaw then the turn)
+    const x = p[i] - ox, z = p[i + 2] - oz;
+    _bv.set(x * cy - z * sy, p[i + 1] - oy, x * sy + z * cy).applyEuler(_eul);
+    p[i] = _bv.x + ox;
+    p[i + 1] = _bv.y + oy;
+    p[i + 2] = _bv.z + oz;
+  }
+}
+const RK_FEET = [P.rF, P.lF];
+/** The roll's body pitch at t. `?rollTurn=a|b` (settle.js, ADR-roll-turn): from the first knot the keys' last span (the
+ *  fastest, 20 rad/s, straight into upright at 0.44 s, where it stopped dead) is a Hermite curve through the knots,
+ *  its rate at the first knot the keys' own, so the launch and the ball are today's. */
+function rollPitch(t) {
+  const K = ROLL_TURN[rollTurnMode()];
+  if (!K || !(t > K[0][0])) return lin(t, ROLL.pitch);
+  for (let j = 1; j < K.length; j++) {
+    const b = K[j];
+    if (t > b[0]) continue;
+    const a = K[j - 1], D = b[0] - a[0], u = (t - a[0]) / D, u2 = u * u, u3 = u2 * u;
+    return (2 * u3 - 3 * u2 + 1) * a[1] + (u3 - 2 * u2 + u) * a[2] * D + (-2 * u3 + 3 * u2) * b[1] + (u3 - u2) * b[2] * D;
+  }
+  return K[K.length - 1][1];
+}
+const ROLL_TUCK_OFF = [0.34, 0.42]; // the tuck lets go (the roll before `?rollKnee=a`)
+/** `?rollRise=a|b` (settle.js, ADR-308): from the end of the turn the blade stops turning over with him and keeps
+ *  its line in his upright frame, eased from the roll's own direction at ROLL_LINE.at onto the landing line; the
+ *  flat goes with it. The keys' path is handed over smoothly (rollLineK), so the launch and the ball are today's. */
+const RL_NOW = [0, 0, 0], RL_AT = [0, 0, 0], RL_F = [0, 0, 0], RL_SCR = new Float32Array(3);
+function rollLine(p, A, t) {
+  const m = rollRiseMode();
+  if (m === 'today' || A.freeHand !== true) return;
+  const K = rollLineK(t);
+  if (!(K > 0)) return;
+  const L = ROLL_LINE[m], pitch = p[P.pitch];
+  bodyToUpright(RL_NOW, p[P.swD], p[P.swD + 1], p[P.swD + 2], pitch);
+  bodyToUpright(RL_F, p[P.swF], p[P.swF + 1], p[P.swF + 2], pitch);
+  // the roll's own direction at `at` (a constant of the keys)
+  kdir(RL_SCR, 0, ROLL_LINE.at, ROLL.sw);
+  bodyToUpright(RL_AT, RL_SCR[0], RL_SCR[1], RL_SCR[2], rollPitch(ROLL_LINE.at));
+  dirLerp(RL_SCR, 0, RL_AT[0], RL_AT[1], RL_AT[2], L[0], L[1], L[2], rollLineU(t));
+  dirLerp(RL_SCR, 0, RL_NOW[0], RL_NOW[1], RL_NOW[2], RL_SCR[0], RL_SCR[1], RL_SCR[2], K);
+  uprightToBody(p, P.swD, RL_SCR[0], RL_SCR[1], RL_SCR[2], pitch);
+  // the flat: up off the grass, as it is once he is upright (0.2, 1, 0.2)
+  dirLerp(RL_SCR, 0, RL_F[0], RL_F[1], RL_F[2], 0.2, 1, 0.2, K);
+  uprightToBody(p, P.swF, RL_SCR[0], RL_SCR[1], RL_SCR[2], pitch);
 }
 /** Backstep (0.4 s): a short crouched hop backward. The feet push off the grass (held on their
  *  spots for the first frames while the root moves), fly with the knees up, and land a little
@@ -2216,6 +2341,9 @@ function deathPose(p, A) {
 // The deflect (parry clip) snaps the blade into the blow on alternating sides (player.deflect.side)
 // with a small rock back and is back in the guard by ~0.17 s; between parries in rhythm the
 // walking clips keep the guard up (player.guardHold).
+// the channels a parry's arrival (HeroAnimator.arrive) leaves to the clip: the feet, the knees' poles, the flat
+const ARRIVE_KEEP = [P.rF, P.rF + 1, P.rF + 2, P.lF, P.lF + 1, P.lF + 2, P.rK, P.rK + 1, P.rK + 2, P.lK, P.lK + 1, P.lK + 2, P.footFlat, P.rFy, P.lFy, P.rFf, P.lFf];
+const ARRIVE_LEGS = new Float32Array(ARRIVE_KEEP.length);
 const PLN = { VANISH: 0, HANG: 1, DIVE: 2, RIDE: 3, FLIP: 4, LAND: 5 }; // = player.js PL
 const PL_FLIP_PITCH = [0, 0, 0.1, 0.22, 0.2, -0.35, 0.52, -3.2, 0.8, -5.75, 0.94, -6.283185307179586, 1, -6.283185307179586];
 const SCR_GUARD = new Float32Array(N);
@@ -2398,6 +2526,8 @@ function plungePose(p, A) {
 // the cross ward's body (blockPose's `?guard=ward`): a deflect's snap is posed from it (below)
 const WARD_BODY = [P.bodyX, 0, P.bodyY, -0.17, P.bodyZ, -0.02, P.pelvX, 0, P.pelvY, -0.36, P.pelvZ, 0, P.spX, 0.2, P.spY, -0.12, P.spZ, 0, P.hdX, -0.03, P.hdY, 0.42];
 function deflectPose(p, A) {
+  const K = A.freeHand === true && A.player?.deflect?.knock ? parryMoveDef() : null; // (?parryMove: the hero's parry, b by default; a duelist's animator, a trade clash and ?parryMove=old keep the pose below)
+  if (K) return deflectKnock(p, A, K);
   blockPose(p, A);
   const t = A.t, D = A.player?.deflect;
   const n = fin(D?.n, 1), side = D?.side < 0 ? -1 : 1;
@@ -2466,6 +2596,99 @@ function deflectPose(p, A) {
   p[P.hdX] -= 0.08 * push;
 }
 
+/** ?parryMove=a|b (parryMove.js, the numbers `K`; b is the default): the deflect as a KNOCK. The contact is deflectPose's on the
+ *  blow's side (the blade on his steel, raised for a blow from above, hung for a low cut, the grip nudged onto
+ *  the crossing), but met out in front (player.js asks parryContact about a point ahead of the chest) and with
+ *  the chest leaning into it, not rocked back. Once the freeze lets go (t > 0) the blade drives the blow off:
+ *  the hand out to the blow's side and ahead, the point thrown wide, the chest and hips turning with it (b: a
+ *  step in behind it, the free hand pushed out); fast out, a beat held, then home to the guard by K.back[1]
+ *  (the parry's end, TUNE.parryDur). Every phase goes forward or out; nothing in it rocks back. */
+function deflectKnock(p, A, K) {
+  blockPose(p, A);
+  const t = A.t, D = A.player?.deflect;
+  const n = fin(D?.n, 1), side = D?.side < 0 ? -1 : 1;
+  const f = 1 - smoothstep(K.back[0], K.back[1], t); // the contact and the knock, then home
+  // the knock, fast out of the contact (ease-out); the hips start it, the chest K.lead / 2 later, the hand and the
+  // blade K.lead later (the wave runs hips → chest → hand → point, ANIMATION.md §3)
+  const knock = (d) => (t > d ? easeOutCubic(clamp((t - d) / K.out, 0, 1)) : 0) * f;
+  const k = knock(K.lead);
+  const s = clamp(0.85 + 0.06 * (n - 1), 0.85, 1.15) * (D?.perfect ? K.perfect : 1);
+  if (guardMode() === 'ref' && f > 0) {
+    // (the snap is posed from the cross ward's body, as today's: its blade aims were made from it)
+    for (let i = 0; i < WARD_BODY.length; i += 2) p[WARD_BODY[i]] += (WARD_BODY[i + 1] - p[WARD_BODY[i]]) * f;
+  }
+  // the contact: today's pose on the blow's side
+  if (side > 0) {
+    dirTo(p, P.swD, -0.55, 0.8, 0.5, f);
+    to3(p, P.rH, -0.05, -0.08, 0.4, f);
+    p[P.spY] -= 0.4 * f * Math.min(s, 1);
+    p[P.pelvY] -= 0.15 * f * Math.min(s, 1);
+    p[P.hdY] += 0.3 * f;
+  } else {
+    dirTo(p, P.swD, 0.62, 0.72, 0.36, f);
+    to3(p, P.rH, 0.24, -0.04, 0.42, f);
+    p[P.spY] += 0.3 * f * Math.min(s, 1);
+    p[P.pelvY] += 0.1 * f * Math.min(s, 1);
+    p[P.hdY] -= 0.2 * f;
+  }
+  const hi = fin(D?.high), up = clamp(hi, 0, 1), lo = clamp(-hi, 0, 1), mid = 1 - up - lo;
+  const h = up * f;
+  if (h > 0.001) {
+    dirTo(p, P.swD, 0.9, 0.3, 0.3, h);
+    to3(p, P.rH, -0.14, 0.2, 0.34, h);
+    p[P.spX] -= 0.1 * h;
+    p[P.hdX] -= 0.12 * h;
+    p[P.bodyY] -= 0.04 * h;
+  }
+  const l0 = lo * f;
+  if (l0 > 0.001) {
+    dirTo(p, P.swD, side > 0 ? -0.5 : 0.55, -0.78, 0.38, l0);
+    to3(p, P.rH, side > 0 ? -0.12 : 0.2, -0.06, 0.4, l0);
+    p[P.bodyY] -= 0.06 * l0;
+    p[P.spX] += 0.1 * l0;
+  }
+  // the nudge onto the blow's steel, held through the knock (the knock starts ON the crossing)
+  const nx = fin(D?.nx) * f, ny = fin(D?.ny) * f, nz = fin(D?.nz) * f;
+  // the knock: the hand out to the blow's side (x: his left is +, the blow's side is −side), up or down with
+  // the blow's height, and ahead; the point thrown out wide the same way
+  const kh = k * s;
+  let x = p[P.rH] + nx - side * K.hand[0] * kh;
+  let y = p[P.rH + 1] + ny + (K.hand[1] * mid + K.handHigh * up + K.handLow * lo) * kh;
+  let z = p[P.rH + 2] + nz + K.hand[2] * kh;
+  const L = Math.hypot(x, y, z), R = 0.55 + 0.08 * k; // (inside the arm's reach; the knock may straighten it)
+  if (L > R) {
+    x *= R / L;
+    y *= R / L;
+    z *= R / L;
+  }
+  v3(p, P.rH, x, y, z);
+  dirTo(p, P.swD, -side * K.dir[0], K.dir[1] * mid + K.dirHigh * up + K.dirLow * lo, K.dir[2], k * K.turn);
+  to3(p, P.swF, 0, 0.3, 1, f);
+  // the chest and hips turn with the blade (today's contact turn is toward the blow's side: more of it), ahead of it
+  const kp = knock(0) * s, kc = knock(K.lead * 0.5) * s;
+  p[P.spY] -= side * K.twist * kc;
+  p[P.pelvY] -= side * K.twist * 0.4 * kp;
+  p[P.hdY] += side * K.twist * 0.3 * kc; // (the eyes stay on him)
+  // the weight INTO the blow: leaning in at the contact, the body in through the knock
+  p[P.spX] += K.lean * f * s - 0.05 * f;
+  p[P.bodyZ] += K.in * Math.max(k, 0.4 * f);
+  p[P.hdX] -= 0.04 * f;
+  // the free hand: off the grip, the fingers at the foe (today), or pushed out for balance (b)
+  const fh = f * (1 - h);
+  if (K.free) {
+    to3(p, P.lH, K.free[0], K.free[1], K.free[2], fh * Math.max(0.5, k));
+    palmBraced(p, fh * k);
+  } else to3(p, P.lH, side > 0 ? 0.22 : 0.3, -0.32, side > 0 ? 0.02 : -0.05, fh);
+  to3(p, P.lD, LD_FOE[0], LD_FOE[1], LD_FOE[2], fh);
+  // b: the step in behind it, the lead foot forward (the pushback slides him back meanwhile)
+  if (K.step > 0) {
+    const st = K.step * k;
+    if (p[P.lF + 2] >= p[P.rF + 2]) p[P.lF + 2] += st;
+    else p[P.rF + 2] += st;
+    p[P.bodyY] -= 0.03 * k;
+  }
+}
+
 /** Blades locked (player.js startBladeLock): both hands on the grip, driven forward at chest height,
  *  the blade standing up and across to his left so it crosses the other's between them; he leans his
  *  weight into it, the arms shake with the strain, and every press of the push (A.recoil) shoves the
@@ -2522,7 +2745,11 @@ function bouncePose(p, A) {
  *  between taps instead of dropping to the low ready guard and back for every blow. */
 function locoGuard(p, A) {
   loco(p, A);
-  swordFromEntry(p, A, LOCO_SETTLE, false); // the blade settles into the stance (a roll's end, a guard let down)
+  // the blade settles into the stance (a roll's end, a guard let down); out of a roll with `?rollRise=a|b`
+  // (settle.js) the sword hand comes with it, over the same time: the two rise together into the hold
+  const rise = A.fromKey === 'roll' && A.freeHand === true && rollRiseMode() !== 'today';
+  // (out of a roll that already ran into the stride, `?rollRun=a|b`: the blade is the run's already, nothing to settle)
+  if (!(A.fromKey === 'roll' && A.rrEntry > 0.5)) swordFromEntry(p, A, rise ? ROLL_RISE_SETTLE : LOCO_SETTLE, rise);
   idleLife(p, A);
   const g = clamp(fin(A.player?.guardHold), 0, 1);
   if (g < 0.001) return;
@@ -2618,6 +2845,7 @@ function flurryPose(p, A) {
 const IDLE_LIFE = { after: 2.5, gap: [2.0, 4.5], fadeIn: 0.45, fadeOut: 0.55, cancel: 0.16 };
 const LEFT_FROM_RIGHT = -(DIM.shoulder[0] + DIM.gripShoulder[0]); // a sword-hand offset → the same point as a free-hand offset (x)
 const _fw = new THREE.Vector3(), _fa = new THREE.Vector3(), _fb = new THREE.Vector3();
+const _fy = new THREE.Vector3(), _fp = new THREE.Vector3(), _fz = new THREE.Vector3(0, 0, 1), _fq = new THREE.Quaternion(); // (the fairy seen, the toss)
 /** Turn the flat normal p[swF] about the blade p[swD] to angle `a` from its upward-facing side. */
 function flatTurn(p, a, w) {
   _fw.set(p[P.swD], p[P.swD + 1], p[P.swD + 2]).normalize();
@@ -2737,13 +2965,69 @@ const FIGHT_LIST_REF = FIGHT_ACTS_REF.map(withP);
 const FLICK_LIST = [withP(COMBO_FLICK)];
 /** The list an idle action's index refers to (A.fidget.pool: 0 the old ones, 1 at ease, 2 the fight, 3 the
  *  flick after the chain; of the mode drawn now: _idleLife cuts an action when the mode changes under it). */
-const actList = (pool) => (pool === 1 ? (idlesRef() ? EASE_LIST_REF : EASE_LIST) : pool === 2 ? (idlesRef() ? FIGHT_LIST_REF : FIGHT_LIST) : pool === 3 ? FLICK_LIST : FIDGETS);
+const actList = (pool) => (pool === 1 ? easeList() : pool === 2 ? (idlesRef() ? FIGHT_LIST_REF : FIGHT_LIST) : pool === 3 ? FLICK_LIST : FIDGETS);
+// the antics on (antics.js, `?antics=`): after the at-ease list of the mode drawn now; rebuilt only when the set or
+// the mode changes (never a frame's allocation)
+const EASE_ANT = { key: null, ref: null, list: null };
+function easeList() {
+  const base = idlesRef() ? EASE_LIST_REF : EASE_LIST, key = anticsKey();
+  if (!key) return base;
+  if (EASE_ANT.key !== key || EASE_ANT.ref !== base) {
+    EASE_ANT.key = key;
+    EASE_ANT.ref = base;
+    EASE_ANT.list = [...base, ...anticsList().map(withP)];
+  }
+  return EASE_ANT.list;
+}
 /** The current idle action's layer (A.fidget, timed in HeroAnimator._idleLife). */
 function idleLife(p, A) {
   const F = A.fidget;
   if (!F || F.k < 0 || !(F.w > 0.001)) return;
   const D = actList(F.pool)[F.k];
   if (D) D.fn(p, A, clamp(F.t / D.dur, 0, 1), F.w);
+}
+
+/** On-foot jump over a low sweep: knees tucked up cleanly, blade ready to the side. */
+function jumpPose(p, A) {
+  const t = A.t;
+  guard(p, A);
+  const air = smoothstep(0, 0.06, t) * (1 - smoothstep(0.42, 0.54, t));
+  const tuck = Math.sin(Math.PI * clamp((t - 0.03) / 0.44, 0, 1));
+  p[P.pitch] += 0.14 * air;
+  p[P.spX] = lerp(p[P.spX], 0.18, air);
+  p[P.hdX] = lerp(p[P.hdX], -0.1, air);
+  p[P.bodyY] = lerp(p[P.bodyY], -0.05, 1 - air) + 0.04 * tuck;
+  to3(p, P.rF, -0.15, ANK + 0.34 * tuck, -0.18 * air, air);
+  to3(p, P.lF, 0.16, ANK + 0.42 * tuck, 0.14 * air, air);
+  to3(p, P.rK, -0.22, 0.35, 1, air);
+  to3(p, P.lK, 0.24, 0.45, 1, air);
+  p[P.footFlat] = lerp(p[P.footFlat], 0.25, air);
+  dirTo(p, P.swD, 0.35, -0.15, 0.92, air);
+  to3(p, P.rH, 0.22, -0.12, 0.24, air);
+  to3(p, P.lH, -0.26, 0.05, 0.22, air);
+  to3(p, P.lD, -0.5, -0.45, 0.65, air);
+  swordFromEntry(p, A, SWORD_ENTRY);
+}
+
+/** Aerial head-kick counter: lead foot snaps forward off a tucked rear knee, rebounding cleanly. */
+function jumpKickPose(p, A) {
+  const t = A.t;
+  guard(p, A);
+  const snap = smoothstep(0, 0.07, t) * (1 - smoothstep(0.24, 0.34, t));
+  const kick = smoothstep(0.03, 0.09, t) * (1 - smoothstep(0.2, 0.32, t));
+  p[P.pitch] -= 0.18 * kick;
+  p[P.spX] = lerp(p[P.spX], -0.22, kick);
+  p[P.spY] = lerp(p[P.spY], -0.28, kick);
+  p[P.hdX] = lerp(p[P.hdX], 0.24, kick);
+  to3(p, P.rF, 0.08, ANK + 0.32 * kick, 0.62 * kick, snap);
+  to3(p, P.rK, 0.08, 0.15, 1, snap);
+  to3(p, P.lF, -0.16, ANK + 0.44 * snap, -0.22 * snap, snap);
+  to3(p, P.lK, -0.22, 0.4, 1, snap);
+  p[P.footFlat] = lerp(p[P.footFlat], 0.2, snap);
+  dirTo(p, P.swD, 0.55, 0.3, -0.78, snap);
+  to3(p, P.rH, 0.28, -0.05, -0.12, snap);
+  to3(p, P.lH, -0.24, 0.22, 0.26, snap);
+  swordFromEntry(p, A, SWORD_ENTRY);
 }
 
 const POSES = {
@@ -2761,6 +3045,8 @@ const POSES = {
   roll: rollPose,
   backstep: backstepPose,
   lean: leanPose,
+  jump: jumpPose,
+  jumpKick: jumpKickPose,
   heal: healPose,
   stagger: staggerPose,
   knockdown: knockdownPose,
@@ -2973,6 +3259,15 @@ const _shR = new THREE.Vector3(), _shO = new THREE.Vector3(), _shQ = new THREE.V
 const LOCK_REACH = 0.98;
 const _hG = new THREE.Vector3(), _hd = new THREE.Vector3(), _hn = new THREE.Vector3(), _hy = new THREE.Vector3(), _hp = new THREE.Vector3();
 const _hz = new THREE.Vector3(), _hq1 = new THREE.Quaternion(), _hq2 = new THREE.Quaternion(), _hqs = new THREE.Quaternion();
+// THE BOSSES' FREE WRIST (a duelist's animator with opts.freeWrist; ADR-311): the loose hand hangs on arms.L.wrist and
+// is turned by the hero's wrist (_wristL, its range and spring) from a rule, not from keys. The fingertips (BOSS_TIP m
+// past the wrist) stay BOSS_CLEAR m outside the ribs' outline (TORSO_R, from BOSS_SPAN[0] above the shoulder to
+// BOSS_SPAN[1] below it, so the hips too): a forearm aimed at the body turns the fingers out along it, not into it
+// ('a' and 'b'). 'b' also cocks a raised hand toward the foe: by how far the forearm points up (BOSS_RAISE, its y in
+// the chest's axes), the fingers turn from the forearm's line toward BOSS_AIM (body axes: ahead and a little up).
+const BOSS_TIP = 0.11, BOSS_CLEAR = 0.02, BOSS_SPAN = [0.05, 0.7], BOSS_RAISE = [-0.15, 0.75], BOSS_AIM = [0, 0.45, 1], BOSS_COCK = 0.85;
+const _wvQ = new THREE.Quaternion(), _wvE = new THREE.Vector3(); // (_waveDrive)
+const _bwE = new THREE.Vector3(), _bwW = new THREE.Vector3(), _bwF = new THREE.Vector3(), _bwT = new THREE.Vector3(), _bwA = new THREE.Vector3();
 // the cloak in the charge's updraft: extra outward flare (tan) at full charge of a sheet on his
 // right, the sword side, where the drawn-back blade and arms are; [1] of it for one on his left.
 // Off (Session 14 follow-up, owner: "the back cape is too floaty now and makes the character look
@@ -3012,6 +3307,8 @@ const HAIR_DRAG = 0.06;
 /** the living world's wind on the locks: m/s of air → tip displacement (as HAIR_DRAG does his own speed) */
 const HAIR_WIND = 0.06;
 const _hw = new THREE.Vector3(), _hwRec = { x: 0, z: 0, k: 0, alarm: 0 };
+const _p4Wind = new THREE.Vector3(), _p4Q = new THREE.Quaternion();
+const _p4Ang = { rx: 0, rz: 0 }, _p4Tip = new THREE.Vector3(), _p4Rest = new THREE.Vector3();
 
 // hair cluster springs (rotation vector, head space)
 const HAIR_K = 170, HAIR_C = 13, HAIR_MAX = 0.4;
@@ -3037,6 +3334,9 @@ export class HeroAnimator {
   constructor(rig, player, poses = null, opts = {}) {
     // (before reset(): it poses the rig once)
     this.freeHand = !!(opts?.freeHand && rig.arms?.L?.wrist);
+    /** () => '0' | 'a' | 'b' (read live: the boss's ?freeWrist), or null: a duelist's free wrist (ADR-311,
+     *  _bossWrist; BOSS_TIP above). Never with freeHand (the hero's wrist is keyed). '0': rigid, as before. */
+    this.freeWrist = !this.freeHand && rig.arms?.L?.wrist && typeof opts?.freeWrist === 'function' ? opts.freeWrist : null;
     /** [where the arm's reach starts to give, the most it opens] as fractions of its length, or null
      *  for ARM_SOFT (an elbow of ~130° at a full stretch; the hero's arms take HERO_SOFT). A boss whose
      *  blows are his fists sets it (ADR-162). */
@@ -3050,8 +3350,8 @@ export class HeroAnimator {
     /** With liftEase: a foot the clip lifts while the foot planner is still STEPPING it (mode 1: a root
      *  that closes in left it behind) eases from where it is drawn too, not only a planted one (Wen Yao's
      *  Hand to Hand jab: it jumped 0.43 m in a frame; ADR-249). Off: as before (a stepping foot is the
-     *  clip's at once). */
-    this.liftFromStep = !!opts?.liftFromStep;
+     *  clip's at once). A function: read live (a duelist's ?bossMotion, ADR-302). */
+    this.liftFromStep = typeof opts?.liftFromStep === 'function' ? opts.liftFromStep : opts?.liftFromStep ? () => true : null;
     /** [from, to, add, lift0, lift1] or null: a boss whose kicks land with the leg straight (Xin Yi,
      *  ADR-221; _leg). A lifted foot asked for past `from` of the leg's length is carried out, by up to
      *  `add` of it at `to`, so the leg reaches its full length at a kick's extension. */
@@ -3082,6 +3382,7 @@ export class HeroAnimator {
     this.sprintW = 0;
     this.swordW = 0;
     this.fightW = 0; // 0 at ease … 1 the fight stance (stand(), stances.js)
+    this.inFight = false; // locked on or in a boss fight (the stance block in update)
     this.speed = 0;
     this.phase = 0;
     this.mx = 0;
@@ -3097,6 +3398,22 @@ export class HeroAnimator {
     // the elbows' last directions off their shoulder → hand lines (chest space; _elbow), this frame's dt
     this.elbowR = { v: new THREE.Vector3(), ok: false };
     this.elbowL = { v: new THREE.Vector3(), ok: false };
+    // (a duelist's grip, ADR-302: the side of the blade its sword forearm was turned to last frame, chest
+    // space, and the most that side turns, rad/s; 0 = at once, as before)
+    this.gripSide = { v: new THREE.Vector3(), ok: false };
+    this.gripRate = 0;
+    // (a duelist's elbows, ADR-302: rad, the furthest ahead of his side an elbow may point while its upper arm
+    // hangs below the shoulder; 0 = no limit, as before)
+    this.elbowAhead = 0;
+    // (a duelist's neck, ADR-302: rad, the most the head turns on the chest, and the head's turn as drawn last
+    // frame; 0 = no limit, as before)
+    this.neckMax = 0;
+    this.neckYaw = { v: 0, ok: false };
+    // (a duelist's knees, ADR-302: rad/s, the most a knee swings round its hip → ankle line, and each knee's
+    // side last frame (pelvis space); 0 = at once, as before)
+    this.kneeRate = 0;
+    this.kneeR = { v: new THREE.Vector3(), ok: false };
+    this.kneeL = { v: new THREE.Vector3(), ok: false };
     this.frameDt = 0;
     this.updraft = 0; // the charge's updraft on the coat and hair (0..1, eased)
     // idle life: the action playing (k = FIDGETS index, -1 none), its time, weight, whether it was
@@ -3126,8 +3443,23 @@ export class HeroAnimator {
     this.speedS = 0; // the speed through a critically damped spring (posture terms; no kinks)
     this.speedSV = 0;
     this.backW = 0; // 0..1 eased: moving backward relative to the facing (the blade guards forward)
-    this.wantOK = false; // FEET_WANT holds this frame's wanted feet (the planner ran)
+    this.wantOK = false; // feetWant holds this frame's wanted feet (the planner ran)
+    // the foot planner's [x, y, z, yaw] the clip wants, right then left: this animator's own (ADR-308: one array
+    // shared by every animator handed a clip switch the feet another figure had wanted last, the Ash Disciple's
+    // for the hero, and the cross-fade's first frame stepped a foot that stood where it should)
+    this.feetWant = new Float32Array(8);
     this.fadeMem = { d: 0, ok: false }; // the cross-fade's blade sweep (see dirLerp)
+    // the parry's contact reached over a few REAL frames of its freeze (arrive(); ?parryMove=a|b)
+    this.arriveFrom = new Float32Array(N);
+    this.arriveMem = { d: 0, ok: false };
+    this.arriveT = this.arriveDur = 0;
+    // the roll's hand-over to the run (?rollRun=a|b, rollRun.js; _rollRun): the run's share of the roll's pose now
+    // (rrK), how much the stick asks for it (rrHold, -1 until the roll's first frame), the gait re-phased once
+    // (rrPhased), the run's share as the loco clip took over (rrEntry), the planner's mid-stride pick-up (rrFeet)
+    this.rrK = this.rrEntry = 0;
+    this.rrHold = -1;
+    this.rrPhased = this.rrFeet = false;
+    this.rrMem = { d: 0, ok: false };
     this.accF = 0;
     this.accS = 0;
     this.bank = 0;
@@ -3138,6 +3470,7 @@ export class HeroAnimator {
     this.visYawV = 0;
     this.cycOn = false;
     this._pv = { x: 0, z: 0, h: 0, init: false };
+    this._teleports = 0;
     // foot planner (see _feet): per foot { init, lock, wx, wz, wyaw, mode, s, dur, lx, ly, lz, lyaw, cx, cz, cyaw, prevU }
     this.feet = [0, 1].map(() => ({ init: false, lock: false, hold: false, wx: 0, wz: 0, wyaw: 0, mode: 0, s: 1, dur: 0.2, lift: 0, lx: 0, ly: ANK, lz: 0, lyaw: 0, cx: 0, cz: 0, cyaw: 0, prevU: 0, ox: 0, oy: ANK, oz: 0, oyaw: 0 }));
     // root travel since the current clip started (model space, drawn scale) and per-clip marks of
@@ -3195,6 +3528,8 @@ export class HeroAnimator {
       { joint: rig.spine, x: 0, y: 0.06, z: 0, r: 0.11 },
       { joint: rig.pelvis, x: 0, y: -0.02, z: 0, r: 0.13 },
     ];
+    // ?joins=a (joins.js, ADR-hero-joins): the hero's joins as an inertial offset instead of the cross-fade
+    this.joins = this.freeHand ? new Joins(N, P.swD, ANGLES, dirPath) : null;
     this.reset();
   }
 
@@ -3228,6 +3563,9 @@ export class HeroAnimator {
     // the foot that steps in an attack: the one further back along his facing (lungeFeet; a clip's
     // `bx` is toward it; the way home draws it back)
     this.stepL = E[5] <= E[2];
+    // (a hit of the light chain that keeps its front foot, lightStep.js `?atkFeet=`: the foot in FRONT steps on and
+    // the rear one follows)
+    if (atkFeetKeep(this.player?.atk?.def)) this.stepL = E[5] > E[2];
     this.leadK = 1;
     this.coilHold = 0;
     this.follow.on = -1;
@@ -3245,7 +3583,7 @@ export class HeroAnimator {
       // the foot planner keeps running across this switch and re-applies its corrections (planted
       // spots, swing offsets) to whatever the clip wants: fade from what the old clip WANTED, not
       // from its corrected output, or a swinging foot gets its offset twice (a one-frame jump)
-      const W = FEET_WANT, F = this.from;
+      const W = this.feetWant, F = this.from;
       F[P.rF] = W[0];
       F[P.rF + 1] = W[1];
       F[P.rF + 2] = W[2];
@@ -3255,12 +3593,90 @@ export class HeroAnimator {
       F[P.lF + 2] = W[6];
       F[P.lFy] = W[7];
     }
+    this.fromKey = this.key; // (the clip this one cross-fades out of: locoGuard's rise out of a roll)
     this.key = key;
     if (key === 'attack') this._pickVariant();
     this.fadeMem.ok = false; // the new fade picks its own way round
     this.blendT = 0;
     this.blendDur = blend > 0 ? Math.max(1e-3, blend) : 0;
     this.easeOut = easeOut;
+    this.arriveDur = 0; // (a new clip ends a parry's arrival)
+    // (?rollRun=a|b: the run already in the roll's pose takes over with what is left of the cross-fade: none
+    // when it was all in, the stride going on from the frame before; the planner picks the feet up mid-stride)
+    this.rrEntry = key === 'loco' && this.fromKey === 'roll' ? clamp(fin(this.rrK), 0, 1) : 0;
+    this.rrFeet = this.rrEntry > 0.5;
+    if (this.rrEntry > 0) this.blendDur = this.rrEntry >= 0.999 ? 0 : this.blendDur * (1 - this.rrEntry);
+    this.rrK = 0;
+    if (this.joins) this.joins.start(this.blendDur, joinsTune()); // ?joins=a (joins.js)
+    if (key === 'roll') {
+      this.rrHold = -1;
+      this.rrPhased = false;
+      this.rrMem.ok = false;
+    }
+  }
+
+  /** `?rollRun=a|b` (rollRun.js): with the stick held, the run's own pose comes in over the roll's tail (the
+   *  gait re-phased once as it begins, the left foot landing as it is half in), so the hand-over at the input
+   *  lock finds him running. On this.target after the roll's pose; the roll's angles are wrapped first (its
+   *  pitch ends at 2π). Writes rrK. */
+  _rollRun(dt) {
+    const R = this.freeHand === true ? rollRunTune() : null;
+    const pl = this.player;
+    if (!R || pl.rollBack || pl.rollLean) {
+      this.rrK = 0;
+      return;
+    }
+    const t = this.t;
+    const s = smoothstep(R.t0, R.t1, t);
+    const want = fin(pl.intent?.len) > 0.1 ? 1 : 0;
+    // (once the run is well in, `commit`, a stick let go keeps it: he comes to a stop out of the run, as from any
+    // run; easing back to the kneel there dipped him up and down again)
+    if (this.rrHold < 0) this.rrHold = want;
+    else if (want || s < R.commit) this.rrHold = damp(this.rrHold, want, R.rate, dt);
+    if (!this.rrPhased && t >= R.t0) {
+      this.rrPhased = true;
+      if (this.rrHold > 0.5) this.phase = Math.floor(this.phase) + R.ph;
+    }
+    const k = s * clamp(this.rrHold, 0, 1);
+    this.rrK = k;
+    if (!(k > 1e-4)) return;
+    const T = this.target;
+    this.poses.loco(SCR_RR, this);
+    // (?rollKnee=a: the run's feet are spots on the ground too. The blended body keeps (1 - k) of the roll's turn
+    // still to come, so both sets of feet are turned by that much: the roll's back by k of the turn they were
+    // given, the run's by (1 - k) of it; blended after, the feet sit where the blended body's legs reach)
+    rollKneeSpots(T, t, T, -k);
+    rollKneeSpots(T, t, SCR_RR, 1 - k);
+    for (const i of ANGLES) T[i] = wrapAngle(T[i]);
+    blend(T, T, SCR_RR, k, this.rrMem);
+  }
+
+  /**
+   * The parry's contact pose (just posed, blend 0: player.js _meetBlade) reached from the pose before it
+   * (this.from, which play() kept) over `dur` s of REAL time, shown `u0` of the way now (?parryMove=a|b,
+   * parryMove.js). The parry's freeze holds the game clock, so a game-time fade would freeze at its start;
+   * this one runs through the freeze, a stroke onto the blow in even steps instead of a one-frame jump.
+   * The contact (where the blades meet, the sparks, deflect.gap) is the pose it arrives at. 0: off.
+   * (Arms it only: the caller poses the frame again, update(0), so the feet planner runs on it too.)
+   */
+  arrive(dur, u0 = 0) {
+    this.arriveDur = 0;
+    if (!(dur > 0)) return;
+    this.arriveFrom.set(this.from);
+    this.arriveMem.ok = false;
+    this.arriveDur = dur;
+    this.arriveT = clamp(fin(u0), 0, 1) * dur;
+  }
+
+  /** (update: the arrival's clock on by `rd` real s, then its share of this frame; the legs stay the clip's:
+   *  the pose before was a walking clip's WANTED feet (play(): FEET_WANT), not where they stand) */
+  _arriveMix(rd) {
+    if (!(this.arriveT < this.arriveDur)) return;
+    this.arriveT += rd;
+    const c = this.cur, K = ARRIVE_KEEP;
+    for (let i = 0; i < K.length; i++) ARRIVE_LEGS[i] = c[K[i]];
+    blend(c, this.arriveFrom, c, clamp(this.arriveT / this.arriveDur, 0, 1), this.arriveMem);
+    for (let i = 0; i < K.length; i++) c[K[i]] = ARRIVE_LEGS[i];
   }
 
   reset() {
@@ -3270,6 +3686,7 @@ export class HeroAnimator {
     this.sprintW = 0;
     this.swordW = 0;
     this.fightW = 0; // 0 at ease … 1 the fight stance (stand(), stances.js)
+    this.inFight = false; // locked on or in a boss fight (the stance block in update)
     this.speed = 0;
     this.speedS = this.speedSV = 0;
     this.backW = 0;
@@ -3315,6 +3732,7 @@ export class HeroAnimator {
     this.from.set(this.cur);
     this.target.set(this.cur);
     this.blendT = this.blendDur = 1;
+    this.joins?.reset();
     for (const st of this.coatState) {
       for (const c of st) c.x = c.vx = c.z = c.vz = 0;
     }
@@ -3326,6 +3744,7 @@ export class HeroAnimator {
       for (const c of st.segs) c.x = c.vx = c.z = c.vz = 0;
       st.vel.set(0, 0, 0);
       st.side.fill(0);
+      if (st.vChain) st.vChain.init = false;
     }
     this.streamInit = false;
     for (const v of this.coatVel) v.set(0, 0, 0);
@@ -3333,6 +3752,7 @@ export class HeroAnimator {
       h.r.set(0, 0, 0);
       h.v.set(0, 0, 0);
       h.vel.set(0, 0, 0);
+      if (h.vChain) h.vChain.init = false;
     }
     this.coatInit = false;
     this.hairInit = false;
@@ -3348,9 +3768,17 @@ export class HeroAnimator {
   /** The body jumped (Ghostep / teleport): forget the last positions so cloth and hair don't
    *  read the jump as a huge velocity. */
   teleported() {
+    this._teleports = (this._teleports ?? 0) + 1;
+    this._wasClipFeet = false;
     this.coatInit = false;
     this.hairInit = false;
     this.streamInit = false;
+    for (const st of this.streamState) {
+      if (st.vChain) st.vChain.init = false;
+    }
+    for (const h of this.hairState) {
+      if (h.vChain) h.vChain.init = false;
+    }
     this._pv.init = false;
     this.visYaw = fin(this.player.yaw);
     this.visYawV = this.turnLag = 0;
@@ -3365,7 +3793,21 @@ export class HeroAnimator {
 
   /** Throw the coat panels outward (Ghostep reappear, guard break, the slam's impact). `rnd` (0..1
    *  noise) defaults to Math.random; new kicks pass this.noise so they leave the game's RNG alone. */
-  kickCoat(power = 1, rnd = Math.random) {
+  /** The cloak thrown OUT by a cut (lightStep.js `?cloakKick=`): its free sheets (the ones that follow none) swing out
+   *  from his back, the lower half the most, and sideways by `side` (+: toward his left), `k` × the look's numbers. */
+  kickCloak(k, side, L) {
+    if (!L || !(k > 0)) return;
+    const r = this.rig;
+    for (let i = 0; i < this.streamState.length; i++) {
+      const S = r.streamers?.[i], st = this.streamState[i];
+      if (!S || (S.follow != null && S.follow < i)) continue;
+      st.segs[0].vx -= k * L.out * 0.5;
+      st.segs[1].vx -= k * L.out;
+      st.segs[0].vz += k * L.side * side * 0.5;
+      st.segs[1].vz += k * L.side * side;
+    }
+  }
+  kickCoat(power = 1, rnd = Math.random, streams = true) {
     const k = clamp(fin(power), 0, 3);
     for (let i = 0; i < this.coatState.length; i++) {
       const st = this.coatState[i];
@@ -3377,13 +3819,17 @@ export class HeroAnimator {
         c.vz += k * (rnd() - 0.5) * 4;
       }
     }
+    // (`streams` false: the cloak left alone, the skirts flicked: lightStep.js `?comboCloak=`. The draws are still made,
+    // so the noise's sequence is the same either way)
     for (const st of this.streamState) {
-      st.segs[0].vx += k * (rnd() - 0.5) * 6;
-      st.segs[1].vx += k * (rnd() - 0.5) * 8;
+      const a = k * (rnd() - 0.5) * 6, b = k * (rnd() - 0.5) * 8;
+      if (!streams) continue;
+      st.segs[0].vx += a;
+      st.segs[1].vx += b;
     }
   }
 
-  update(dt) {
+  update(dt, updateWorld = true, visual = true) {
     const pl = this.player;
     this.frameDt = dt;
     this.time += dt;
@@ -3501,9 +3947,12 @@ export class HeroAnimator {
     {
       // which stance he stands in (stances.js): the fencer's guard while locked on or while a boss
       // fight is on (also without a lock: aiming with the mouse he never stands at ease beside a
-      // boss), else at ease. The Lab can hold either (player.debug.fightStance: true / false)
+      // boss), else at ease. The Lab can hold either (player.debug.fightStance: true / false). With
+      // the stance switch at 'ease' (the default, ADR-no-fight-stance) the game never takes the guard:
+      // he fights from the stand he keeps out of a fight
       const force = pl.debug?.fightStance;
-      const fight = typeof force === 'boolean' ? force : !!pl.lockOn || FIGHT_STATES.has(pl.game?.state);
+      this.inFight = !!pl.lockOn || FIGHT_STATES.has(pl.game?.state);
+      const fight = typeof force === 'boolean' ? force : stanceMode() === 'fight' && this.inFight;
       this.fightW = damp(fin(this.fightW), fight ? 1 : 0, FIGHT_EASE[fight ? 0 : 1], dt);
       this.weaponCategory = pl.weaponFx?._stats?.category ?? 'sword';
       this.weaponStyle = pl.weaponFx?._stats?.style ?? this.weaponCategory;
@@ -3513,13 +3962,18 @@ export class HeroAnimator {
     this.target[P.sd] = 0; // (only a one-handed swing's pose hangs the free hand: attackPose, offHand.js)
     this.poses[this.key](this.target, this);
     if (this.mounted) applyMountPose(this.target, this, this.key === 'attack' || this.key === 'heavy' || this.key === 'charge');
-    if (this.freeHand && !this.mounted) this._bearing(dt);
-    if (this.blendT < this.blendDur) {
+    if (this.key === 'roll') this._rollRun(dt);
+    if (this.freeHand) this._bearing(dt);
+    const JT = this.joins ? joinsTune() : null; // ?joins=a (joins.js): the inertial offset instead of the fade
+    if (JT && JT.kind !== 'dead' && this.joins.step(this.cur, this.from, this.target, dt, this.pathCh, JT)) {
+      if (this.blendT < this.blendDur) this.blendT += dt;
+    } else if (this.blendT < this.blendDur) {
       this.blendT += dt;
       const u = clamp(this.blendT / this.blendDur, 0, 1);
       // attack entries (easeOut) get there early and hold the coil, but start from rest: an
       // ease-out cubic jumped the blade a third of the way (~80° round the body) in its first frame
-      blend(this.cur, this.from, this.target, this.easeOut ? smoothstep(0, ENTRY_EASE, u) : u * u * (3 - 2 * u), this.fadeMem);
+      // (?joins=c, joins.js: from the start pose carried on at the speed it had, not frozen)
+      blend(this.cur, JT?.kind === 'dead' ? this.joins.carry(this.from, this.blendT, JT) : this.from, this.target, this.easeOut ? smoothstep(0, ENTRY_EASE, u) : u * u * (3 - 2 * u), this.fadeMem);
       if (this.pathCh) {
         // a windup path (light 1's loop, the slam's raise) already starts from the entry pose: the
         // channels it drives are final
@@ -3528,6 +3982,8 @@ export class HeroAnimator {
     } else {
       this.cur.set(this.target);
     }
+    if (this.arriveDur > 0) this._arriveMix(dt > 0 ? Math.max(dt, fin(this.player?.game?.realDt, dt)) : 0); // (real time: the freeze)
+    if (this.joins) this.joins.note(this.cur, dt, P.swD); // (joins.js: the pose and its speed for the next join)
     if (!this.mounted) this._feet(dt);
     if (this.freeHand) this._sideLinger(dt);
     for (let i = 0; i < N; i++) {
@@ -3536,16 +3992,23 @@ export class HeroAnimator {
         this.wristL.ok = false;
         this.from.set(this.cur);
         this.blendT = this.blendDur;
+        this.joins?.reset();
         for (const F of this.feet) F.init = false;
         break;
       }
     }
     gripNudge(this.cur, this.player?.guardNudge); // (CONTACT: a guard nudged onto the blow it meets)
     this.apply(this.cur);
-    this._coat(dt);
-    this._hair(dt);
-    this._streamers(dt);
-    this.rig.root.updateMatrixWorld(true);
+    if (visual) {
+      const vdt = this._visDt > 0 ? Math.min(0.1, dt + this._visDt) : dt;
+      this._visDt = 0;
+      this._coat(vdt);
+      this._hair(vdt);
+      this._streamers(vdt);
+    } else {
+      this._visDt = (this._visDt || 0) + dt;
+    }
+    if (updateWorld) this.rig.root.updateMatrixWorld(true);
   }
 
   /** The look of the attack starting now: its `anim` or one of its `variants` (combat.js), at
@@ -3589,12 +4052,20 @@ export class HeroAnimator {
     // the spell playing (idles.js SPELLS; swordMystic.js draws it from this): its name, 0..1, weight
     const SP = (this.spell ??= { kind: '', u: 0, w: 0 });
     SP.w = 0;
+    // an antic that calls the fairy (antics.js: presence.js reads it) and the sword tossed off the hand (apply)
+    const AN = (this.antic ??= { kind: '', u: 0, w: 0 });
+    AN.kind = '';
+    AN.w = 0;
+    // (the toss: written while it plays, `live`; cut, the sword comes home over its own `back` s: _tossSword)
+    const TS = (this.toss ??= { w: 0, eff: 0, live: false, x: 0, y: 0, z: 0, ang: 0, piv: 0 });
+    TS.live = false;
+    this._fairySeen();
     // the put-away (idles.js STOW): how far the sword is gone, written below only while it plays and nothing
     // else does; every other frame the sword is whole (the swept blade is the hit test)
     this.stow = 0;
     const still = this.key === 'loco' && pl.state === 'idle' && sp < 0.1 && this.moveW < 0.05 && !(fin(pl.guardHold) > 0.001);
     const old = idlesOld();
-    if (this.idlesWas !== idlesMode()) {
+    if (this.idlesWas !== idlesMode() + anticsKey()) {
       // (the idles switched under an action: its index means another list now)
       if (this.idlesWas !== undefined && F.k >= 0) {
         F.k = -1;
@@ -3603,11 +4074,12 @@ export class HeroAnimator {
       }
       F.last = -1;
       F.queued = '';
-      this.idlesWas = idlesMode();
+      this.idlesWas = idlesMode() + anticsKey();
     }
     // which actions may play now (F.pool): the old ones at ease; ADR-186's at ease, or in the fight
-    // (also locked on: the small habits of the guard), never while the stance is changing
-    const pool = old ? (still && !pl.lockOn && !(this.fightW > 0.05) ? 0 : -1) : still && this.fightW > 0.95 ? (holdHabits() || !idlesRef() ? 2 : -1) : still && !pl.lockOn && this.fightW < 0.05 ? 1 : -1;
+    // (also locked on: the small habits of the guard), never while the stance is changing; at ease in a
+    // fight (ADR-no-fight-stance) none: no toss or put-away with a boss in front of him
+    const pool = old ? (still && !pl.lockOn && !(this.fightW > 0.05) ? 0 : -1) : still && this.fightW > 0.95 ? (holdHabits() || !idlesRef() ? 2 : -1) : still && !pl.lockOn && !(this.inFight && pl.debug?.fightStance !== false) && this.fightW < 0.05 ? 1 : -1;
     const calm = pool >= 0;
     // the chiburi after the chain (bearing.js FLICK): armed by the chain's last hit, it starts once he stands
     // still after it (within FLICK.within s), in either stance, not while the stance changes; anything else
@@ -3652,7 +4124,7 @@ export class HeroAnimator {
     if (F.k >= 0) {
       const D = actList(F.pool)[F.k];
       F.t += dt;
-      const env = smoothstep(0, IDLE_LIFE.fadeIn, F.t) * (1 - smoothstep(D.dur - IDLE_LIFE.fadeOut, D.dur, F.t));
+      const env = smoothstep(0, D.fadeIn ?? IDLE_LIFE.fadeIn, F.t) * (1 - smoothstep(D.dur - IDLE_LIFE.fadeOut, D.dur, F.t));
       if (F.pool === 3 ? !steady : !calm || pool !== F.pool) F.cut = true;
       // (one that swings the blade lets go a little slower: cut in 0.16 s, a trick's blade swept 0.5 m a frame)
       F.w = F.cut ? Math.max(0, Math.min(env, F.w - dt / (D.blade ? IDLES.cancelBlade : IDLE_LIFE.cancel))) : env;
@@ -3661,6 +4133,12 @@ export class HeroAnimator {
         SP.u = clamp(F.t / D.dur, 0, 1);
         SP.w = F.w;
       }
+      if (D.fairy) {
+        AN.kind = D.fairy;
+        AN.u = clamp(F.t / D.dur, 0, 1);
+        AN.w = F.w;
+      }
+      if (D.toss && this.key === 'loco' && !F.cut) D.toss(this, clamp(F.t / D.dur, 0, 1), F.w, TS); // (cut: recalled, _tossSword)
       // (cut, it is whole at once: he moves, guards or strikes with the sword in his hand)
       if (D.stow && !F.cut && this.key === 'loco') this.stow = stowHidden(clamp(F.t / D.dur, 0, 1));
       if (F.t >= D.dur || (F.cut && F.w <= 0)) {
@@ -3727,6 +4205,60 @@ export class HeroAnimator {
     F.count++;
     F.name = list[k].name;
     actStart();
+  }
+
+  /** The fairy (presence.js, costume 11's): whether it is drawn (`fairyOn`: antics.js's fairy actions play only
+   *  then) and where it is from his head, in his body's axes (`fairyAt`: their eyes follow it). Last frame's
+   *  places; no allocation. */
+  _fairySeen() {
+    const FA = (this.fairyAt ??= { x: 0, y: 0, z: 1, on: false });
+    const wp = this.player?.presence?.wp, r = this.rig;
+    FA.on = false;
+    this.fairyOn = !!(wp && wp.on);
+    if (!this.fairyOn || !r?.head || !r?.body) return;
+    r.head.getWorldPosition(_fy);
+    _fy.set(fin(wp.x) - _fy.x, fin(wp.y) - _fy.y, fin(wp.z) - _fy.z);
+    r.body.getWorldQuaternion(_fq).invert();
+    _fy.applyQuaternion(_fq);
+    if (!Number.isFinite(_fy.x + _fy.y + _fy.z)) return;
+    FA.x = _fy.x;
+    FA.y = _fy.y;
+    FA.z = _fy.z;
+    FA.on = true;
+  }
+
+  /** The sword tossed off the hand (antics.js toss; `this.toss`, written by _idleLife): after the pose is solved,
+   *  the sword joint lifted by (x, y, z) in his body's axes and turned `ang` round his body's forward axis about
+   *  the point `piv` m up the blade, all by w. The fists stay on the arms. Cut in the air (a step, a strike, a
+   *  block: the clip took over), the sword is RECALLED: over ANTICS.toss.back s it draws into its hilt where it
+   *  is (the put-away's fade, `stow`, which swordMystic.js answers with its flame), and grows back out of the
+   *  hand, inside the quickest swing's windup, so the swept blade is the hand's again by its active frames. */
+  _tossSword() {
+    const T = this.toss, s = this.rig?.sword;
+    if (!T || !s) return;
+    if (T.live) T.eff = clamp(fin(T.w), 0, 1);
+    else if (T.eff > 0) T.eff = Math.max(0, T.eff - fin(this.frameDt) / ANTICS.toss.back);
+    if (!(T.eff > 0.001)) {
+      T.eff = 0;
+      return;
+    }
+    let w = T.eff;
+    if (!T.live) {
+      // the recall: in the air and going (1 → 0.5), then in the hand and coming (0.5 → 0)
+      const r = 1 - T.eff;
+      this.stow = Math.max(fin(this.stow), r < 0.5 ? r / 0.5 : (1 - r) / 0.5);
+      if (r >= 0.5) return;
+      w = 1;
+    }
+    const ang = fin(T.ang) * w, piv = fin(T.piv);
+    _fy.set(0, 0, piv).applyQuaternion(s.quaternion); // the pivot, from the grip
+    _fq.setFromAxisAngle(_fz, ang);
+    _fp.copy(_fy).applyQuaternion(_fq); // the pivot turned
+    s.position.add(_fy).sub(_fp);
+    s.position.x += fin(T.x) * w;
+    s.position.y += fin(T.y) * w;
+    s.position.z += fin(T.z) * w;
+    s.quaternion.premultiply(_fq);
   }
 
   /** THE BEARING (bearing.js, ADR-292): the chest carried up and the chin lifted, standing and between the hits
@@ -3836,11 +4368,20 @@ export class HeroAnimator {
     this.wantOK = false;
     if (!WALK_KEYS.has(this.key) || !pl.position) {
       // a clip that asks for it (a duelist's move: `steps`) keeps its feet on the ground too
-      if (pl.position && pl.atk?.def?.steps) this._feetClip(dt);
-      else for (const F of this.feet) F.init = false;
+      if (pl.position && pl.atk?.def?.steps) { this._wasClipFeet = true; this._feetClip(dt); }
+      else if (pl.position && plantsFeet(this)) { this._wasClipFeet = false; plantFeet(this, dt, P, ANK); } // ?feetPlant=a (feetPlant.js)
+      else { this._wasClipFeet = false; for (const F of this.feet) F.init = false; }
       return;
     }
     this.wantOK = true;
+    if (this._wasClipFeet) {
+      this._wasClipFeet = false;
+      for (const F of this.feet) {
+        if (!F.init) continue;
+        if (F.lock) F.mode = 0;
+        else if (F.mode === 1 || F.mode === 2 || F.mode === 3) this._lift(F, 1, F.ox, F.oy, F.oz, F.oyaw, 0.2);
+      }
+    }
     const yaw = fin(pl.yaw), px = fin(pl.position.x), pz = fin(pl.position.z);
     const c = Math.cos(yaw), s = Math.sin(yaw), HS = this.drawScale;
     const G = this.gait, cyc = this.cycOn;
@@ -3849,7 +4390,7 @@ export class HeroAnimator {
     const kb = pl.kb ? Math.hypot(fin(pl.kb.x), fin(pl.kb.z)) : 0;
     const skid = kb > 0.8;
     // where the clip wants each foot (read before either is overwritten)
-    const W = FEET_WANT;
+    const W = this.feetWant;
     for (let fi = 0; fi < 2; fi++) {
       const i = fi ? P.lF : P.rF, iy = fi ? P.lFy : P.rFy, o = fi * 4;
       W[o] = cur[i];
@@ -3869,7 +4410,16 @@ export class HeroAnimator {
         F.init = true;
         F.prevU = u;
         F.hold = false;
-        if (dy < ANK + 0.04) this._plant(F, dx, dz, dyaw, px, pz, c, s, yaw);
+        if (this.rrFeet && cyc) {
+          // out of a roll already running (?rollRun=a|b): the stance foot stands where the stride put it,
+          // the swinging one goes on along the cycle's path (as if he had run all along)
+          if (inStance) this._plant(F, dx, dz, dyaw, px, pz, c, s, yaw);
+          else {
+            F.lock = false;
+            F.mode = 0;
+            F.cx = F.cz = F.cyaw = 0;
+          }
+        } else if (dy < ANK + 0.04) this._plant(F, dx, dz, dyaw, px, pz, c, s, yaw);
         else this._lift(F, 1, dx, dy, dz, dyaw, 0.18);
       }
       if (skid && F.lock) this._plant(F, dx, dz, dyaw, px, pz, c, s, yaw); // slides with the root
@@ -3945,6 +4495,7 @@ export class HeroAnimator {
       F.oz = cur[i + 2];
       F.oyaw = cur[iy];
     }
+    this.rrFeet = false;
   }
 
   /**
@@ -3964,7 +4515,7 @@ export class HeroAnimator {
     const sp = pl.groundVel ? Math.hypot(fin(pl.groundVel.x), fin(pl.groundVel.z)) : 0;
     const off = fin(pl.position.y) > 0.03 || sp > S.free;
     if (this.stepCool > 0) this.stepCool -= dt;
-    const W = FEET_WANT;
+    const W = this.feetWant;
     for (let fi = 0; fi < 2; fi++) {
       const i = fi ? P.lF : P.rF, iy = fi ? P.lFy : P.rFy, o = fi * 4;
       W[o] = cur[i];
@@ -4001,7 +4552,7 @@ export class HeroAnimator {
           F.mode = 3;
           F.s = 0;
           F.dur = ease;
-        } else if (this.liftFromStep && F.mode === 1 && ease > 0 && !off) {
+        } else if (this.liftFromStep?.() && F.mode === 1 && ease > 0 && !off) {
           // (mid-step: from where it was drawn last frame, its height too; model space, as the step's)
           F.rx = fin(F.ox, dx);
           F.rz = fin(F.oz, dz);
@@ -4020,17 +4571,15 @@ export class HeroAnimator {
         this._plant(F, dx, dz, dyaw, px, pz, c, s, yaw); // it comes down: planted where it is
       } else if (F.lock) {
         let d = drift(F, o);
-        if (d > S.drag) {
-          // the leg has an end: the spot is pulled along behind the body
-          const wx = (F.wx - px) / HS, wz = (F.wz - pz) / HS;
-          const mx = wx * c - wz * s, mz = wx * s + wz * c, k = 1 - S.drag / d;
-          this._plant(F, mx + (dx - mx) * k, mz + (dz - mz) * k, wrapAngle(F.wyaw - yaw) + wrapAngle(dyaw - wrapAngle(F.wyaw - yaw)) * k, px, pz, c, s, yaw);
-          d = S.drag;
-        }
-        if (d > S.at && O.lock && this.stepCool <= 0 && d >= drift(O, (1 - fi) * 4)) {
+        if (d > S.at && O.lock && (this.stepCool <= 0 || d > S.drag) && d >= drift(O, (1 - fi) * 4)) {
           const wx = (F.wx - px) / HS, wz = (F.wz - pz) / HS;
           this._lift(F, 1, wx * c - wz * s, ANK, wx * s + wz * c, wrapAngle(F.wyaw - yaw), clamp(S.dur[0] + S.dur[1] * d, S.dur[0], S.dur[2]));
           F.lift = clamp(d / S.drag, 0.2, 1);
+        } else if (d > S.drag) {
+          // the leg has an end: the spot is pulled along behind the body only if it cannot lift yet
+          const wx = (F.wx - px) / HS, wz = (F.wz - pz) / HS;
+          const mx = wx * c - wz * s, mz = wx * s + wz * c, k = 1 - S.drag / d;
+          this._plant(F, mx + (dx - mx) * k, mz + (dz - mz) * k, wrapAngle(F.wyaw - yaw) + wrapAngle(dyaw - wrapAngle(F.wyaw - yaw)) * k, px, pz, c, s, yaw);
         }
       }
       // write the foot
@@ -4098,7 +4647,8 @@ export class HeroAnimator {
     r.body.rotation.set(p[P.pitch], p[P.yaw], p[P.roll]);
     r.pelvis.rotation.set(p[P.pelvX], p[P.pelvY], p[P.pelvZ]);
     r.spine.rotation.set(p[P.spX], p[P.spY], p[P.spZ]);
-    r.head.rotation.set(p[P.hdX], p[P.hdY], p[P.hdZ]);
+    r.head.rotation.set(p[P.hdX], this.neckMax > 0 ? this._neckYaw(p[P.hdY]) : p[P.hdY], p[P.hdZ]);
+    if (!(this.neckMax > 0)) this.neckYaw.ok = false;
     r.root.updateMatrixWorld(true);
     // ground clamp: lift the whole body if a head/torso proxy sphere dips below the ground
     // (keeps the roll's tucked ball, falls and the corpse on top of the grass)
@@ -4163,9 +4713,11 @@ export class HeroAnimator {
     // (chest local, model metres: the measure of the tests' offGap)
     this.gripGap = two > 0.001 ? _end.distanceTo(_G) : 1;
     if (this.freeHand) this._wristL(r, p, two, lk);
+    else if (this.freeWrist) this._bossWrist(r, p, two);
     // the pauldron rides on the shoulder, following part of the sword arm's swing
     r.pauldron.quaternion.slerpQuaternions(_qId, r.arms.R.upper.quaternion, PAULDRON_FOLLOW);
-    // an outfit's joints that follow part of an arm (Costume 11 cape sides)
+    // an outfit's joints that follow part of an arm (model.js `follows`: a shoulder cape's sides): turned `k` of the way
+    // from his arm's hanging line to where the upper arm points now (its swing, never its twist)
     for (const F of r.follows ?? []) {
       const up = r.arms[F.arm]?.upper;
       if (!up || !F.joint) continue;
@@ -4225,6 +4777,7 @@ export class HeroAnimator {
     const f = clamp(p[P.flask], 0, 1);
     r.flask.visible = f > 0.03;
     r.flask.scale.setScalar(Math.max(0.01, f));
+    if (this.freeHand) this._tossSword(); // (before the put-away's: a toss cut in the air recalls the sword through it)
     if (this.freeHand) this._stowSword(this.stow);
   }
 
@@ -4590,12 +5143,62 @@ export class HeroAnimator {
     W.rotation.set(S.x, S.y, S.z);
   }
 
+  /** A duelist's free wrist (opts.freeWrist, ADR-311; BOSS_TIP above): the fingers' way from the solved free arm
+   *  (chest local), written into the pose's lD / lN (body axes; a duelist's clips never key them) and turned by
+   *  _wristL. '0' leaves the hand rigid on the forearm, as before. Allocates nothing, never throws. */
+  _bossWrist(r, p, two) {
+    const W = r.arms.L.wrist, mode = this.freeWrist();
+    if (mode !== 'a' && mode !== 'b') {
+      if (W.rotation.x !== 0 || W.rotation.y !== 0 || W.rotation.z !== 0) W.rotation.set(0, 0, 0);
+      this.wristL.ok = false;
+      return;
+    }
+    const L = r.arms.L, S = L.upper.position;
+    _hq1.copy(L.upper.quaternion).multiply(L.fore.quaternion);
+    _bwF.set(0, -1, 0).applyQuaternion(_hq1); // the forearm's line, elbow → wrist
+    _bwE.set(0, -DIM.upperArm, 0).applyQuaternion(L.upper.quaternion).add(S);
+    _bwW.copy(_bwE).addScaledVector(_bwF, -W.position.y); // the wrist joint
+    _hd.copy(_bwF);
+    if (mode === 'b') {
+      // a raised forearm cocks the hand toward the foe (ahead and a little up, in the body's axes)
+      const k = smoothstep(BOSS_RAISE[0], BOSS_RAISE[1], _bwF.y) * BOSS_COCK;
+      if (k > 1e-3) {
+        _bwA.set(BOSS_AIM[0], BOSS_AIM[1], BOSS_AIM[2]).normalize().applyQuaternion(_qBC);
+        _hd.lerp(_bwA, k);
+        if (_hd.lengthSq() < 1e-6) _hd.copy(_bwF);
+        _hd.normalize();
+      }
+    }
+    // … and the fingertips never in the ribs or the hips: a tip inside the outline goes out to it, the way it lies
+    const rx = TORSO_R[0] + BOSS_CLEAR, rz = TORSO_R[1] + BOSS_CLEAR;
+    for (let i = 0; i < 2; i++) {
+      _bwT.copy(_bwW).addScaledVector(_hd, BOSS_TIP);
+      if (_bwT.y > S.y + BOSS_SPAN[0] || _bwT.y < S.y - BOSS_SPAN[1]) break;
+      const e = (_bwT.x / rx) ** 2 + (_bwT.z / rz) ** 2;
+      if (!(e < 1) || e < 1e-4) break;
+      const s = 1 / Math.sqrt(e);
+      _bwT.x *= s;
+      _bwT.z *= s;
+      _hd.subVectors(_bwT, _bwW);
+      if (_hd.lengthSq() < 1e-8) {
+        _hd.copy(_bwF);
+        break;
+      }
+      _hd.normalize();
+    }
+    if (!Number.isFinite(_hd.x + _hd.y + _hd.z)) _hd.copy(_bwF);
+    // chest local → body axes: what _wristL reads
+    _hd.applyQuaternion(_hqs.copy(_qBC).invert());
+    v3(p, P.lD, _hd.x, _hd.y, _hd.z);
+    v3(p, P.lN, 0, 0, 0);
+    this._wristL(r, p, two, 0);
+  }
+
   /** Keep the blade tip out of the ground: raise _bz's world pitch just enough. */
   _tipFloor(r) {
-    const L = (r.weaponDims ?? DIM).steelTip;
     r.body.localToWorld(_w.copy(r.sword.position));
     _v.copy(_bz).applyQuaternion(_qBody);
-    const need = (TIP_FLOOR - _w.y) / L;
+    const need = (TIP_FLOOR - _w.y) / (r.weaponDims ?? DIM).steelTip;
     if (_v.y < need && need < 0.95) {
       const h = Math.sqrt(1 - need * need);
       let hl = Math.hypot(_v.x, _v.z);
@@ -4623,11 +5226,11 @@ export class HeroAnimator {
         leg.foot.getWorldPosition(L[o + 2]).applyMatrix4(_mB);
       }
     }
-    const G = r.sword.position, tipL = (r.weaponDims ?? DIM).steelTip;
+    const G = r.sword.position;
     for (let pass = 0; pass < 2; pass++) {
       for (let o = 0; o < 6; o += 3) {
-        this._clearSeg(G, L[o], L[o + 1], BLADE_CLEAR[0], tipL);
-        this._clearSeg(G, L[o + 1], L[o + 2], BLADE_CLEAR[1], tipL);
+        this._clearSeg(G, L[o], L[o + 1], BLADE_CLEAR[0]);
+        this._clearSeg(G, L[o + 1], L[o + 2], BLADE_CLEAR[1]);
       }
     }
   }
@@ -4636,8 +5239,8 @@ export class HeroAnimator {
    *  blade point is carried OUTWARD (away from the body's axis: in front of the legs when it lies
    *  across them, behind when it trails) until it clears: one consistent side, so a leg swinging
    *  through the blade's line pushes it along instead of flipping it front / back frame to frame. */
-  _clearSeg(G, a, b, R, tipL = DIM.steelTip) {
-    const L = tipL;
+  _clearSeg(G, a, b, R) {
+    const L = (this.rig.weaponDims ?? DIM).steelTip;
     _cD.copy(_bz).multiplyScalar(L); // blade segment G → G + _cD
     _cE.subVectors(b, a); // limb segment
     _cP.subVectors(G, a);
@@ -4754,6 +5357,7 @@ export class HeroAnimator {
       this.rig.chest.worldToLocal(_T.copy(_w));
     }
     _pole.set(p[pi], p[pi + 1], p[pi + 2]).applyQuaternion(_qBC);
+    if (this.elbowAhead > 0) this._elbowAhead(_S, _T, _pole);
     this._elbow(arm, _S, _T, _pole);
     let beta = solveTwoBone(_S, _T, _pole, DIM.upperArm, DIM.foreArm, 1, arm.upper.quaternion, _end);
     // … and an elbow never sinks into the ground (lying on his back the poles point into it)
@@ -4784,7 +5388,10 @@ export class HeroAnimator {
     if (!(_gD.lengthSq() > 1e-8)) return;
     _gD.normalize();
     const c = clamp(_gF.dot(_gD), -1, 1);
-    if (c >= Math.cos(max)) return;
+    if (c >= Math.cos(max)) {
+      this.gripSide.ok = false;
+      return;
+    }
     _gW.copy(_gF).addScaledVector(_gD, -c);
     if (!(_gW.lengthSq() > 1e-8)) {
       // (the forearm straight against the blade: turn it away from the upper arm's side)
@@ -4792,6 +5399,25 @@ export class HeroAnimator {
       if (!(_gW.lengthSq() > 1e-8)) return;
     }
     _gW.normalize();
+    // (gripRate, ADR-302: near the blade's back line the side above flips from one frame to the next and the
+    // hand went with it, 0.25 - 0.35 m in a frame: it turns round the blade from where it was, at most
+    // gripRate rad/s, as _elbow turns an elbow)
+    const gs = this.gripSide, dt = this.frameDt;
+    if (this.gripRate > 0 && gs.ok && dt > 0) {
+      _gU.copy(gs.v).addScaledVector(_gD, -gs.v.dot(_gD));
+      const ul = _gU.length();
+      if (ul > 1e-3) {
+        _gU.multiplyScalar(1 / ul);
+        const ang = Math.acos(clamp(_gU.dot(_gW), -1, 1)), lim = this.gripRate * dt;
+        if (ang > lim) {
+          _gT.crossVectors(_gD, _gU);
+          const sg = _gT.dot(_gW) < 0 ? -1 : 1;
+          _gW.copy(_gU).multiplyScalar(Math.cos(lim)).addScaledVector(_gT, sg * Math.sin(lim));
+        }
+      }
+    }
+    gs.v.copy(_gW);
+    gs.ok = this.gripRate > 0;
     _gF.copy(_gD).multiplyScalar(Math.cos(max)).addScaledVector(_gW, Math.sin(max)); // the forearm wanted
     // … folded no tighter than GRIP_FOLD at the elbow: between the forearm and the elbow → shoulder line
     _gU.subVectors(S, _gE).normalize();
@@ -4806,11 +5432,93 @@ export class HeroAnimator {
     if (!Number.isFinite(_gT.x + _gT.y + _gT.z)) return;
     // the same elbow: the pole is the elbow's own side of the new shoulder → hand line
     _pole.subVectors(_gE, S);
+    if (this.elbowAhead > 0) this._elbowAhead(S, _gT, _pole);
     const beta = solveTwoBone(S, _gT, _pole, a, b, 1, arm.upper.quaternion, _end);
     arm.fore.rotation.set(-beta, 0, 0);
     this.rig.chest.localToWorld(_w.copy(_end));
     this.rig.body.worldToLocal(_w);
     this.rig.sword.position.copy(_w);
+  }
+
+  /** A hinge's side swung at most `rate` rad/s round its limb's line (ADR-302; the knees of a duelist): S → E
+   *  the limb's line, K the hinge as solved, all in one parent's space; `st` { v, ok } its side last frame.
+   *  Writes the side to use to `out` (a pole) and returns true when it had to turn it back. */
+  _hingeRate(st, S, E, K, rate, out) {
+    const dt = this.frameDt;
+    _kA.subVectors(E, S);
+    const al = _kA.length();
+    if (!(al > 1e-4)) return false;
+    _kA.multiplyScalar(1 / al);
+    _kW.subVectors(K, S);
+    _kW.addScaledVector(_kA, -_kW.dot(_kA));
+    const wl = _kW.length();
+    if (!(wl > 1e-3)) return false; // (a straight limb: no side to keep)
+    _kW.multiplyScalar(1 / wl);
+    let turned = false;
+    if (st.ok && dt > 0) {
+      _kP.copy(st.v).addScaledVector(_kA, -st.v.dot(_kA));
+      const pl = _kP.length();
+      if (pl > 1e-3) {
+        _kP.multiplyScalar(1 / pl);
+        const ang = Math.acos(clamp(_kP.dot(_kW), -1, 1)), max = rate * dt;
+        if (ang > max) {
+          _kC.crossVectors(_kA, _kP);
+          // (a turn past 100° goes round through his front, +z: a knee swung the other way points backward)
+          const sg = ang > 1.75 ? (_kC.z >= 0 ? 1 : -1) : _kC.dot(_kW) < 0 ? -1 : 1;
+          _kW.copy(_kP).multiplyScalar(Math.cos(max)).addScaledVector(_kC, sg * Math.sin(max));
+          out.copy(_kW);
+          turned = true;
+        }
+      }
+    }
+    st.v.copy(_kW);
+    st.ok = true;
+    return turned;
+  }
+
+  /** The head's turn on the chest for a duelist with `neckMax` (ADR-302): a clip that keeps his eyes on the
+   *  opponent through a spin (hdY against the spine's whole turn) turned the head 170 - 175° on the chest (Wen
+   *  Yao's Sweeping Brush, Xin Yi's Idle Hand). Held to ±neckMax; where the spin carries it past, it whips round
+   *  to the other side at NECK_WHIP rad/s (a dancer's spotting) instead of in one frame. */
+  _neckYaw(hy) {
+    const want = clamp(wrapAngle(fin(hy)), -this.neckMax, this.neckMax), st = this.neckYaw, dt = this.frameDt;
+    if (st.ok && dt > 0) st.v += clamp(want - st.v, -NECK_WHIP * dt, NECK_WHIP * dt);
+    else st.v = want;
+    st.ok = true;
+    return st.v;
+  }
+
+  /** A wrong-way elbow (ADR-302; `this.elbowAhead` rad, set by a duelist): with the upper arm hanging below the
+   *  shoulder and the arm bent, an elbow pointing ahead of his side plane sends the forearm back behind the upper
+   *  arm, which the shoulder cannot turn to (the audit: Shen Hui's and the Lord's sword elbows 60 - 80° ahead).
+   *  The pole (chest space) is turned round the shoulder → hand line, the short way, until the elbow points at
+   *  most elbowAhead ahead; the hand still reaches T. The limit eases in as the upper arm drops and the arm
+   *  bends, so it never switches on in one frame. Allocates nothing. */
+  _elbowAhead(S, T, pole) {
+    _eA.subVectors(T, S);
+    const d = _eA.length(), L1 = DIM.upperArm, L2 = DIM.foreArm;
+    if (!(d > 1e-4)) return;
+    _eA.multiplyScalar(1 / d);
+    _eW.copy(pole).addScaledVector(_eA, -pole.dot(_eA)); // the elbow's side of the line
+    const wl = _eW.length();
+    if (!(wl > 1e-4)) return;
+    _eW.multiplyScalar(1 / wl);
+    // the elbow as the solve will put it: how low the upper arm hangs, how bent the arm is
+    const dc = Math.min(d, L1 + L2 - 1e-4), d1 = clamp((L1 * L1 - L2 * L2 + dc * dc) / (2 * dc), -L1, L1), h = Math.sqrt(Math.max(0, L1 * L1 - d1 * d1));
+    const uy = (_eA.y * d1 + _eW.y * h) / L1;
+    const bend = Math.acos(clamp((L1 * L1 + L2 * L2 - dc * dc) / (2 * L1 * L2), -1, 1)); // the interior angle
+    const k = smoothstep(-0.05, -0.28, uy) * smoothstep(2.75, 2.42, bend);
+    if (!(k > 0)) return;
+    const lim = Math.sin(lerp(Math.PI / 2, this.elbowAhead, k));
+    if (_eW.z <= lim) return;
+    // turn round the line: z(θ) = e.z cos θ + c.z sin θ, c = line × e; the smallest θ with z(θ) = lim
+    _eC.crossVectors(_eA, _eW);
+    const R = Math.hypot(_eW.z, _eC.z);
+    if (!(R > lim)) return;
+    const ph = Math.atan2(_eC.z, _eW.z), a = Math.acos(clamp(lim / R, -1, 1));
+    const t1 = wrapAngle(ph + a), t2 = wrapAngle(ph - a), th = Math.abs(t1) < Math.abs(t2) ? t1 : t2;
+    if (!Number.isFinite(th)) return;
+    pole.copy(_eW).multiplyScalar(Math.cos(th)).addScaledVector(_eC, Math.sin(th));
   }
 
   /** Limit how fast an elbow swings round its shoulder → hand line (ELBOW_RATE): `pole` (chest
@@ -4927,6 +5635,14 @@ export class HeroAnimator {
     if (this._hingeFloor(r.pelvis, _S, _end, _hK, KNEE_FLOOR, _pole, leg === r.legs.L ? 1 : -1)) {
       beta = solveTwoBone(_S, _T, _pole, DIM.thigh, DIM.shin, -1, leg.thigh.quaternion, _end);
     }
+    // … and (a duelist with kneeRate, ADR-302) it swings round the leg's line no faster than kneeRate: on a
+    // folded leg the pole, or the floor's short way above, flipped the knee to the leg's other side in one frame
+    // (Xin Yi's Low Wind: 0.78 m as he spun over a kneeling leg)
+    const kst = leg === r.legs.L ? this.kneeL : this.kneeR;
+    if (this.kneeRate > 0) {
+      _hK.set(0, -DIM.thigh, 0).applyQuaternion(leg.thigh.quaternion).add(_S);
+      if (this._hingeRate(kst, _S, _end, _hK, this.kneeRate, _pole)) beta = solveTwoBone(_S, _T, _pole, DIM.thigh, DIM.shin, -1, leg.thigh.quaternion, _end);
+    } else kst.ok = false;
     leg.shin.rotation.set(beta, 0, 0);
     // ankle: keep the sole level with the ground by footFlat (0 = rigid with the shin)
     _q1.copy(_qPelvis).multiply(leg.thigh.quaternion).multiply(leg.shin.quaternion);
@@ -4967,7 +5683,8 @@ export class HeroAnimator {
     const r = this.rig;
     r.sword.updateWorldMatrix(true, false);
     _mC.copy(r.pelvis.matrixWorld).invert().multiply(r.sword.matrixWorld);
-    const n = NB_STEEL, z0 = DIM.forte, z1 = DIM.drawnTip ?? DIM.steelTip;
+    const WD = r.weaponDims ?? DIM;
+    const n = NB_STEEL, z0 = WD.forte, z1 = WD.drawnTip ?? WD.steelTip;
     BLADE_PTS[0].set(0, 0, 0).applyMatrix4(_mC);
     for (let k = 1; k < n; k++) BLADE_PTS[k].set(0, 0, z0 + ((z1 - z0) * (k - 1)) / (n - 2)).applyMatrix4(_mC);
     const e = BLADE_PTS[n - 1];
@@ -4985,6 +5702,45 @@ export class HeroAnimator {
     return n;
   }
 
+  _cinemaPhysicsOn() {
+    const u = this.player?.game?.U?.uCinemaPhysics;
+    if (u && typeof u.value === 'number') return u.value > 0.5;
+    return !!this.player?.game?.level?.isCinemaWorld;
+  }
+
+  /** Sample ambient + gust front wind + radial world gusts + mount slipstream at hero (world space). */
+  _sampleCinemaWind(out = _p4Wind) {
+    out.set(0, 0, 0);
+    let gustK = 0;
+    const pl = this.player, gw = pl?.game?.world, pp = pl?.position;
+    if (pp && gw?.life?.on?.('wind')) {
+      const a = gw.life.wind?.at?.(pp.x, pp.z, _hwRec);
+      if (a && Number.isFinite(a.x + a.z)) {
+        out.x += a.x;
+        out.z += a.z;
+        gustK += Number(a.k) || 0;
+      }
+    }
+    const wg = gw?._gust;
+    if (pp && wg?.strength > 0.01) {
+      const gx = pp.x - wg.x, gz = pp.z - wg.z, gd = Math.hypot(gx, gz);
+      if (gd < wg.radius) {
+        const k = (1 - gd / wg.radius) * wg.strength * 4.5;
+        const il = gd > 1e-3 ? 1 / gd : 0;
+        out.x += gx * il * k;
+        out.z += gz * il * k;
+        gustK += k * 0.25;
+      }
+    }
+    if (pl?.mounted && pl?.mount) {
+      const m = pl.mount;
+      const mPhase = m.phase ?? 0;
+      const mSp = clamp((m.speed ?? 0) / 12.8, 0, 1.3);
+      out.y += Math.abs(Math.sin(mPhase)) * 0.75 * mSp + clamp(-(m.vy ?? 0) * 0.08, -0.35, 0.85);
+    }
+    return gustK;
+  }
+
   /** Coat skirt: each panel segment springs toward gravity-hang + hip flare − its anchor's
    *  velocity (so it lags turns, runs and rolls). The knees and thighs push the panels out, the
    *  blade caps how far they flare (they hang inside it), and the hem never sinks into the
@@ -4998,6 +5754,10 @@ export class HeroAnimator {
     r.pelvis.getWorldQuaternion(_qPelvis);
     _qInv.copy(_qPelvis).invert();
     _g.set(0, -1, 0).applyQuaternion(_qInv); // gravity in pelvis space
+    const p4 = this._cinemaPhysicsOn();
+    const p4Gust = p4 ? this._sampleCinemaWind(_p4Wind) : 0;
+    if (p4) _hw.copy(_p4Wind).applyQuaternion(_qInv);
+    else _hw.set(0, 0, 0);
     // thigh middles + knees in pelvis space
     const lp = this.legPts;
     for (let li = 0; li < 2; li++) {
@@ -5067,9 +5827,10 @@ export class HeroAnimator {
         // (`lagK` / `flutK`: a panel's own share of the swing and the flutter; a short fitted skirt barely moves)
         const lag = COAT_LAG[s] * (1 + COAT_LAG_V * vs) * (D.lagK ?? 1);
         const fl = (D.flap ? 0.05 : D.flare ?? COAT_FLARE) + (breeze + (D.idleFlare ?? IDLE_FLARE[i] ?? 0) * (s ? 0.7 : 1)) * still + Math.sin(this.time * 9 + i * 1.7 + s * 1.3) * 0.07 * flut * (D.flutK ?? 1) + UPDRAFT_COAT * this.updraft * (s ? 1.3 : 1);
-        let hx = _g.x + nx * fl - _v.x * lag;
-        let hy = _g.y - _v.y * lag * 0.5;
-        let hz = _g.z + nz * fl - _v.z * lag;
+        const wGain = p4 ? (s ? 0.095 : 0.045) * (D.lagK ?? 1) : 0;
+        let hx = _g.x + nx * fl - _v.x * lag + _hw.x * wGain;
+        let hy = _g.y - _v.y * lag * 0.5 + (p4 ? _hw.y * wGain * 0.8 + p4Gust * (s ? 0.05 : 0.02) : 0);
+        let hz = _g.z + nz * fl - _v.z * lag + _hw.z * wGain;
         const hl = Math.hypot(hx, hy, hz) || 1;
         hx /= hl;
         hy /= hl;
@@ -5241,6 +6002,8 @@ export class HeroAnimator {
     const sp = Math.hypot(vel.x, vel.z);
     const flut = Math.min(1.4, sp / 5);
     const lag = STRIP_LAG * (1 + 0.2 * sp);
+    const p4 = this._cinemaPhysicsOn();
+    const p4W = p4 ? 0.14 : 0;
     _qInv2.copy(_q0).invert();
     for (let k = 0; k < C.strips.length; k++) {
       const S = C.strips[k], c = st[k];
@@ -5249,7 +6012,7 @@ export class HeroAnimator {
       const ph = this.time * (2.6 + 4.6 * Math.min(1, flut)) + S.phase;
       const up = this.updraft;
       const fl = STRIP_FLARE + (0.08 + 0.25 * flut + 0.18 * up) * Math.sin(ph) + 0.12 * still * Math.sin(this.time * 2.618 + S.phase) + UPDRAFT_STRIP * up;
-      _v.set(_w.x * fl - vel.x * lag, -1 - vel.y * lag * 0.5, _w.z * fl - vel.z * lag).normalize().applyQuaternion(_qInv2);
+      _v.set(_w.x * fl - vel.x * lag + _p4Wind.x * p4W, -1 - vel.y * lag * 0.5 + _p4Wind.y * p4W * 0.5, _w.z * fl - vel.z * lag + _p4Wind.z * p4W).normalize().applyQuaternion(_qInv2);
       const lx = _v.x * ca - _v.z * sa, lz = _v.x * sa + _v.z * ca; // into the strip's rest frame
       const tA = clamp(Math.atan2(-lz, -_v.y), STRIP_A[0], STRIP_A[1]);
       const tB = clamp(Math.asin(clamp(lx, -1, 1)) + 0.25 * flut * Math.sin(ph * 1.3 + 1.1), -STRIP_B, STRIP_B);
@@ -5325,7 +6088,29 @@ export class HeroAnimator {
       this.clothVel.copy(_cV);
     } else this.clothVel.set(0, 0, 0);
     this.clothRoot.copy(_cR);
-    if (calm) r.chest.getWorldQuaternion(_cC);
+    // (gear/ref11.js `?capeWave=`: the lift his body gives the cloak: a start, a stop, a cut's turn of the chest)
+    if (r.streamers[0]?.wave) this._waveDrive(r, dt, lying ? 0 : 1 - Math.min(1, Math.max(0, tumble)));
+    // (the cloak's air, gear/ref11.js `?capeAir=`: the shared uniform the cloth's vertices billow by (render/materials.js
+    // clothD): time, billow and folds by his speed, none as he tumbles or lies)
+    const S0 = r.streamers[0];
+    const p4 = this._cinemaPhysicsOn();
+    const p4Gust = p4 ? this._sampleCinemaWind(_p4Wind) : 0;
+    const p4WindSp = p4 ? Math.hypot(_p4Wind.x, _p4Wind.z) : 0;
+    if (S0?.clothU && S0.clothAir) {
+      const spRun = Math.hypot(this.clothVel.x, this.clothVel.z) / 4;
+      const run = p4 ? Math.min(1.35, Math.max(spRun, p4WindSp / 3.4)) : Math.min(1, spRun);
+      const on = lying ? 0 : 1 - Math.min(1, Math.max(0, tumble));
+      const CA = S0.clothAir;
+      S0.clothU.value.set(this.time % 1000, lerp(CA.billow[0], CA.billow[1], Math.min(1, run)) * on * (1 + p4Gust * 0.25), lerp(CA.folds[0], CA.folds[1], Math.min(1, run)) * on, 0);
+    }
+    // (lightStep.js `?comboCloak=`: through a light chain and half a second after it, the cloak's sheets are held to the
+    // calm cloth's bound too: his travel moves them whole, the twist of his chest on each cut no more than CLOTH.rel, so
+    // the cloak no longer swings left and right with every cut)
+    const pa = this.player?.atk?.def;
+    if (pa?.kind === 'light') this._comboCalmT = 0.5;
+    else if (this._comboCalmT > 0) this._comboCalmT -= dt;
+    const comboCalm = comboCloakOn() && this._comboCalmT > 0;
+    if (calm || comboCalm) r.chest.getWorldQuaternion(_cC);
     for (let i = 0; i < r.streamers.length; i++) {
       const S = r.streamers[i], st = this.streamState[i];
       const j0 = S.segs[0];
@@ -5339,7 +6124,7 @@ export class HeroAnimator {
       if (Lf) {
         const Ls = r.streamers[S.follow], ph = S.phi ?? 0, cp = Math.cos(ph), sp = Math.sin(ph);
         const xr = -Math.atan(Ls.out ?? STREAM_OUT), vv = Lf.vel ? Math.hypot(Lf.vel.x, Lf.vel.z) : 0;
-        const wk = PANEL_WAVE.wave * Math.min(1, vv / 3 + (Ls.windPush ? Math.hypot(Ls.windPush[0], Ls.windPush[1]) * 3 : 0));
+        const wk = PANEL_WAVE.wave * Math.min(1.25, vv / 3 + (Ls.windPush ? Math.hypot(Ls.windPush[0], Ls.windPush[1]) * 3 : 0) + (p4 ? p4WindSp * 0.28 : 0));
         for (let s = 0; s < 2; s++) {
           const c = st.segs[s], l = Lf.segs[s], dx = l.x - xr, dz = l.z;
           const wv = wk * (s ? 1 : PANEL_WAVE.up) * (Math.sin(this.time * PANEL_WAVE.rate - ph * PANEL_WAVE.k - s * 0.9) - Math.sin(this.time * PANEL_WAVE.rate - s * 0.9));
@@ -5357,10 +6142,11 @@ export class HeroAnimator {
           if (!Number.isFinite(c.x + c.z)) c.x = c.z = 0;
           S.segs[s].rotation.set(c.x, 0, c.z);
         }
+        if (S.capeBend) this._capeBend(S, st, i, dt, tumble, lying);
         if (S.tips?.length) this._tips(S, st, dt, steps, h, lying, tumble);
         continue;
       }
-      const calmS = calm && !!S.calm;
+      const calmS = (calm && !!S.calm) || (comboCalm && !S.arm && S.wrap > 0.05);
       if (S.arm && st.rest) {
         // a sheet on an arm: carried by the chest as the arm lifts off hanging (the build's turn on the arm,
         // laid on the chest as the upper arm is laid in the bind pose: hanging straight under the shoulder)
@@ -5426,14 +6212,40 @@ export class HeroAnimator {
       // travelling down it (`ripple`: [out m at rest, out m at speed, rate, phase per segment]: each
       // segment's flare swells in turn, so the swell runs from the shoulders to the hem). None set: as before
       const SP = S.spring, wk = S.wob ?? 1, sB = S.side ?? STREAM_B, rp = S.ripple;
+      let vChain = null;
+      if (p4) {
+        vChain = st.vChain ??= new VerletChain({
+          segLens: [Math.max(0.08, S.len?.[0] ?? 0.24), Math.max(0.08, S.len?.[1] ?? 0.24)],
+          restDir: [0, -1, 0],
+          damping: 0.92,
+          stiffness: S.arm ? 22 : S.capeBend ? 14.5 : 17.5,
+          gravity: 9.81,
+          windGain: (S.lag ?? 1) < 0.9 ? 1.45 : S.capeBend ? 1.12 : 1.32,
+          floorY: 0.05,
+          maxAngle: Math.PI * 0.85,
+        });
+        _p4Q.copy(_q0);
+        const turb = (0.35 + 0.45 * Math.min(1, sp / 4)) * Math.sin(this.time * 2.8 + i * 1.47);
+        _p4Rest.set(
+          _p4Wind.x - vel.x * 0.42 * lg + oz * turb,
+          _p4Wind.y + this.updraft * 1.35 + p4Gust * 0.45,
+          _p4Wind.z - vel.z * 0.42 * lg - ox * turb
+        );
+        vChain.step(_w, _p4Q, _p4Rest, dt);
+      }
       for (let s = 0; s < 2; s++) {
         const c = st.segs[s], j = S.segs[s];
         const lag = STREAM_LAG[s] * lg * (1 + 0.08 * sp) * (tumble > 0 ? 1 : S.lagS?.[s] ?? 1); // (`lagS`: a sheet's own trail per segment; not tumbling)
-        const wob = wk * (0.08 + 0.12 * Math.min(1, sp / 4) + 0.1 * bw) * Math.sin(ph + s * 1.4);
+        const wob = wk * (0.08 + 0.12 * Math.min(1, sp / 4) + 0.1 * bw + (p4 ? 0.08 * Math.min(1, p4WindSp / 3) : 0)) * Math.sin(ph + s * 1.4);
         const sr = rp ? so + lerp(rp[0], rp[1], Math.min(1, sp / 8)) * (0.5 + 0.5 * Math.sin(this.time * rp[2] * (1 + Math.min(1, sp / 8)) + i * 1.3 - s * rp[3])) : so;
         // (`windPush` [x, z]: the wind on a heavy cloak's hem, more on the lower segment; presence.js sets it)
         const wp = S.windPush, wpk = wp ? (s ? 1 : 0.4) * bwAll : 0;
-        _v.set(ox * sr - vel.x * lag - oz * wob + (wp ? wp[0] * wpk : 0), -1 - vel.y * lag * 0.5 + Math.abs(wob) * 0.5, oz * sr - vel.z * lag + ox * wob + (wp ? wp[1] * wpk : 0));
+        const wcK = p4 ? (S.capeBend ? (s ? 0.22 : 0.12) : (s ? 0.34 : 0.18)) * (S.arm ? 0.65 : 1) : 0;
+        _v.set(
+          ox * sr - vel.x * lag - oz * wob + (wp ? wp[0] * wpk : 0) + _p4Wind.x * wcK,
+          -1 - vel.y * lag * 0.5 + Math.abs(wob) * 0.5 + _p4Wind.y * wcK * 0.6,
+          oz * sr - vel.z * lag + ox * wob + (wp ? wp[1] * wpk : 0) + _p4Wind.z * wcK
+        );
         _v.normalize().applyQuaternion(_qInv2.copy(_q0).invert());
         if (tumble > 0) {
           // tumbling (a roll, a fall, lying down): the cloth stays wrapped along the body instead of
@@ -5458,6 +6270,11 @@ export class HeroAnimator {
           lo = Math.min(Math.max(lo, -S.bend), hi);
         }
         let tA = Math.min(Math.max(clamp(Math.atan2(-_v.z, -_v.y), -mA, mA), lo), hi);
+        if (vChain && !lying && tumble < 0.5) {
+          vChain.solveSegmentAngles(s, _q0, _p4Ang);
+          const vBlend = s === 0 ? 0.18 : 0.34;
+          tA = Math.min(Math.max(clamp(lerp(tA, _p4Ang.rx, vBlend), -mA, mA), lo), hi);
+        }
         // (`runFlap` [rad, rad/s]: a heavy cloak's lower half lifting further back and dropping again as he runs, near its
         // own spring's beat, each sheet a little apart (gear/ref11.js): it billows instead of standing out as one
         // board. Up to `runFlap[0]` more swing back, with his speed (none standing, all from 4 m/s); not tumbling)
@@ -5466,7 +6283,12 @@ export class HeroAnimator {
         // the body" stood a sleeve's sheet up in the air with an upper arm that pointed up
         if (lying) tA = this._layFlat(tA, S.len[s], mA);
         else if (fl) tA = this._offFloor(tA, S.len[s] * ws, lo, hi);
-        const tB = clamp(Math.asin(clamp(_v.x, -1, 1)), -sB, sB);
+        const tB = clamp(
+          vChain && !lying && tumble < 0.5
+            ? lerp(Math.asin(clamp(_v.x, -1, 1)), _p4Ang.rz, s === 0 ? 0.22 : 0.42)
+            : Math.asin(clamp(_v.x, -1, 1)),
+          -sB, sB
+        );
         // (`stiff`: a sheet's own stiffness per segment, the damping kept in step: a heavy top, a free hem; in a roll or a
         // fall as any sheet, so the floor bound lifts a free hem off the grass as fast as before; on a sheet's own
         // `spring` too)
@@ -5515,9 +6337,116 @@ export class HeroAnimator {
         _so.add(_cq.set(0, -S.len[s], 0).applyQuaternion(_q0)); // the next segment's root
         if (fl) _sf.add(_cf.set(0, -S.len[s] * ws, 0).applyQuaternion(_q0));
       }
+      if (S.capeBend) this._capeBend(S, st, i, dt, tumble, lying);
       if (S.tips?.length) this._tips(S, st, dt, steps, h, lying, tumble);
     }
     this.streamInit = true;
+  }
+
+  /** The cloak's wave, its body's part (gear/ref11.js `?capeWave=`, REF11_WAVE): how hard his travel changes (m/s²) and
+   *  his chest turns (rad/s), each smoothed, eased through their smoothstep ends into a lift target (`kick` rad), and a
+   *  spring (`kw`, `kz` < 1) that chases it: the cloak lifts as he starts, stops or cuts, overshoots once and settles.
+   *  `this._wv.k` (rad) is read by _capeBend. Reset on a jump (a hidden tab, the first frame): no lift from a teleport. */
+  _waveDrive(r, dt, on) {
+    const W = r.streamers[0].wave, D = (this._wv ??= { vx: 0, vz: 0, acc: 0, yaw: NaN, yr: 0, k: 0, kv: 0 });
+    if (!this.streamInit || !(dt > 1e-4) || dt > 0.25) {
+      D.vx = this.clothVel.x;
+      D.vz = this.clothVel.z;
+      D.yaw = NaN;
+      return;
+    }
+    const ax = (this.clothVel.x - D.vx) / dt, az = (this.clothVel.z - D.vz) / dt, f = 1 - Math.exp(-10 * dt);
+    D.vx = this.clothVel.x;
+    D.vz = this.clothVel.z;
+    D.acc += (Math.min(40, Math.hypot(ax, az)) - D.acc) * f;
+    r.chest.getWorldQuaternion(_wvQ);
+    _wvE.set(0, 0, 1).applyQuaternion(_wvQ);
+    const yaw = Math.atan2(_wvE.x, _wvE.z), yr = Number.isFinite(D.yaw) ? Math.abs(wrapAngle(yaw - D.yaw)) / dt : 0;
+    D.yaw = yaw;
+    D.yr += (Math.min(30, yr) - D.yr) * f;
+    const tgt = W.kick * on * Math.min(1, smoothstep(W.acc[0], W.acc[1], D.acc) + W.yawK * smoothstep(W.yaw[0], W.yaw[1], D.yr));
+    const n = Math.max(1, Math.ceil(dt / (1 / 120))), h = dt / n, K = W.kw * W.kw, C = 2 * W.kz * W.kw;
+    for (let i = 0; i < n; i++) {
+      D.kv += (K * (tgt - D.k) - C * D.kv) * h;
+      D.k += D.kv * h;
+    }
+    if (!Number.isFinite(D.k + D.kv)) D.k = D.kv = 0;
+    D.k = clamp(D.k, -0.05, W.max);
+  }
+
+  /** The cloak bending in the middle of each half, and its air (gear/ref11.js `?capeBend=`, REF11_BEND; gear/sheet.js
+   *  `mid`: each half split, its lower part on a joint of its own, `S.mids`). The springs still swing the two halves.
+   *  At each split a bend on a spring of its own (`w`, `zeta` < 1: it overshoots once and settles: a stop, a turn)
+   *  follows `share` of the lower half's swing (the turn at the seam spread into a curve; the lower half gives that part
+   *  back, so the hem hangs where its spring put it) plus the air: a slow gust per sheet out from his back, standing a
+   *  breath, moving more, reaching the lower bend `delay` s later, each sheet on its own swells (`phi`, its index), so
+   *  the cloth lifts, billows and falls without two sheets in step. A billow carries the cloth below it out with it (a
+   *  lift, not a hump). Never in toward him past 0.02 rad (the body). The whole cloak lifts a little at its root (`root`,
+   *  out only). Nothing as he tumbles (the floor bound counts on the halves) or lying. */
+  _capeBend(S, st, i, dt, tumble, lying) {
+    const B = S.capeBend, M = S.mids, c0 = st.segs[0], c1 = st.segs[1];
+    if (!M || !c0 || !c1) return;
+    const on = lying ? 0 : 1 - Math.min(1, Math.max(0, tumble));
+    const sp = Math.hypot(this.clothVel.x, this.clothVel.z), run = Math.min(1, sp / 4);
+    const t = this.time, ph = (S.phi ?? 0) * 1.3 + i * 0.9;
+    // the air: 0..1, three slow swells that never line up (a gust, never a beat)
+    const air = (lag) => {
+      const u = t - lag;
+      return 0.5 + 0.5 * (0.5 * Math.sin(u * 0.83 + ph) + 0.3 * Math.sin(u * 1.37 + ph * 1.7 + 1.3) + 0.2 * Math.sin(u * 2.11 + ph * 2.3 + 0.4));
+    };
+    const amp = lerp(B.air[0], B.air[1], run);
+    const C = (st.cb ??= { x: [0, 0], vx: [0, 0], z: [0, 0], vz: [0, 0] });
+    const h = dt > 0 && dt < 0.25 ? dt : 0, n = h ? Math.max(1, Math.ceil(h / (1 / 120))) : 0, hh = n ? h / n : 0;
+    for (let k = 0; k < 2; k++) {
+      if (!M[k]) continue;
+      const dl = B.delay[k] * (1 + 0.15 * Math.sin(ph * 2.1 + k)), a2 = amp * B.air2[k];
+      const tx = B.share[k] * c1.x - a2 * air(dl), tz = B.share[k] * c1.z + a2 * B.side * (S.wave?.sideK ?? 1) * (2 * air(dl + 0.9) - 1);
+      const w = B.w[k] * (1 + 0.08 * Math.sin(ph + k)), K = w * w, Cd = 2 * B.zeta * w;
+      for (let s = 0; s < n; s++) {
+        C.vx[k] += (K * (tx - C.x[k]) - Cd * C.vx[k]) * hh;
+        C.x[k] += C.vx[k] * hh;
+        C.vz[k] += (K * (tz - C.z[k]) - Cd * C.vz[k]) * hh;
+        C.z[k] += C.vz[k] * hh;
+      }
+      if (!Number.isFinite(C.x[k] + C.z[k] + C.vx[k] + C.vz[k])) C.x[k] = C.z[k] = C.vx[k] = C.vz[k] = 0;
+      if (C.x[k] > 0.02) {
+        C.x[k] = 0.02;
+        if (C.vx[k] > 0) C.vx[k] = 0;
+      }
+      C.x[k] = Math.max(-0.8, C.x[k]);
+      C.z[k] = clamp(C.z[k], -0.5, 0.5);
+    }
+    if (B.root) S.segs[0].rotation.x -= lerp(B.root[0], B.root[1], run) * air(-0.35) * on;
+    if (M[0]) {
+      M[0].rotation.set(C.x[0] * on, 0, C.z[0] * on);
+      // (the lower half gives back the spread part of its own swing only: the air's lift carries it out)
+      S.segs[1].rotation.x -= B.share[0] * c1.x * on;
+      S.segs[1].rotation.z -= B.share[0] * c1.z * on;
+    }
+    if (M[1]) M[1].rotation.set(C.x[1] * on, 0, C.z[1] * on);
+    // (`?capeWave=`, REF11_WAVE: the lift, a slow breath on this sheet's own swells and his body's kick (_waveDrive),
+    // run down the sheet's four pieces, each chasing the one above to `gain` x it: the cloth under the shoulders lifts
+    // off his back first, the bulge runs on through the middle to the hem. Absolute out-angles, laid on as each joint's
+    // turn from the piece above it.)
+    const W = S.wave;
+    if (W) {
+      const V = (st.wv ??= { a: [0, 0, 0, 0], v: [0, 0, 0, 0] });
+      const lift = (lerp(W.lift[0], W.lift[1], run) * air(-0.2) + (this._wv?.k ?? 0)) * on;
+      for (let k = 0; k < 4; k++) {
+        const tgt = k ? V.a[k - 1] * (W.gain[k] / W.gain[k - 1]) : lift * W.gain[0];
+        const w = W.w[k] * (1 + 0.07 * Math.sin(ph * 1.7 + k * 2.1)), K = w * w, Cd = 2 * W.zeta * w;
+        for (let s = 0; s < n; s++) {
+          V.v[k] += (K * (tgt - V.a[k]) - Cd * V.v[k]) * hh;
+          V.a[k] += V.v[k] * hh;
+        }
+        if (!Number.isFinite(V.a[k] + V.v[k])) V.a[k] = V.v[k] = 0;
+        V.a[k] = clamp(V.a[k], -0.04, W.max);
+      }
+      S.segs[0].rotation.x -= V.a[0];
+      if (M[0]) M[0].rotation.x -= V.a[1] - V.a[0];
+      S.segs[1].rotation.x -= V.a[2] - (M[0] ? V.a[1] : V.a[0]);
+      if (M[1]) M[1].rotation.x -= V.a[3] - V.a[2];
+    }
   }
 
   /** A sheet's torn points (`S.tips`: joints on its lower segment, gear/ref11.js): each a small damped pendulum
@@ -5534,16 +6463,28 @@ export class HeroAnimator {
     const ax = dt > 1e-4 ? clamp((c.vx - st.tp[0]) / dt, -TIP.acc, TIP.acc) : 0, az = dt > 1e-4 ? clamp((c.vz - st.tp[1]) / dt, -TIP.acc, TIP.acc) : 0;
     st.tp[0] = c.vx;
     st.tp[1] = c.vz;
+    // (gear/ref11.js `?capeWave=`: each tip on a ripple of its own, out from the hem and back, run along the hem by its
+    // place round the cloak (`U`), at its own pace (`wr`) and reach (`wa`): one lifts while the next falls; standing a
+    // breath, moving more; folded away as he tumbles)
+    const WT = S.wave?.tip, run = WT ? Math.min(1, Math.hypot(this.clothVel.x, this.clothVel.z) / 4) : 0;
+    const wA = WT && !still ? lerp(WT.amp[0], WT.amp[1], run) * (1 - tf) : 0, wR = WT ? lerp(WT.rate[0], WT.rate[1], run) : 0;
     for (const T of S.tips) {
       const k = Math.max(6, T.k), cd = 2 * TIP.z * Math.sqrt(k);
+      let xw = 0, zw = 0;
+      if (WT && T.wr) {
+        T.ph = ((T.ph ?? 0) + wR * T.wr * (dt > 0 && dt < 0.25 ? dt : 0)) % 6283.2;
+        const q = T.ph - T.U * WT.across;
+        xw = -wA * T.wa * (0.35 + 0.65 * Math.sin(q));
+        zw = wA * T.wa * WT.side * Math.sin(q * 0.7 + 1.3);
+      }
       if (still) {
         T.x *= Math.exp(-8 * dt);
         T.z *= Math.exp(-8 * dt);
         T.vx = T.vz = 0;
       } else {
         for (let n = 0; n < steps; n++) {
-          T.vx += (-k * (T.x - x0) - cd * T.vx - ax * T.g) * h;
-          T.vz += (-k * T.z - cd * T.vz - az * T.g) * h;
+          T.vx += (-k * (T.x - x0 - xw) - cd * T.vx - ax * T.g) * h;
+          T.vz += (-k * (T.z - zw) - cd * T.vz - az * T.g) * h;
           T.x += T.vx * h;
           T.z += T.vz * h;
         }
@@ -5672,17 +6613,23 @@ export class HeroAnimator {
     const steps = dt > 0 ? Math.min(6, Math.ceil(dt / (1 / 120))) : 0;
     const h = steps ? dt / steps : 0;
     const still = 1 - clamp(this.speed / 2.5, 0, 1);
+    const p4 = this._cinemaPhysicsOn();
+    const p4Gust = p4 ? this._sampleCinemaWind(_p4Wind) : 0;
     r.head.getWorldQuaternion(_q1);
     _qInv.copy(_q1).invert();
     _g.set(0, -1, 0).applyQuaternion(_qInv); // gravity in head space
     // the living world's wind at the hero (world/life/wind.js), in head space: it blows the locks as his
     // own motion does. With the piece off (or no living world) it is zero: today's hair exactly
     _hw.set(0, 0, 0);
-    const life = this.player?.game?.world?.life;
-    const pp = this.player?.position;
-    if (pp && life?.on?.('wind')) {
-      const a = life.wind?.at?.(pp.x, pp.z, _hwRec);
-      if (a && Number.isFinite(a.x + a.z)) _hw.set(a.x * HAIR_WIND, 0, a.z * HAIR_WIND).applyQuaternion(_qInv);
+    if (p4) {
+      _hw.set(_p4Wind.x * HAIR_WIND * 1.45, _p4Wind.y * HAIR_WIND * 1.35, _p4Wind.z * HAIR_WIND * 1.45).applyQuaternion(_qInv);
+    } else {
+      const life = this.player?.game?.world?.life;
+      const pp = this.player?.position;
+      if (pp && life?.on?.('wind')) {
+        const a = life.wind?.at?.(pp.x, pp.z, _hwRec);
+        if (a && Number.isFinite(a.x + a.z)) _hw.set(a.x * HAIR_WIND, 0, a.z * HAIR_WIND).applyQuaternion(_qInv);
+      }
     }
     for (let i = 0; i < HAIR_CLUSTERS.length; i++) {
       const C = HAIR_CLUSTERS[i], S = this.hairState[i], j = r.hair[C.name];
@@ -5697,19 +6644,39 @@ export class HeroAnimator {
       S.prev.copy(_w);
       _v.copy(S.vel).applyQuaternion(_qInv);
       _d.set(C.tip[0], C.tip[1], C.tip[2]).normalize();
+      if (p4) {
+        const vCh = S.vChain ??= new VerletChain({
+          segLens: [0.16, 0.15],
+          restDir: [_d.x, _d.y, _d.z],
+          damping: 0.90,
+          stiffness: 26,
+          gravity: 7.0,
+          windGain: 1.4,
+          floorY: 0.12,
+          maxAngle: 0.95,
+        });
+        vCh.step(_w, _q1, _p4Wind, dt, { updraft: this.updraft * 1.8 + p4Gust * 0.4 });
+        vCh.segmentDirLocal(1, _q1, _p4Tip);
+      }
       // desired tip displacement: against the motion + sag relative to upright. The along-ground
       // drag blows the locks back ~20° at the sprint (the sheet's), ~13° at the run
-      const wx = -_v.x * HAIR_DRAG + _g.x * 0.25 + _hw.x;
-      const wy = -_v.y * 0.03 + (_g.y + 1) * 0.25 + UPDRAFT_HAIR * this.updraft + _hw.y;
-      const wz = -_v.z * HAIR_DRAG + _g.z * 0.25 + _hw.z;
+      let wx = -_v.x * HAIR_DRAG + _g.x * 0.25 + _hw.x;
+      let wy = -_v.y * 0.03 + (_g.y + 1) * 0.25 + UPDRAFT_HAIR * this.updraft + _hw.y;
+      let wz = -_v.z * HAIR_DRAG + _g.z * 0.25 + _hw.z;
+      if (p4 && S.vChain) {
+        wx += (_p4Tip.x - _d.x) * 0.14;
+        wy += (_p4Tip.y - _d.y) * 0.11;
+        wz += (_p4Tip.z - _d.z) * 0.14;
+      }
       // rotation vector moving the tip by w: d × w
       _axis.set(_d.y * wz - _d.z * wy, _d.z * wx - _d.x * wz, _d.x * wy - _d.y * wx);
       // a breeze through the locks (stronger standing still): two slow sways per cluster
-      const bz = 0.012 + 0.03 * still;
+      const bz = (0.012 + 0.03 * still) * (p4 ? 1.35 + 0.45 * Math.min(1.5, p4Gust) : 1);
       _axis.x += (Math.sin(this.time * 1.3 + i * 2.1) + 0.5 * Math.sin(this.time * 3.1 + i * 1.3)) * bz;
       _axis.z += Math.sin(this.time * 1.7 + i * 0.9) * bz * 0.6;
       const al = _axis.length();
-      if (al > HAIR_MAX) _axis.multiplyScalar(HAIR_MAX / al);
+      const hairLim = p4 ? HAIR_MAX * 1.25 : HAIR_MAX;
+      if (al > hairLim) _axis.multiplyScalar(hairLim / al);
       for (let k = 0; k < steps; k++) {
         S.v.x += (HAIR_K * (_axis.x - S.r.x) - HAIR_C * S.v.x) * h;
         S.v.y += (HAIR_K * (_axis.y - S.r.y) - HAIR_C * S.v.y) * h;

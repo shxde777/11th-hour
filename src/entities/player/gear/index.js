@@ -9,6 +9,10 @@ import { ARSENAL_ITEMS, ARSENAL_PARAM } from './arsenal.js';
 import { RELIC_ITEMS, RELIC_PARAM } from './arsenalRelics.js';
 import { MAGE_ITEMS } from './mage.js';
 import { ELDEN_ITEMS } from './eldenSets.js';
+import { LEGENDARY_ITEMS } from './legendarySets.js';
+import { LEGENDARY_WEAPON_ITEMS, LEGENDARY_WEAPON_PARAM } from './legendaryWeapons.js';
+import { GRAND_ITEMS } from './grandLooks.js';
+import { GRAND_WEAPON_ITEMS, GRAND_WEAPON_PARAM } from './grandWeapons.js';
 import { REF11_ITEMS } from './ref11.js';
 
 // The hero's equipment, as data. A LOADOUT maps each slot to the id of the item worn there (or
@@ -40,10 +44,10 @@ export function getItem(id) {
 // (the outfit options' items, moon / swallow / warden: gear/looks.js; the sword looks:
 // gear/moonblade.js. Both are kept for later use: the owner, 2026-11-14, keeps today's look and sword
 // as the default)
-for (const item of [...WANDERER_ITEMS, ...SHROUD_ITEMS, ...MOON_ITEMS, ...SWALLOW_ITEMS, ...WARDEN_ITEMS, ...MAGE_ITEMS, ...ELDEN_ITEMS, ...REF11_ITEMS, ...BASE_ITEMS, ...MOONBLADE_ITEMS, ...ARSENAL_ITEMS, ...RELIC_ITEMS]) registerItem(item);
+for (const item of [...WANDERER_ITEMS, ...SHROUD_ITEMS, ...MOON_ITEMS, ...SWALLOW_ITEMS, ...WARDEN_ITEMS, ...MAGE_ITEMS, ...ELDEN_ITEMS, ...LEGENDARY_ITEMS, ...GRAND_ITEMS, ...REF11_ITEMS, ...BASE_ITEMS, ...MOONBLADE_ITEMS, ...ARSENAL_ITEMS, ...RELIC_ITEMS, ...LEGENDARY_WEAPON_ITEMS, ...GRAND_WEAPON_ITEMS]) registerItem(item);
 
-/** ?sword= value → weapon item id (defaults + moonblades + arsenal + relics). */
-export const SWORD_PARAM = Object.freeze({ ...MOON_SWORD_PARAM, ...ARSENAL_PARAM, ...RELIC_PARAM });
+/** ?sword= value → weapon item id (defaults + moonblades + arsenal + relics + legendary + grand weapons). */
+export const SWORD_PARAM = Object.freeze({ ...MOON_SWORD_PARAM, ...ARSENAL_PARAM, ...RELIC_PARAM, ...LEGENDARY_WEAPON_PARAM, ...GRAND_WEAPON_PARAM });
 
 /** The weapon item the page's ?sword= asks for (today | sheet | ribbon | crescent), or null (none,
  *  an unknown value, no location: the tests). */

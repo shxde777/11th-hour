@@ -198,7 +198,42 @@ function buildMoonblade({ sword, M, mesh, joint }, L) {
   return { gem, streamers };
 }
 
+const MOONBLADE_WEAPONS = Object.freeze({
+  sheet: Object.freeze({
+    category: 'sword',
+    style: 'moonSheet',
+    summary: 'Wide Moonlit Cuts · Carian Moon Wave',
+    speedMult: 1.05,
+    dmgMult: 1.04,
+    poiseMult: 1.06,
+    wave: Object.freeze({ damage: 28, poise: 22, speed: 19, range: 13.5, color: [0.65, 1.35, 2.25], glyph: ')', splash: 0.65 }),
+  }),
+  ribbon: Object.freeze({
+    category: 'sword',
+    style: 'moonRibbon',
+    summary: 'Dancing Ribbon Spins · Violet Gale Cut',
+    speedMult: 1.12,
+    dmgMult: 0.98,
+    poiseMult: 1.02,
+    wave: Object.freeze({ damage: 26, poise: 20, speed: 21, range: 14, color: [1.35, 0.72, 2.25], glyph: '~', splash: 0.60 }),
+  }),
+  crescent: Object.freeze({
+    category: 'sword',
+    style: 'moonCrescent',
+    summary: 'Crescent Hooks · Lunar Half-Moon Wave',
+    speedMult: 1.02,
+    dmgMult: 1.08,
+    poiseMult: 1.14,
+    wave: Object.freeze({ damage: 32, poise: 28, speed: 18, range: 14.5, color: [0.85, 1.55, 2.45], glyph: 'C', splash: 0.78 }),
+  }),
+});
+
 /** The three looks as weapon-slot items (gear/index.js registers them). */
 export const MOONBLADE_ITEMS = Object.entries({ sheet: 'Moonlit Longsword', ribbon: 'Moonlit Longsword, hem ribbon', crescent: 'Crescent Moonblade' }).map(([k, name]) => ({
-  id: `moon.${k}`, slot: 'weapon', name, dims: SWORD_DIMS, build: (ctx) => buildMoonblade(ctx, SWORD_LOOKS[k]),
+  id: `moon.${k}`,
+  slot: 'weapon',
+  name,
+  dims: SWORD_DIMS,
+  weapon: MOONBLADE_WEAPONS[k],
+  build: (ctx) => buildMoonblade(ctx, SWORD_LOOKS[k]),
 }));

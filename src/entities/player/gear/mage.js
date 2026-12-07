@@ -103,6 +103,12 @@ function buildMageRobe(ctx) {
   const W = SHELL[1];
   mesh(spine, bandGeometry(W.rx + 0.024, W.rz + 0.024, 0.075, 28), M.facing, 0, ySp(1.19), W.cz ?? 0);
   mesh(spine, ring(0.022, 0.022, 0.008, 12).rotateX(Math.PI / 2), M.trim, 0, ySp(1.19), W.rz + 0.03);
+  if (ctx.cinemaFidelity) {
+    // Phase 3 suspended astrolabe hip potion orb & scroll clasp (Arcane Mage Robe Ensemble)
+    mesh(spine, ring(0.024, 0.024, 0.007, 14), M.trim, -W.rx - 0.032, ySp(1.13), 0.04);
+    mesh(spine, ellipsoidGeometry(0.022, 0.026, 0.022, { widthSegs: 10, heightSegs: 6 }).translate(-W.rx - 0.032, ySp(1.10), 0.04), M.gem);
+    mesh(chest, ring(0.068, 0.068, 0.008, 20).rotateX(Math.PI / 2).translate(0, yCh(1.37), 0.124), M.trim);
+  }
 
   const mats = { face: M.facing, back: M.lining, hem: M.hem };
   return {

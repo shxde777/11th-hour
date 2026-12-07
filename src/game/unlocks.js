@@ -1,3 +1,5 @@
+import { STORE_BUILD } from '../core/build.js';
+
 // What the hero has learned (ADR-146): the fixed rewards of the bosses and techniques store.
 // Saved per browser in localStorage (`gcd.unlocks.v1`); accepts optional storage for tests.
 // `?tech=draw|lean|paper|skybreak|veil` enables one for testing; `?tech=none` clears all for this load.
@@ -8,10 +10,13 @@ const TECH = {
   paper: 'paperDouble',
   skybreak: 'skybreakCut',
   veil: 'veiledWard',
+  cinder: 'cinderFang',
+  ash: 'ashPin',
+  starless: 'starlessEdge',
 };
 
 export class Unlocks {
-  /** storage: a localStorage-like object, or null (nothing saved); search: the URL's query (?tech=). */
+  /** storage: a localStorage-like object, or null (nothing saved); search: the URL's query (?tech= / ?sub=). */
   constructor(storage = globalThis.localStorage ?? null, search = globalThis.location?.search ?? '') {
     this.storage = storage;
     this.set = new Set();
@@ -22,9 +27,10 @@ export class Unlocks {
     } catch {
       // blocked or broken storage: nothing learned yet
     }
-    this.forced = null; // id → true / false for this page load (?tech=)
+    this.forced = null; // id → true / false for this page load (?tech= / ?sub=)
     try {
-      const t = new URLSearchParams(search).get('tech');
+      const q = new URLSearchParams(search);
+      const t = STORE_BUILD ? null : (q.get('tech') ?? q.get('sub'));
       if (t === 'none') this.forced = false;
       else if (t && TECH[t]) this.forced = TECH[t];
     } catch {

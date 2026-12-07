@@ -158,6 +158,28 @@ dodge the dodge bot still beat the wyrm in 63 s on crits alone: that window is 0
 (`DEFENSE.ghostep.critWindowWhite`). Bots answer a cue in one frame: a human playtest is still owed.
 The old rule is one switch away: `DEFENSE.flurry.on: 'any'`, or `player.debug.flurryAny` in the console.
 
+## The standard (2026-12-04, ADR-combat-standard)
+One set of rules for every boss, held by `tests/integration/standard.mjs` (every move of every boss, every phase, as
+the game realises it at its default switches):
+- **The cue** (the glint or the flare) comes **0.35 s** before every blow lands (each boss's `flashLead`; the paced
+  cue, `TUNING.pace.flashLead`). It never comes before the move starts, and in a string never sooner than 0.05 s after
+  the blow before it lands (`cueBeat`, duelist/realise.js): two glints never stand at once. A move's first cue comes
+  no sooner than 0.04 s after its start (`CUE_FIRST`), and the tell always comes first: when the cue would stand at
+  the move's start, the tell is put 0.02 s before it (`TELL_LEAD`).
+- **The readable pace** on every duelist: a melee move's first real blow lands at least **0.7 s** after the move starts
+  in phase 1 (× the phase's windupScale after; a feint before it counts), a string's blows at least **0.45 s** apart in
+  every phase. The time is added as a HOLD of the blow's cocked pose: the strike out of it is as fast as before. Tian
+  Lei, Varr Nihil, Halcyon and Lu Wusheng through their own pace.js (`?ascPace`, `?lordPace`, `?halPace`,
+  `?sheathPace`, all `a` now); the others through the shared one (`makeRealise`'s `pace`, `?pace=0` to turn it off).
+- **The exceptions:** a **quick blow** (one white hit thrown from the guard at close range,
+  0.28 - 0.5 s; its cue comes just after its tell); the answers to the hero's own play
+  (counters, flurries, a counter stance's follow-up), transitions, a spell beat (each cues itself); **Tian Lei's
+  run-in blows** (a dash from before the cock: the run is the tell, ADR-248; their cue is paced).
+- **Every fight has a black blow:** Bai Wuji's Axe Heel, Anselm's Long Walk (with the drawn-bow wind-up `?lwWind=a`
+  and straight punch motion) and the Hauler's Stomp were re-tagged black (a ~1.45 s charge, the blackout, the guard
+  emptied on a block); Wen Yao, Xin Yi and Halcyon keep theirs in phase 3.
+- **The guard has stakes** (*The guard with stakes*, below).
+
 ## The flare, the counter and the charged blow (2026-11-15, ADR-118)
 Owner: "add more perfect parry / perfect dodge moments into the game from the bosses ... a red
 flash to give you a tell/sign to dodge at that exact moment and if you do dodge it in time, it will do
@@ -221,6 +243,13 @@ making defence a chore: it is not stamina.
 
 So: holding the guard through one string is safe, holding it through two in a row without a parry
 or a cut of your own gets it knocked open, and a parry or a hit between them resets the count.
+
+### The guard with stakes (2026-12-04, ADR-guard-stakes; `?guardMeter=old` the meter above)
+Blocking stays safe for a string, not for a whole fight (`GUARD.stakes` in `src/combat/rules.js`):
+- Moving, rolling and attacking never touch the meter; blocking drains it as above.
+- It fills from good defence: every parry as above (+28 white, +45 blue), and now **+15 for a perfect dodge**.
+- It refills by itself only slowly: **8 a second, 1.0 s** after the last blow he blocked or took, and after he stops guarding or attacking (~12 s from empty to full; `?guardMeter=old` gives 60/s after 0.8 s).
+- **A broken guard is a real opening:** he is stunned at least **1.2 s** and held there until the boss's next blow lands on him (**2.4 s** at most). The duelists punish it at once (`brain.js`: no breather, as for a hero drinking a flask). That blow is capped at **20 %** of his health, and the meter comes back at **40** as it lands (or as the stun ends), so the guard cannot break twice in a row.
 
 ## Tell presentation
 ```

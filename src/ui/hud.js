@@ -13,9 +13,16 @@ import { ScreenProjector } from './project.js';
 import { ChangelogPanel } from './changelogPanel.js';
 import { RemapPanel } from './remap.js';
 import { SettingsPanel } from './settingsPanel.js';
+import { RealmsPanel } from './realmsPanel.js';
+import { WorldMapPanel } from './worldMapPanel.js';
+import { BonfirePanel } from './bonfirePanel.js';
+import { NpcDialogPanel } from './npcDialog.js';
+import { ArmorStandPanel } from './armorStandPanel.js';
+import { MoveListPanel } from './moveList.js';
 import { HelpPanel, PauseMenu, StatsPanel, TitleScreen } from './screens.js';
 import { TestingPanel } from './testingPanel.js';
 import { CharacterPanel } from './characterPanel.js';
+import { CoopPanel } from './coopPanel.js';
 import { gradeLookNow } from './recordLooks.js';
 import { TellEdges } from './tells.js';
 import { StreakCounter } from './streakCounter.js';
@@ -89,7 +96,7 @@ export class Hud {
     fillKeyText(hint, '[@help] help  [@pause] pause');
     // the stage picker: game.levels / game.pickLevel (main.js; levels/index.js)
     // (begin: the new title layouts' BEGIN button, ?menu=; ui/titleMenu.js)
-    const stage = Array.isArray(game.levels) ? { levels: game.levels, current: game.level?.id, pick: (id) => game.pickLevel?.(id), begin: () => game.flow?.beginFromTitle?.() } : null;
+    const stage = Array.isArray(game.levels) ? { levels: game.levels, current: game.level?.id, pick: (id) => game.pickLevel?.(id), openLab: () => game.openLab?.(), begin: () => game.flow?.beginFromTitle?.(), game } : null;
     // WHAT'S NEW (ui/changelogPanel.js): opened from the title and the pause menu, both show its badge
     this.newsUi = new ChangelogPanel(game, this.root);
     // each level's best and the BOSS RUSH entry (game/recorder.js; ADR-179): read through the flow's
@@ -101,8 +108,8 @@ export class Hud {
       return b?.bestGrade ? { grade: b.bestGrade.grade, marks: b.bestGrade.marks ?? [], timeMs: b.bestTime?.timeMs ?? b.bestGrade.timeMs, clears: b.clears } : null;
     };
     const records = { bestFor: bestOf, startRush: () => game.startRush?.() ?? game.flow?.recorder?.startRush?.() };
-    // (a boss rush page skips the title: game/rush.js)
-    const titleOn = (game.state || 'title') === 'title' && !game.rush?.active;
+    // (a boss rush page skips the title: game/rush.js; so does a page travelled to from the stage picker)
+    const titleOn = (game.state || 'title') === 'title' && !game.rush?.active && !game.arrived;
     const gear = game.cosmetics ? {
       snapshot: () => game.cosmetics.snapshot(),
       pickLook: (id) => game.pickHeroLook?.(id, { fromArmory: true }),
@@ -110,15 +117,29 @@ export class Hud {
       pickSlot: (slot, id) => game.pickGearSlot?.(slot, id, { fromArmory: true }),
       pickMetal: (id) => game.pickMetal?.(id, { fromArmory: true }),
       pickTechnique: (id) => game.pickTechnique?.(id, { fromArmory: true }),
+      pickSubWeapon: (id) => game.pickSubWeapon?.(id, { fromArmory: true }),
       reset: () => game.resetCosmetics?.(),
       preview: game.armoryPreview ?? null,
     } : null;
     this.remapUi = new RemapPanel(game, this.root);
     this.settingsUi = new SettingsPanel(game, this.root);
+    this.realmsUi = new RealmsPanel(game, this.root);
+    this.worldMapUi = new WorldMapPanel(game, this.root);
+    this.bonfireUi = new BonfirePanel(game, this.root);
+    this.npcDialogUi = new NpcDialogPanel(game, this.root);
+    this.armorStandUi = new ArmorStandPanel(game, this.root, gear);
+    this.coopUi = new CoopPanel(game, this.root);
+    this.movesUi = new MoveListPanel(game, this.root);
+    this.questEl = el('div', 'ab-subtitles ab-play ab-quest', '', this.root);
+    this._questTxt = '';
+    this.subtitleEl = el('div', 'ab-subtitles ab-play', '', this.root);
+    this._subtitlesOn = false;
+    this._subT = 0;
     this.charUi = game.progression ? new CharacterPanel(game, this.root) : null;
     this.titleUi = new TitleScreen(this.root, titleOn, stage, this.newsUi, records, gear, this.settingsUi, this.charUi);
     this.pauseUi = new PauseMenu(game, this.root, this.newsUi, this.settingsUi);
     this.testingPanel = game.level?.isTesting ? new TestingPanel(game, this.root) : null;
+    this.glyphStudio = null;
     this.feed = new CombatFeed(game, this);
     this._ghostAt = -10;
 
@@ -132,7 +153,11 @@ export class Hud {
       }
     });
     // a run record was stored (game/recorder.js): the title's bests follow
-    on('game:record', () => this.titleUi.refreshRecords?.());
+    on('game:record', (d) => {
+      this.titleUi.refreshRecords?.();
+      if (d?.record) this.game.coop?.submitRecord?.(d.record);
+    });
+    on('coop:updated', () => this._syncCoopBadge());
     on('game:retry', () => {
       this.calls.clear();
       this.streakUi.clear();
@@ -168,6 +193,10 @@ export class Hud {
     on('player:technique', (d) => {
       if (d?.phase === 'start' || d?.phase === 'counter') flashClass(this.spiritBar?.root, 'cast');
       if (d?.phase === 'start' && d.name) this.feed?.log?.(d.name, 'lore');
+    });
+    on('player:subweapon', (d) => {
+      this._subKey = '';
+      if (d?.phase === 'strike' && d.name) this.feed?.log?.(`${d.name} (+${Math.round(d.guardRestore ?? 0)} Guard)`, 'lore');
     });
     on('player:guardBreak', () => this.calls.call('gbreak'));
     on('player:guardOpen', () => {
@@ -222,20 +251,51 @@ export class Hud {
     on('player:streak', (d) => {
       if (num(d.lost) >= 2) flashClass(this.streakRow, 'lost');
     });
-    on('player:hitDragon', (d) => this.calls.number(d.damage, d.point, { crit: !!d.crit, heavy: !!d.heavy }));
+    on('player:hitDragon', (d) => {
+      this.calls.number(d.damage, d.point, { crit: !!d.crit, heavy: !!d.heavy });
+      this.game.coop?.sendBossStrike?.(d.damage, d.posture ?? d.postureDmg ?? 0);
+    });
     on('player:exp', (d) => {
       if (d?.gained > 0) {
         this.feed?.log?.(`+${d.gained} EXP (LV ${d.level})`, 'lore');
         if (this.game.state !== 'title') this.calls.note?.(`+${d.gained} EXP`, 'exp');
       }
     });
+    on('player:echoes', (d) => {
+      if (d?.gained > 0 && this.game.state !== 'title') {
+        this.feed?.log?.(`+${d.gained} Echoes (Total: ${d.echoes})`, 'lore');
+      }
+    });
+    on('player:weaponUpgrade', (d) => {
+      this.calls.banner('WEAPON FORGED', `+${d?.weaponLevel ?? 1} · ATTACK POWER ×${(1 + (d?.weaponLevel ?? 1) * 0.12).toFixed(2)}`);
+      this.charUi?.refresh?.();
+    });
     on('player:mount', (d) => {
       this.feed?.log?.(d?.mounted ? 'Spectral Warhorse summoned' : 'Spectral Warhorse dismissed', 'lore');
+    });
+    on('player:mountUnlock', () => {
+      this.calls.banner('WARHORSE EARNED', 'PRESS [G] TO SUMMON SPECTRAL STEED');
+    });
+    on('player:mountHurt', () => {});
+    on('player:mountDowned', () => {
+      this.calls.banner('STEED INJURED · NO HP', 'FORCED ON FOOT · REST AT A CAMPFIRE TO RESTORE');
+    });
+    on('player:mountRevive', () => {
+      this.feed?.log?.('Warhorse vitality restored at Campfire.', 'lore');
     });
     on('player:levelUp', (d) => {
       this.calls.banner('LEVEL UP', `LV ${d.level ?? '?'} · +1 STAT · +1 SKILL PT [C]`);
       this.charUi?.refresh?.();
     });
+    const cap = (txt, who, dur = 3.2) => this.showSubtitle(txt, who, dur);
+    on('dragon:wake', () => cap(game.level?.text?.stir || 'The guardian awakens.', game.dragon?.name, 3.4));
+    on('dragon:phase2', () => cap(game.level?.text?.phase2 || 'Second phase unleashed.', game.dragon?.name, 3.0));
+    on('dragon:phase3', () => cap(game.level?.text?.phase3 || 'Final intensity rises.', game.dragon?.name, 3.0));
+    on('dragon:phase4', () => cap(game.level?.text?.phase4 || 'Unbound power awakened.', game.dragon?.name, 3.0));
+    on('dragon:postureBreak', () => cap('Posture shattered — critical strike open.', 'COMBAT', 2.4));
+    on('dragon:death', () => cap(game.level?.text?.victory || 'Keeper felled.', 'VICTORY', 3.4));
+    on('bonfire:rest', () => cap('Restored at the bonfire.', 'BONFIRE', 2.6));
+    on('subtitle', (d) => cap(d?.text, d?.speaker, d?.dur));
 
     this._steps = [
       () => this._fit(),
@@ -250,6 +310,7 @@ export class Hud {
       (dt) => this.titleUi.update(dt),
       () => this.pauseUi.refresh(),
       (dt) => this.testingPanel?.update(dt),
+      (dt) => this._updateSubtitle(dt),
       (dt) => this.feed.flush(dt),
     ];
   }
@@ -282,8 +343,10 @@ export class Hud {
     el('span', 'lbl', 'SP', spRow);
     this.spiritBar = new GlyphBar(spRow, 'spirit', { cells: 24, hold: 0.15, drain: 6, rise: 14, full: '*', lost: '+' });
     this.techBadge = el('span', 'ab-tech', '', spRow);
+    this.subBadge = el('span', 'ab-tech ab-sub', '', spRow);
     this._sp = -1;
     this._techKey = '';
+    this._subKey = '';
 
     // crit window cue (after a Ghostep): a glowing cyan label + a run of '>' that shrinks to nothing
     this.critRow = el('div', 'ab-row ab-crit', null, pf);
@@ -314,6 +377,12 @@ export class Hud {
       this.expBtn.blur?.();
     });
     this.mountBadge = el('span', 'ab-mount-badge', 'STEED · [G]', foot);
+    this.coopBadge = el('button', 'ab-coop-badge', 'SOLO 1P · CO-OP', foot);
+    this.coopBadge.type = 'button';
+    this.coopBadge.addEventListener('click', () => {
+      this.coopUi?.open?.();
+      this.coopBadge.blur?.();
+    });
     this.weaponBadge = el('span', 'ab-wep-badge ab-nontouch', '', foot);
     this.lockEl = el('span', 'ab-lock', '◎ LOCKED ON', foot);
     this._lvKey = '';
@@ -400,6 +469,10 @@ export class Hud {
     this.bossEl.classList.remove('on');
     this._setDmgShown(false);
     this.brokenT = 0;
+    if (this._execPromptOn) {
+      this._execPromptOn = false;
+      if (this._prompt === '[@attack] Head Cut  ·  [@heavy] Leg Cut (+GUARD)') this.prompt(null);
+    }
   }
 
   banner(text, kind = 'area', opts = {}) {
@@ -444,11 +517,43 @@ export class Hud {
   showPause(on) {
     if (!on) {
       this.settingsUi.close();
+      this.realmsUi?.close?.();
+      this.worldMapUi?.close?.();
+      this.bonfireUi?.close?.();
+      this.npcDialogUi?.close?.();
+      this.armorStandUi?.close?.();
+      this.coopUi?.close?.();
       this.remapUi.close();
       this.newsUi.close();
       this.charUi?.close?.();
     }
     this.pauseUi.show(on);
+  }
+
+  setSubtitles(on) {
+    this._subtitlesOn = !!on;
+    this.root.classList.toggle('subtitles-on', this._subtitlesOn);
+    if (!this._subtitlesOn && this.subtitleEl) {
+      this._subT = 0;
+      this.subtitleEl.classList.remove('on');
+    }
+  }
+
+  showSubtitle(text, speaker = '', dur = 3.0) {
+    if (!this._subtitlesOn || !this.subtitleEl || !text) return;
+    const prefix = speaker ? `[${speaker}] ` : '';
+    this.subtitleEl.textContent = `${prefix}${text}`;
+    this._subT = Math.max(0.8, num(dur, 3.0));
+    this.subtitleEl.classList.add('on');
+  }
+
+  _updateSubtitle(dt) {
+    if (!(this._subT > 0)) return;
+    this._subT -= dt;
+    if (this._subT <= 0 && this.subtitleEl) {
+      this._subT = 0;
+      this.subtitleEl.classList.remove('on');
+    }
   }
 
   toggleHelp(force) {
@@ -606,6 +711,20 @@ export class Hud {
         }
       }
 
+      if (this.subBadge) {
+        const sDef = p.sub?.activeDef?.() ?? null;
+        const uses = sDef ? Math.max(0, Math.round(num(p.sub?.uses, 0))) : 0;
+        const maxU = sDef ? Math.max(0, Math.round(num(p.sub?.maxUses, sDef.uses))) : 0;
+        const readySub = !!sDef && uses > 0 && !(num(p.sub?.cooldown, 0) > 0);
+        const subKey = `${sDef?.id ?? ''}:${uses}:${maxU}:${readySub ? 1 : 0}:${this.compact ? 1 : 0}`;
+        if (subKey !== this._subKey) {
+          this._subKey = subKey;
+          this.subBadge.classList.toggle('ready', readySub);
+          this.subBadge.classList.toggle('off', !sDef);
+          this.subBadge.textContent = !sDef ? '' : this.compact ? `${sDef.sigil}${uses}` : `${sDef.sigil} ${sDef.name} ${uses}/${maxU} [X]`;
+        }
+      }
+
       const maxF = Math.max(0, Math.min(9, Math.round(num(p.maxFlasks, 0))));
       const f = Math.max(0, Math.min(maxF, Math.round(num(p.flasks, 0))));
       const flKey = f * 16 + maxF;
@@ -622,11 +741,25 @@ export class Hud {
       }
 
       if (this.mountBadge) {
+        const m = p.mount;
         const mnt = !!p.mounted;
-        if (mnt !== this._mnt) {
-          this._mnt = mnt;
+        const locked = !!(this.game.level?.isOpenWorld && !this.game.progression?.mountUnlocked);
+        const downed = !!m?.downed;
+        const mhp = Math.round(num(m?.hp, 100));
+        const mmax = Math.round(num(m?.maxHp, 100));
+        const mKey = `${locked ? 'L' : downed ? 'D' : mnt ? 'M' : 'R'}:${mhp}:${mmax}:${this.compact ? 1 : 0}`;
+        if (mKey !== this._mnt) {
+          this._mnt = mKey;
           this.mountBadge.classList.toggle('on', mnt);
-          this.mountBadge.textContent = mnt ? 'MOUNTED · [SPACE] JUMP · [G] DISMOUNT' : 'STEED · [G]';
+          if (locked) {
+            this.mountBadge.textContent = 'STEED LOCKED (KNIGHT QUEST)';
+          } else if (downed) {
+            this.mountBadge.textContent = 'STEED INJURED (0 HP · REST AT CAMPFIRE)';
+          } else if (mnt) {
+            this.mountBadge.textContent = `MOUNTED · STEED ${mhp}/${mmax} HP · [G] DISMOUNT`;
+          } else {
+            this.mountBadge.textContent = `STEED [G] · ${mhp}/${mmax} HP`;
+          }
         }
       }
 
@@ -652,16 +785,35 @@ export class Hud {
         }
       }
 
+      if (this.questEl && this.game.level?.isOpenWorld) {
+        const txt = typeof this.game.dragon?.activeDirectiveText === 'function'
+          ? this.game.dragon.activeDirectiveText()
+          : '';
+        const show = !!txt && this.game.state === 'explore';
+        if (txt !== this._questTxt) {
+          this._questTxt = txt;
+          this.questEl.textContent = txt;
+        }
+        this.questEl.classList.toggle('on', show);
+      } else if (this.questEl && this._questTxt) {
+        this._questTxt = '';
+        this.questEl.classList.remove('on');
+      }
       if (this.weaponBadge) {
         const wItem = p.rig?.weaponItem;
         const st = p.weaponFx?._stats;
-        const wKey = `${wItem?.id ?? ''}:${st?.style ?? ''}:${this.compact ? 1 : 0}`;
+        const wLv = this.game.progression?.weaponLevel ?? 0;
+        const echoes = this.game.progression?.echoes ?? 0;
+        const isOw = !!this.game.level?.isOpenWorld;
+        const wKey = `${wItem?.id ?? ''}:${st?.style ?? ''}:${wLv}:${isOw ? echoes : 0}:${this.compact ? 1 : 0}`;
         if (wKey !== this._wepKey) {
           this._wepKey = wKey;
           if (wItem && !this.compact) {
             const shortName = String(wItem.name || '').replace(/\s*\([^)]*\)/g, '').toUpperCase();
+            const lvTag = wLv > 0 ? ` +${wLv}` : '';
             const tag = st?.style && st.style !== 'sword' ? ` · ${String(st.style).toUpperCase()}` : '';
-            this.weaponBadge.textContent = `${shortName}${tag}`;
+            const eTag = isOw ? ` · ◈ ${echoes}` : '';
+            this.weaponBadge.textContent = `${shortName}${lvTag}${tag}${eTag}`;
             this.weaponBadge.classList.add('on');
           } else {
             this.weaponBadge.classList.remove('on');
@@ -755,6 +907,25 @@ export class Hud {
       this._broken = broken;
       this.bossEl.classList.toggle('broken', broken);
     }
+    // Break Finisher prompt when in range of a posture-broken boss (never overwrites blade lock or flow prompts)
+    const EXEC_PROMPT = '[@attack] Head Cut  ·  [@heavy] Leg Cut (+GUARD)';
+    const p = this.game.player;
+    let showExec = false;
+    if (this.bossOn && this.game.state === 'boss' && d?.broken && p?.alive && p.position && !p.bladeLock && p.state !== 'plunge' && !p.flurry?.active) {
+      if (typeof d.plungePoint === 'function' && typeof d.onPlunge === 'function') {
+        const pt = (this._execPt ??= { x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }, copy(v) { this.x = v.x; this.y = v.y; this.z = v.z; return this; } });
+        if (d.plungePoint(pt) && Math.hypot(pt.x - p.position.x, pt.z - p.position.z) <= DEFENSE.plunge.execRange) showExec = true;
+      } else if (typeof d.onExecute === 'function' && d.position) {
+        if (Math.hypot(d.position.x - p.position.x, d.position.z - p.position.z) <= (d.execRange ?? 3.2)) showExec = true;
+      }
+    }
+    if (showExec) {
+      this._execPromptOn = true;
+      this.prompt(EXEC_PROMPT);
+    } else if (this._execPromptOn) {
+      this._execPromptOn = false;
+      if (this._prompt === EXEC_PROMPT) this.prompt(null);
+    }
     this.bossBar.update(dt);
     this.postBar.update(dt);
   }
@@ -763,6 +934,18 @@ export class Hud {
     if (on === this._dmgShown) return;
     this._dmgShown = on;
     this.bossDmg.classList.toggle('on', on);
+  }
+
+  _syncCoopBadge() {
+    const c = this.game?.coop;
+    const sc = c?.scaling;
+    if (this.coopBadge) {
+      const n = sc?.players ?? 1;
+      this.coopBadge.classList.toggle('on', n > 1);
+      this.coopBadge.textContent = n > 1 ? `CO-OP ${n}P` : 'CO-OP';
+    }
+    this.titleUi?.menu?._syncCoopHomeBtn?.();
+    this.pauseUi?.refresh?.();
   }
 
   _warn(err) {

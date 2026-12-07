@@ -31,6 +31,7 @@ const { GlyphParticles } = await imp('src/render/particles.js');
 const { FireField } = await imp('src/render/fireField.js');
 const THREE = await import(pathToFileURL(`${ROOT}/node_modules/three/build/three.module.js`).href);
 const { LEVELS } = await imp('src/levels/index.js');
+const BUDGET_LEVELS = LEVELS;
 
 const out = (...a) => process.stdout.write(a.join(' ') + '\n');
 let fails = 0;
@@ -122,7 +123,7 @@ function measure(L, phone) {
 
 function all() {
   const rows = {};
-  for (const L of LEVELS) {
+  for (const L of BUDGET_LEVELS) {
     rows[L.id] = measure(L, false);
     rows[`${L.id}@phone`] = measure(L, true);
   }
@@ -173,7 +174,7 @@ const SCENARIOS = {
     }
     for (const k of Object.keys(base)) assert(k in rows, `${k}: a budget for a level that is gone (run update)`);
     // the phone's share is a share: it never costs more than the level whole
-    for (const L of LEVELS) assert(rows[`${L.id}@phone`].tris <= rows[L.id].tris && rows[`${L.id}@phone`].shadowTris <= rows[L.id].shadowTris, `${L.id}: the phone's share draws no more than the whole level`);
+    for (const L of BUDGET_LEVELS) assert(rows[`${L.id}@phone`].tris <= rows[L.id].tris && rows[`${L.id}@phone`].shadowTris <= rows[L.id].shadowTris, `${L.id}: the phone's share draws no more than the whole level`);
   },
 };
 

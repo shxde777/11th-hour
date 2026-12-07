@@ -24,7 +24,7 @@
 // and runs nothing. It is the local check before a PR; CI still runs every task (ADR-276).
 import { spawn } from 'node:child_process';
 import { pickTasks, changedFiles } from './changed.mjs';
-import { availableParallelism, constants, setPriority, tmpdir } from 'node:os';
+import { availableParallelism, constants, freemem, setPriority, tmpdir, totalmem } from 'node:os';
 import { mkdirSync, openSync, writeSync, closeSync, readFileSync, unlinkSync, rmdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -42,7 +42,7 @@ const INTEG = 'tests/integration/integ.mjs';
 // The rest of integ is still the longest task, so these scenarios (the hero's model and the world:
 // about half of it) run as a second process. `integ` runs `all` without them, so a new scenario
 // lands there by itself, and it keeps the checks across scenarios (the event catalogue).
-const INTEG_2 = ['hero', 'herolife', 'herolook', 'herohand', 'heroweight', 'heroarms', 'herorun', 'herostance', 'heroidles', 'heroref', 'looks', 'terrain', 'fire', 'bullets'];
+const INTEG_2 = ['hero', 'herolife', 'herolook', 'herohand', 'heroweight', 'heroarms', 'herorun', 'herostance', 'heroidles', 'heroantics', 'heroref', 'looks', 'terrain', 'fire', 'bullets'];
 // WRECKAGE (a whole seeded AI fight on the clearing, its bounds on what stands and what burns) in a process of its
 // own: after the scenarios before it in `integ` (SFX's audio state: the same seed burnt 24 pieces through after it,
 // 12 alone, 2026-11-28), its fight was a different fight. Alone it is the fight its bounds were tuned on.
@@ -59,7 +59,9 @@ const VEIL = 'tests/integration/veil.mjs';
 const VEIL_OWN = ['pace'];
 // saint's (the Last Foundry and the False Saint): its heaviest scenarios, each a process of its own
 const SAINT = 'tests/integration/saint.mjs';
-const SAINT_OWN = ['tunePace', 'v04Shell', 'v04Motion', 'v04Hands', 'tuneTraining', 'arFair', 'mllinks'];
+const SAINT_CHROME = ['chromeStory', 'chromeHits', 'chromeForms', 'chromeCannon', 'chromeAlloc'];
+const SAINT_OWN = ['tunePace', 'v04Shell', 'v04Motion', 'v04Hands', 'tuneTraining', 'arFair', 'mllinks', ...SAINT_CHROME];
+const SAINT_TR = ['trData', 'trRefuse', 'trPools', 'trCrucible', 'trRelic', 'trOffertory', 'trProstration', 'trDiesIrae', 'trChange', 'trUse'];
 // fxlooks' TERRAIN check (TERRAIN under '0', then under one look) was nearly all of it: about 9 min,
 // the whole CI run's wall. Each look is a process of its own (lord.mjs GCD_FX); the main fxlooks task
 // leaves those out, so a part added there runs in it by itself.
@@ -67,7 +69,7 @@ const FX_TERRAIN = ['a', 'b', 'ship'].map((l) => `same-terrain@${l}`);
 // life's files in three processes (GCD_SKIP leaves the first two groups out of `life`, so a new file
 // lands there by itself); as one, it was the longest task after fxlooks (about 7 min)
 const LIFE = 'tests/integration/life.mjs';
-const LIFE_OWN = [['core', 'steps', 'answer', 'hang'], ['weather', 'creatures', 'lamps', 'tremor']];
+const LIFE_OWN = [['core', 'steps', 'answer', 'hang'], ['weather', 'creatures', 'lamps', 'tremor'], ['air', 'arrival', 'fast']];
 
 // [name, node args, env, est]. est: seconds in a CI share (2026-11-24, PR #113's run, the split
 // parts scaled from local timings; four tasks beside each other on a 4-core runner); it only deals the shares, a stale one costs balance,
@@ -98,25 +100,39 @@ const TASKS = [
   ['veil', [VEIL, '.', 'all'], { GCD_SKIP: VEIL_OWN.join(',') }, 45],
   ['veil pace', [VEIL, '.', 'pace'], {}, 90],
   // saint's (the Last Foundry and the False Saint): the later agents' scenarios run in `saint` too
-  ['saint', [SAINT, '.', 'all'], { GCD_SKIP: SAINT_OWN.join(',') }, 310],
-  ['saint pace', [SAINT, '.', 'tunePace'], {}, 80],
-  ['saint v04 shell', [SAINT, '.', 'v04Shell'], {}, 60],
-  ['saint v04 motion', [SAINT, '.', 'v04Motion'], {}, 60],
-  ['saint v04 hands', [SAINT, '.', 'v04Hands'], {}, 45],
-  ['saint training', [SAINT, '.', 'tuneTraining'], {}, 30],
-  ['saint fair', [SAINT, '.', 'arFair'], {}, 30],
-  ['saint links', [SAINT, '.', 'mllinks'], {}, 28],
+  ['saint', [SAINT, '.', 'all'], { GCD_SKIP: [...SAINT_OWN, ...SAINT_TR].join(',') }, 414],
+  ['saint training room', [SAINT, '.', SAINT_TR.join(',')], {}, 182],
+  ['saint pace', [SAINT, '.', 'tunePace'], {}, 144],
+  ['saint v04 shell', [SAINT, '.', 'v04Shell'], {}, 74],
+  ['saint v04 motion', [SAINT, '.', 'v04Motion'], {}, 112],
+  ['saint v04 hands', [SAINT, '.', 'v04Hands'], {}, 54],
+  ['saint training', [SAINT, '.', 'tuneTraining'], {}, 58],
+  ['saint fair', [SAINT, '.', 'arFair'], {}, 34],
+  ['saint links', [SAINT, '.', 'mllinks'], {}, 29],
+  ['saint chrome', [SAINT, '.', SAINT_CHROME.join(',')], {}, 95],
+  ['saint nave', [SAINT, '.', 'nave,trCrucible,trRelic,trOffertory,trProstration,trDiesIrae,trChange'], { GCD_FSSTAGE: 'nave' }, 70],
+  ['saint cathedral', [SAINT, '.', 'cathedral,trCrucible,trRelic,trOffertory,trProstration,trDiesIrae,trChange'], { GCD_FSSTAGE: 'cathedral' }, 75],
   ['groundfx', ['tests/integration/groundfx.mjs', '.', 'all'], {}, 15],
   ['dragonProps', ['tests/integration/dragonProps.mjs', '.', 'all'], {}, 15],
   ['dggrass', ['tests/integration/dgGrass.mjs', '.'], {}, 15],
   ['dpfloor', ['tests/integration/dpfloor.mjs', '.', 'all'], {}, 15],
   ['records', ['tests/integration/records.mjs', '.', 'all'], {}, 1],
+  // every boss against the combat standard's floors (ADR-combat-standard)
+  ['standard', ['tests/integration/standard.mjs', '.'], {}, 3],
   ['autoq', ['tests/integration/autoq.mjs', '.', 'all'], {}, 1],
   ['bosshero', ['tests/integration/bosshero.mjs', '.'], {}, 3],
+  ['bossstyle', ['tests/integration/bossStyleAudit.mjs', '.'], {}, 2],
+  ['bossmotion 1/3', ['tests/integration/bossMotionAll.mjs', '.', 'lord,saint,fox'], {}, 164],
+  ['bossmotion 2/3', ['tests/integration/bossMotionAll.mjs', '.', 'duel,veil,city'], {}, 94],
+  ['bossmotion 3/3', ['tests/integration/bossMotionAll.mjs', '.', 'woke,asc,sheath'], {}, 80],
   ['cost', ['tests/integration/cost.mjs', '.', 'all'], {}, 12],
   ['glyphcheck', ['tests/glyphcheck.mjs', '.'], {}, 1],
   ['changelogcheck', ['tests/changelogcheck.mjs', '.'], {}, 1],
   ['changedcheck', ['tests/changedcheck.mjs', '.'], {}, 1],
+  ['servecheck', ['tests/servecheck.mjs', '.'], {}, 1],
+  ...[['duel', 35], ['lord', 32], ['asc', 29], ['fox', 23], ['sheath', 18], ['woke', 25], ['city', 16], ['veil', 36], ['saint', 53]].map(([s, est]) => [`${s} reach`, [`tests/integration/${s}.mjs`, '.', 'reachbar'], {}, est]),
+  ['integ reach', [INTEG, '.', 'wyrmreachbar'], {}, 21],
+  ['whiff', ['tests/integration/whiff.mjs', '.', 'all', 'bar'], {}, 1],
 ];
 // Run on their own once the tasks above are done, one at a time: checks that read wall-clock time.
 // world's `budget` times 3600 frames of the forest's destruction and reads the 99.9th percentile (the
@@ -201,12 +217,23 @@ if (onlyArg !== undefined) {
   label += ` (only ${names.join(', ')})`;
 }
 
-// the owner's machine (ADR-205): low priority and one pool of slots shared by every run; CI: as before
+// Peak memory per suite (GB): keeps total concurrent RAM inside physical memory on local PCs and CI.
+const PEAK_GB = {
+  veil: 9.5, lord: 7.9, 'lord fxlooks a': 7.6, 'lord fxlooks b': 7.6, 'lord fxlooks ship': 7.6, saint: 7.9,
+  'life air +': 6.0, woke: 6.0, asc: 5.2, city: 4.9, fox: 4.4, integ: 3.9, 'saint chrome': 4.0,
+  'bossmotion 1/3': 4.0, 'saint training room': 3.8, 'lord pace': 3.5, 'veil pace': 3.5, 'bossmotion 2/3': 3.5,
+  'saint nave': 3.2, 'saint cathedral': 3.2, duel: 3.1, 'city pace': 3.0, 'bossmotion 3/3': 3.0,
+  'saint v04 shell': 2.9, 'saint v04 motion': 2.9, 'integ timing 1/3': 2.8, 'integ timing 2/3': 2.8, 'integ timing 3/3': 2.8,
+  sheath: 2.7, whiff: 2.5, 'integ hero + world': 2.5,
+};
+const TOTAL_GB = totalmem() / 1073741824;
 const LOCAL = !process.env.CI;
-const POOL = Math.max(1, Math.floor(Number(process.env.ABYSS_JOBS)) || 8);
+const SAFE_LOCAL_JOBS = TOTAL_GB >= 14 ? 2 : 1;
+const MEM_GB = Number(process.env.ABYSS_MEM_GB) || (process.env.CI ? 18 : Math.max(5.5, +(TOTAL_GB * 0.45).toFixed(1)));
+const POOL = Math.max(1, Math.floor(Number(process.env.ABYSS_JOBS)) || (LOCAL ? SAFE_LOCAL_JOBS : 8));
 const SLOTS = join(tmpdir(), 'abyss-test-slots');
 const asked = Number(valueOf('--jobs'));
-const want = Number.isFinite(asked) && asked > 0 ? Math.floor(asked) : availableParallelism();
+const want = Number.isFinite(asked) && asked > 0 ? Math.floor(asked) : (LOCAL ? SAFE_LOCAL_JOBS : availableParallelism());
 const jobs = flag('--serial') ? 1 : Math.max(1, Math.min(Math.max(1, tasks.length), LOCAL ? Math.min(want, POOL) : want));
 if (LOCAL) {
   try { setPriority(constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* not allowed: run at normal */ }
@@ -305,8 +332,25 @@ function runTask([name, argv, taskEnv]) {
 const t0 = Date.now();
 const queue = tasks.slice();
 const results = [];
+let heavyNow = 0;
+const waiting = [];
+const fits = (t) => !heavyNow || heavyNow + (PEAK_GB[t[0]] ?? 0.5) <= MEM_GB;
 await Promise.all(Array.from({ length: jobs }, async () => {
-  while (queue.length) results.push(await run(queue.shift()));
+  while (queue.length) {
+    const k = queue.findIndex(fits);
+    if (k < 0) { await new Promise((r) => waiting.push(r)); continue; }
+    if (LOCAL && heavyNow > 0 && freemem() / 1073741824 < 3.0) {
+      await new Promise((r) => setTimeout(r, 1000));
+      continue;
+    }
+    const t = queue.splice(k, 1)[0], gb = PEAK_GB[t[0]] ?? 0.5;
+    heavyNow += gb;
+    try { results.push(await run(t)); } finally {
+      heavyNow = Math.max(0, +(heavyNow - gb).toFixed(2));
+      waiting.splice(0).forEach((r) => r());
+    }
+    if (LOCAL && queue.length) await new Promise((r) => setTimeout(r, 250));
+  }
 }));
 for (const task of alone) results.push(await run(task));
 

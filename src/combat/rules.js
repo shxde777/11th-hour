@@ -85,15 +85,31 @@ export const TELL_STYLE = Object.freeze({
     warn: { color: [0.42, 0.07, 0.9], from: 0.2, to: 1.0, spike: 1.4, decay: 0.3 },
     // (`dark`: the cells behind its letters are blacked out: a black bar with a white-hot thread)
     flare: { tint: [0.3, 0.06, 0.52], light: [0.5, 0.2, 0.9], dark: 1 },
-    // THE BLACKOUT (ADR-271, ?black=; combat/blackout.js): the whole picture drains toward dark grey,
-    // the boss stays lit with a white glint on the striking part, colour snaps back on the strike.
+    // THE BLACKOUT (ADR-271, ?black=; combat/blackout.js): the owner's Phantom Blade Zero reference
+    // (2026-11-27): the whole picture drains toward dark grey, the boss stays lit with a white glint on
+    // the striking part, colour snaps back on the strike. `pale` replaces the violet look in it: the
+    // flare undyed (steel: a white-hot streak; `tint: null`), a pale light, no darkened body; the
+    // charge's eclipse becomes a white point (`glint`: size m [start, cue], heat, flicker) with pale
+    // motes drawn in (`motes` x the rate). `out` the grade's variants, one dimension apart from `a`:
+    //   over   s before the cue over which the dark drops in (null: it builds through the whole charge)
+    //   depth  how dark the world gets (its light x 1 - depth)
+    //   grey   how far its colour drains (0..1)
+    // and for all of them: `hold` s the dark holds after the cue (the blow lands ~0.26 - 0.35 s after
+    // it), `snap` s colour takes to come back, `drop` s it takes after a cancelled charge, `hero` how much
+    // of the hero is kept (1: as lit as the boss), `keep` the light above which a letter keeps its
+    // brightness [from, to] (the flare, the glint: what must be read in the dark), `reach` the
+    // actor mask's spread in letter cells (the letters round a body are its own).
     pale: {
       flare: { tint: null, light: [0.85, 0.88, 1.0], dark: 0 },
       glint: { size: [0.16, 0.42], heat: 3.2, flicker: 0.35 },
-      motes: 0.45,
+      motes: 0.45, // (the share of today's motes drawn)
     },
     // THE BLACK IMPACT (ADR-271, ?blackImpact=; combat/blackImpact.js): every black blow, hit or miss,
-    // lands with the heaviest blow a boss has.
+    // lands with the heaviest blow a boss has. `lead` s after the cue when no beat can be read; `r` m and
+    // `power` (POWER scale) the blast on the world (a crater from 1.2), `mark` the floor's blast mark;
+    // `shock` m the front of dust, `k` its strength, `gust` the grass; a `light` of `lightK`; the camera's
+    // shake [far, near] (`near` m) and punch m; the frame held `stop` s on a miss; the `sub`'s strength;
+    // `wyrm` x every size on the wyrm.
     impact: {
       lead: 0.32, r: 3.2, power: 1.8, mark: 2, shock: 6.5, k: 1.8, gust: 3, light: [1.0, 0.92, 0.8], lightK: 7,
       near: 10, shake: [0.45, 0.85], punch: 0.6, stop: 0.07, sub: 2.5, wyrm: 1.8,
@@ -102,6 +118,15 @@ export const TELL_STYLE = Object.freeze({
       a: { over: 0.3, depth: 0.78, grey: 0.92 },
       b: { over: null, depth: 0.78, grey: 0.92 },
       c: { over: 0.3, depth: 0.93, grey: 1.0 },
+      // the cut (ADR-black-blow-d; d the default, the owner's pick 2026-12-02): the dark drops in AT ONCE,
+      // no ramp (`at`: on the 'cue', or on the 'charge's start), holds through the strike, and colour
+      // fades back over `fade` s (eased, real time) instead of snapping; a moment that comes while it
+      // fades keeps the dark it has (it never lightens to drop again). Same depth and grey as b.
+      d: { at: 'cue', fade: 0.3, depth: 0.78, grey: 0.92 },
+      e: { at: 'charge', fade: 0.3, depth: 0.78, grey: 0.92 },
+      // the flash budget (d, e; photosensitivity): at most `n` drops from light (k under `from`) in `per` s
+      // of real time; one past it eases in over `ease` s instead of cutting
+      budget: { n: 3, per: 1, from: 0.3, ease: 0.2 },
       hold: 0.3, snap: 0.08, drop: 0.25, hero: 0.6, keep: [0.5, 0.85], reach: 0.7,
     },
   },
@@ -115,7 +140,7 @@ export const DEFENSE = Object.freeze({
   // blow locks the blades. The owner's number (ADR-227): the perfect dodge's window, so a parry is as
   // forgiving as a dodge (it was 0.08 s). A press 0.20 - 0.22 s early is still a plain parry
   perfectParryWindow: 0.2, // (read through perfectParryWindow(): with ?parry=one, the default, every parry is perfect)
-  parryRearm: 0.25, // s after a press before the next press can parry (anti-mash; from the press, not the release)
+  parryRearm: 0.25, // s after a press before the next press can parry (anti-mash; from the press, not the release: ADR-299)
   parryArc: (110 * Math.PI) / 180, // the attacker must be within this cone in front of the defender
   // --- the trade clash: a blade's blow (hit.steel, not red) that arrives while the defender's own
   // cut is in its active frames (`early` s before them to `late` s after) meets it: both blades are
@@ -148,7 +173,7 @@ export const DEFENSE = Object.freeze({
   // the appear step as an execution (`execDamage`, no slow-mo). Times: game seconds (the vanish +
   // hang run inside the slow-mo); `flip` = [base, max] (longer from higher up). Lengths: m.
   plunge: {
-    range: 30, execRange: 9, damage: 90, posture: 40, execDamage: 260,
+    range: 30, execRange: 9, damage: 90, posture: 40, execDamage: 260, legDamage: 140, legGuardRestore: 80,
     vanish: 0.05, hang: 0.13, dive: 0.14, ride: 0.42, flip: [0.5, 0.85], land: 0.34, landCancel: 0.12,
     // (the 58° camera sees height at half scale: 5 m up puts him clearly above the head on screen)
     appearUp: 5, appearBack: 0.3, rideBack: 0.3, flipUp: 1.7,
@@ -473,7 +498,32 @@ export const GUARD = Object.freeze({
   // the whole meter is gone and the guard is knocked open for `openDur` s (longer than a worn-out
   // guard's: the charge was the warning), thrown back `push` m
   black: { openDur: 0.8, push: 2.4 },
+  // THE GUARD WITH STAKES (the owner's pick 2026-12-04, ADR-guard-stakes; `?guardMeter=old` the meter above): moving,
+  // rolling and attacking never touch it, blocking drains it (cost, as above), parries (+ `parry`) and perfect dodges
+  // (+ `perfectDodge`) fill it, and it refills by itself only slowly (`regenRate` / s from `regenDelay` s after the
+  // last blow he blocked or took, and after he stops guarding or attacking: about 12 s from empty; the owner's note
+  // 2026-12-04: "start refilling like a second after you stop", was 3 s). A broken guard is a real opening: he is stunned at least
+  // `openDur` s and held there until the boss's next blow lands on him (`holdMax` s at most; the duelists punish it
+  // at once, brain.js), that blow capped at `capFrac` of his health, and the meter comes back at `restore` as he
+  // gets up, so it cannot break twice in a row. Numbers to playtest.
+  stakes: { regenDelay: 1.0, regenRate: 8, openDur: 1.2, openDelay: 1.2, holdMax: 2.4, restore: 40, capFrac: 0.2, perfectDodge: 15 },
 });
+
+const guardQ = (() => {
+  try {
+    return typeof location !== 'undefined' ? new URLSearchParams(location.search).get('guardMeter') : null;
+  } catch {
+    return null;
+  }
+})();
+/** The guard meter's mode: `stakes` (the game's default, ADR-guard-stakes) or `old` (ADR-095's, before; the
+ *  headless suites' default, where there is no page: a suite that tests the stakes calls setGuardMode). */
+export const GUARD_MODE = { opts: ['stakes', 'old'], mode: typeof location !== 'undefined' && guardQ !== 'old' ? 'stakes' : 'old' };
+export const setGuardMode = (m) => (GUARD_MODE.mode = m === 'old' ? 'old' : 'stakes');
+/** The guard meter's live numbers: regenDelay, regenRate, openDur, openDelay (and the stakes' own under `stakes`). */
+export const guardTune = () => (GUARD_MODE.mode === 'stakes' ? GUARD.stakes : GUARD);
+/** Is the guard with stakes on. */
+export const guardStakes = () => GUARD_MODE.mode === 'stakes';
 
 /** Attacker posture (enemy "break" meter, shown under the boss HP bar). */
 export const POSTURE = Object.freeze({

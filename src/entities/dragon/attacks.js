@@ -10,10 +10,18 @@ import { FIRE_SPELLS } from './spellsFire.js';
 import { snapFire, snapSmoke, rakeSparks, wingSlamBurst, tailSlamLine } from './meleeFx.js';
 import { wallWind } from './wallReach.js';
 import { heldMode, tellPose } from './tellPose.js';
-import { WYRM_HELD } from './tuningMotion.js';
+import { WYRM_HELD, BLUE_TIMING, blueTiming, swingWindup, swingRecover } from './tuningMotion.js';
 import { biteLead, biteSnap } from './strike.js';
 import { fixOn } from './motionFix.js';
 import { pawBlueOf, pawRedOf, blueWindup, blueAim, blueActive, blueEnd, redWindup } from './pawTells.js';
+import { reachWyrm } from '../../combat/reach.js';
+import { slamOn, movesOn, SPIN_HEAD } from './rig/anim.js';
+import { WYRM_REACH } from './tuningReach.js';
+
+/** THE REACH (combat/reach.js, ADR-304; tuningReach.js): a hit sphere's radius (x S), drawn-size with the reach on. */
+const hr = (part, old) => (reachWyrm() ? WYRM_REACH.r[part] ?? old : old) * S;
+/** ... and the hero's body it meets: his drawn torso with the reach on (WYRM_REACH.body m), his 0.45 m cylinder without. */
+const hb = () => (reachWyrm() && WYRM_REACH.body > 0 ? WYRM_REACH.body : NaN);
 
 /** Wing spread the actions return to (the mantled HALF sails, TUNING.rest). */
 const REST_SPREAD = TUNING.rest.spread;
@@ -73,10 +81,10 @@ export function wyrmMark(d, x, z, kind, power, dx, dz, len = NaN, claws = 0, r =
 }
 
 /** Sphere (x,y,z,r) vs the player's vertical cylinder (radius = player.radius, height 1.8). */
-export function sphereHitsPlayer(player, x, y, z, r) {
+export function sphereHitsPlayer(player, x, y, z, r, body = NaN) {
   const p = player?.position;
   if (!p) return false;
-  const pr = player.radius ?? 0.45;
+  const pr = Number.isFinite(body) ? body : player.radius ?? 0.45;
   const dh = Math.max(0, Math.hypot(x - p.x, z - p.z) - pr);
   const cy = Math.min(Math.max(y, p.y), p.y + 1.8);
   const dy = y - cy;
@@ -84,7 +92,7 @@ export function sphereHitsPlayer(player, x, y, z, r) {
 }
 
 /** Swept sphere test from the previous frame's position (stored on the action under `key`). */
-export function sweepHit(d, a, key, pos, r) {
+export function sweepHit(d, a, key, pos, r, body = NaN) {
   const prevMap = (a.prev ||= {});
   let prev = prevMap[key];
   if (!prev) prev = prevMap[key] = V().copy(pos);
@@ -104,7 +112,7 @@ export function sweepHit(d, a, key, pos, r) {
   let hit = false;
   for (let i = 1; i <= steps && !hit; i++) {
     _c.lerpVectors(prev, pos, i / steps);
-    hit = sphereHitsPlayer(player, _c.x, _c.y, _c.z, r);
+    hit = sphereHitsPlayer(player, _c.x, _c.y, _c.z, r, body);
   }
   prev.copy(pos);
   return hit;
@@ -326,7 +334,7 @@ function biteRecover(d, st, k) {
 function biteHit(d, a, spec) {
   if (a.hitDone) return;
   const pt = d.rig.pt;
-  if (sweepHit(d, a, 'snout', pt.snout, 1.05 * S) || sweepHit(d, a, 'head', pt.head, 0.75 * S)) {
+  if (sweepHit(d, a, 'snout', pt.snout, hr('snout', 1.05), hb()) || sweepHit(d, a, 'head', pt.head, hr('head', 0.75), hb())) {
     d.strike(a, { damage: spec.damage, knockback: spec.knockback, kind: 'bite', from: pt.head, point: pt.snout });
   }
 }
@@ -403,10 +411,81 @@ function swipeWindup(d, w, k, dt, turn = 0.5) {
   pose.jaw = 0.25;
 }
 
+/**
+ * THE REACH (ADR-304, tuningReach.js `aim`): as a rake begins, its arc is bent toward the hero, so the paw that hits
+ * is drawn on him (the spheres are the drawn paw's size). Its path is predicted through the active (the turn
+ * w.side x 0.6 rad and the lunge it makes) and the nearest point found; the arc's two later control points shift
+ * by what brings that point onto him, at most WYRM_REACH.aim model units (the leg reaches what it can). Once per rake.
+ */
+function rakeAim(d, w) {
+  w.aimed = true;
+  w.dp = null;
+  const p = d.game.player?.position;
+  if (!reachWyrm() || !p) return;
+  const y0 = d.yaw, x0 = d.position.x, z0 = d.position.z;
+  let best = Infinity, bk = 0, bx = 0, bz = 0;
+  for (let i = 0; i <= 20; i++) {
+    const k = i / 20, e = easeInOutSine(k), u = 1 - e, yaw = y0 + w.side * 0.6 * k, c = Math.cos(yaw), sn = Math.sin(yaw);
+    const x = (u * u * w.p0[0] + 2 * u * e * w.p1[0] + e * e * w.p2[0]) * S, z = (u * u * w.p0[2] + 2 * u * e * w.p1[2] + e * e * w.p2[2]) * S + SWIPE_LUNGE * S * k;
+    const wx = x0 + x * c + z * sn, wz = z0 - x * sn + z * c, dd = Math.hypot(p.x - wx, p.z - wz);
+    if (dd < best) {
+      best = dd;
+      bk = k;
+      bx = p.x - wx;
+      bz = p.z - wz;
+    }
+  }
+  // (the miss, in the root frame of that moment, in model units; the later control points carry (1 - u^2) of it)
+  const yaw = y0 + w.side * 0.6 * bk, c = Math.cos(yaw), sn = Math.sin(yaw), e = easeInOutSine(bk), g = Math.max(0.35, 1 - (1 - e) * (1 - e));
+  let ax = (bx * c - bz * sn) / S / g, az = (bx * sn + bz * c) / S / g;
+  const l = Math.hypot(ax, az), M = WYRM_REACH.aim;
+  if (l > M) {
+    ax *= M / l;
+    az *= M / l;
+  }
+  w.dp = { p1: [w.p1[0] + ax, w.p1[1], w.p1[2] + az], p2: [w.p2[0] + ax, w.p2[1], w.p2[2] + az], ax, az, k: 0 };
+}
+
+/** ... and steered through the strike (each active frame up to the arc's middle, from where the body has really
+ *  turned and lunged to): the nearest the rest of the arc passes him, a share of the miss taken in, the whole shift
+ *  still at most WYRM_REACH.aim. A hero who rolls away is not followed past it. */
+function rakeSteer(d, w, k) {
+  const D = w.dp, p = d.game.player?.position;
+  if (!D || !p || k > 0.7) return;
+  const y0 = d.yaw, x0 = d.position.x, z0 = d.position.z;
+  let best = Infinity, bk = k, bx = 0, bz = 0;
+  for (let i = 0; i <= 10; i++) {
+    const kk = k + ((1 - k) * i) / 10, e = easeInOutSine(kk), u = 1 - e, yaw = y0 + w.side * 0.6 * (kk - k), c = Math.cos(yaw), sn = Math.sin(yaw);
+    const x = (u * u * w.p0[0] + 2 * u * e * D.p1[0] + e * e * D.p2[0]) * S, z = (u * u * w.p0[2] + 2 * u * e * D.p1[2] + e * e * D.p2[2]) * S + SWIPE_LUNGE * S * (kk - k);
+    const wx = x0 + x * c + z * sn, wz = z0 - x * sn + z * c, dd = Math.hypot(p.x - wx, p.z - wz);
+    if (dd < best) {
+      best = dd;
+      bk = kk;
+      bx = p.x - wx;
+      bz = p.z - wz;
+    }
+  }
+  const yaw = y0 + w.side * 0.6 * (bk - k), c = Math.cos(yaw), sn = Math.sin(yaw), e = easeInOutSine(bk), g = Math.max(0.35, 1 - (1 - e) * (1 - e));
+  let ax = D.ax + (0.6 * (bx * c - bz * sn)) / S / g, az = D.az + (0.6 * (bx * sn + bz * c)) / S / g;
+  const l = Math.hypot(ax, az), M = WYRM_REACH.aim;
+  if (l > M) {
+    ax *= M / l;
+    az *= M / l;
+  }
+  D.p1[0] = w.p1[0] + ax;
+  D.p1[2] = w.p1[2] + az;
+  D.p2[0] = w.p2[0] + ax;
+  D.p2[2] = w.p2[2] + az;
+  D.ax = ax;
+  D.az = az;
+}
+
 function swipeActive(d, w, k, dt, dur) {
   const pose = d.pose, ov = pose.pawOv[w.wi];
   ov.w = 1;
-  rootBezier(d, ov.pos, w.p0, w.p1, w.p2, easeInOutSine(k));
+  if (!w.aimed) rakeAim(d, w);
+  else rakeSteer(d, w, k);
+  rootBezier(d, ov.pos, w.p0, w.dp?.p1 ?? w.p1, w.dp?.p2 ?? w.p2, easeInOutSine(k));
   pose.pawOvRate = 30;
   pose.spread[w.wi] = 0.4;
   pose.twist = w.side * 0.35;
@@ -456,9 +535,9 @@ function swipeHit(d, a, w, spec) {
   _b.lerpVectors(ap.elbow, ap.wrist, 0.5);
   // the paw sphere covers the four claws around the toe; plus the wrist and the forearm
   if (
-    sweepHit(d, a, 'paw', ap.toe, 1.1 * S) ||
-    sweepHit(d, a, 'wrist', ap.wrist, 0.8 * S) ||
-    sweepHit(d, a, 'forearm', _b, 0.75 * S)
+    sweepHit(d, a, 'paw', ap.toe, hr('paw', 1.1), hb()) ||
+    sweepHit(d, a, 'wrist', ap.wrist, hr('wrist', 0.8), hb()) ||
+    sweepHit(d, a, 'forearm', _b, hr('forearm', 0.75), hb())
   ) {
     d.strike(a, { damage: spec.damage, knockback: spec.knockback, kind: 'swipe', from: ap.shoulder, point: ap.toe });
   }
@@ -518,6 +597,24 @@ function tailSweepStart(d, st) {
   st.back = 0.35 + 0.3 * smoothstep(2.85, Math.PI, d.sense.absAng);
   st.yawW = st.yaw0 - st.dir * st.back;
   st.tailAng = undefined;
+  st.headL = null; // (SPIN_HEAD: the head's place in the body's frame as the spin starts)
+}
+/**
+ * A spin's head (SPIN_HEAD): the neck carries the head round with the body, into the turn: from where the windup's
+ * look over the shoulder left it (in the body's frame) to a point ahead and to the turn's side. `st.headL` is its
+ * place as the spin starts (null before it), `st.dir` the turn's side, `k` the spin's progress.
+ */
+function spinHead(d, st, k) {
+  const pose = d.pose, H = SPIN_HEAD;
+  if (!st.headL) {
+    const h = d.rig.pt.head, c = Math.cos(d.yaw), sn = Math.sin(d.yaw), dx = h.x - d.position.x, dz = h.z - d.position.z;
+    st.headL = { x: (dx * c - dz * sn) / S, y: h.y / S, z: (dx * sn + dz * c) / S };
+  }
+  const L = st.headL, b = smoothstep(0, H.blend, k);
+  if (Number.isFinite(L.x + L.y + L.z)) {
+    pose.head = d.rootPt(pose.headTarget, lerp(L.x, st.dir * H.side, b), L.y, lerp(L.z, H.ahead, b));
+    pose.headRate = H.rate;
+  }
 }
 /** Sweep pose per stage ('windup' | 'active' | 'recovery'), k = progress in it. */
 function tailSweepPose(d, st, stage, k, dt, spec) {
@@ -555,6 +652,7 @@ function tailSweepPose(d, st, stage, k, dt, spec) {
     pose.speed = 6;
     pose.tailWave = 0;
     d.rootPt(pose.look, st.dir * 7, 1, 3);
+    if (slamOn()) spinHead(d, st, k);
   } else {
     pose.lower = 0.25 * (1 - k);
     pose.speed = 2;
@@ -568,6 +666,26 @@ function tailSweepHit(d, a, st, spec, stage, k) {
   const ang = Math.atan2(mid.x - d.position.x, mid.z - d.position.z);
   const prevAng = st.tailAng ?? ang;
   st.tailAng = ang;
+  // (THE REACH, ADR-304: the arc is read at the link as far from the root as the hero stands, and only within the
+  // drawn tail's length: the tail crosses HIM, not his bearing anywhere out to spec.reach. Every link's angle is kept)
+  const R = reachWyrm(), p0 = d.game.player?.position;
+  let li = -1, lAng = ang, lPrev = ang, lDist = 0;
+  if (R) {
+    const A = (st.linkAng ??= new Float32Array(64)), seen = st.linkSeen ?? false, pd0 = p0 ? Math.hypot(p0.x - d.position.x, p0.z - d.position.z) : 0;
+    let best = Infinity;
+    for (let i = 4; i <= chain.n && i < 64; i++) {
+      const q = chain.p[i], rd = Math.hypot(q.x - d.position.x, q.z - d.position.z), an = Math.atan2(q.x - d.position.x, q.z - d.position.z);
+      if (Math.abs(rd - pd0) < best) {
+        best = Math.abs(rd - pd0);
+        li = i;
+        lAng = an;
+        lPrev = seen ? A[i] : an;
+      }
+      lDist = Math.max(lDist, rd);
+      A[i] = an;
+    }
+    st.linkSeen = true;
+  }
   if (a.hitDone) return;
   if (stage !== 'active' && !(stage === 'recovery' && k < 0.15)) return;
   const tip = chain.p[chain.n];
@@ -575,19 +693,21 @@ function tailSweepHit(d, a, st, spec, stage, k) {
   const p = d.game.player?.position;
   if (p) {
     const pd = Math.hypot(p.x - d.position.x, p.z - d.position.z);
-    const delta = angleDiff(prevAng, ang);
-    const rel = angleDiff(prevAng, Math.atan2(p.x - d.position.x, p.z - d.position.z));
-    const tol = (0.9 * S) / Math.max(1, pd);
+    const a0 = R ? lPrev : prevAng, a1 = R ? lAng : ang;
+    const delta = angleDiff(a0, a1);
+    const rel = angleDiff(a0, Math.atan2(p.x - d.position.x, p.z - d.position.z));
+    const tol = ((R ? WYRM_REACH.tailTol : 0.9) * S) / Math.max(1, pd);
     const crossed = Math.abs(delta) > 1e-4 && rel * delta >= -tol * Math.abs(delta) && Math.abs(rel) <= Math.abs(delta) + tol;
-    if (crossed && pd >= spec.minReach && pd <= spec.reach) {
-      d.strike(a, { damage: spec.damage, knockback: spec.knockback, kind: 'tail', from: d.position, point: tip });
+    const most = R ? Math.min(spec.reach, lDist + WYRM_REACH.tailEnd * S) : spec.reach;
+    if (crossed && pd >= spec.minReach && pd <= most && (!R || (WYRM_REACH.tailArc && li >= 0))) {
+      d.strike(a, { damage: spec.damage, knockback: spec.knockback, kind: 'tail', sweep: true, from: d.position, point: tip });
       return;
     }
   }
   for (let i = 4; i <= chain.n; i++) {
-    const r = ((radii[Math.min(i, radii.length - 1)] ?? 0.2) + 0.4) * S;
-    if (sweepHit(d, a, keys[i], chain.p[i], r)) {
-      d.strike(a, { damage: spec.damage, knockback: spec.knockback, kind: 'tail', from: d.position, point: tip });
+    const r = Math.max(0.03, (radii[Math.min(i, radii.length - 1)] ?? 0.2) + (reachWyrm() ? WYRM_REACH.r.tailPad : 0.4)) * S;
+    if (sweepHit(d, a, keys[i], chain.p[i], r, hb())) {
+      d.strike(a, { damage: spec.damage, knockback: spec.knockback, kind: 'tail', sweep: true, from: d.position, point: tip });
       return;
     }
   }
@@ -1001,7 +1121,8 @@ const breath = {
     const dist = Math.hypot(dx, dz);
     const inCone = dist < 1.6 * S || (dist <= T.breath.range && Math.abs(angleDiff(a.aim, Math.atan2(dx, dz))) <= T.breath.halfAngle);
     // a stream: every tick is its own (blockable, unparryable) hit — it never consumes the action
-    if (inCone) d.hitPlayer({ damage: T.breath.tickDamage, from: { x: m.x, z: m.z }, knockback: 0, kind: 'fire', burn: T.breath.burn, point: m }, a);
+    // (the terrain's cover, ?hazards=: a piece or a log between the maw and him takes the tick and catches)
+    if (inCone && !d.terrainHaz?.shields(m.x, m.z, p.x, p.z)) d.hitPlayer({ damage: T.breath.tickDamage, from: { x: m.x, z: m.z }, knockback: 0, kind: 'fire', burn: T.breath.burn, point: m }, a);
   },
   end(d, a) {
     if (a.on) {
@@ -1215,7 +1336,10 @@ const charge = {
       if (k < 0.4) d.turnToward(s.yawTo, 0.6, dt);
       const want = a.v * dt;
       const moved = d.moveForward(a.v, dt);
-      if (k > 0.2 && want > 0.05 && moved < want * 0.4) {
+      // (the terrain's cover, ?hazards=: its snout meets a big tree, a boulder or a log: it crashes and reels)
+      if (k > 0.2 && d.terrainHaz?.chargeCrash(d, a)) {
+        // (stopped: terrainHazards.js set a.bonk / a.stopped and ended the run)
+      } else if (k > 0.2 && want > 0.05 && moved < want * 0.4) {
         // slammed into a stone or the arena edge: stop; only a stone staggers
         a.bonk = Math.hypot(d.position.x, d.position.z) < d.boundAt(d.position.x, d.position.z) - 0.5;
         a.stopped = true;
@@ -1255,7 +1379,7 @@ const charge = {
   hit(d, a) {
     if (a.phase !== 'active' || a.hitDone) return;
     const pt = d.rig.pt;
-    if (sweepHit(d, a, 'snout', pt.snout, 1.15 * S) || sweepHit(d, a, 'chest', pt.chest, 1.7 * S)) {
+    if (sweepHit(d, a, 'snout', pt.snout, hr('chargeSnout', 1.15), hb()) || sweepHit(d, a, 'chest', pt.chest, hr('chest', 1.7), hb())) {
       d.strike(a, { damage: T.charge.damage, knockback: T.charge.knockback, knockdown: true, kind: 'charge', from: d.position, point: pt.snout });
     }
   },
@@ -1882,10 +2006,10 @@ const WING = {
     const w = d.rig.pt.wings[h.wi];
     // the wing's bones: wrist, the four knuckles, the middle of the three outer fingers and their
     // tips (the membrane spans them)
-    let hit = sweepHit(d, a, 'ww', w.wrist, 0.75 * S);
-    for (let i = 0; i < 4 && !hit; i++) hit = sweepHit(d, a, WING_KEYS_K[i], w.knuckles[i], 0.7 * S);
-    for (let i = 0; i < 4 && !hit; i++) hit = sweepHit(d, a, WING_KEYS_M[i], _h.lerpVectors(w.knuckles[i], w.tips[i], 0.5), 0.65 * S);
-    for (let i = 0; i < 4 && !hit; i++) hit = sweepHit(d, a, WING_KEYS_T[i], w.tips[i], 0.55 * S);
+    let hit = sweepHit(d, a, 'ww', w.wrist, hr('wing', 0.75));
+    for (let i = 0; i < 4 && !hit; i++) hit = sweepHit(d, a, WING_KEYS_K[i], w.knuckles[i], hr('wing', 0.7));
+    for (let i = 0; i < 4 && !hit; i++) hit = sweepHit(d, a, WING_KEYS_M[i], _h.lerpVectors(w.knuckles[i], w.tips[i], 0.5), hr('wing', 0.65));
+    for (let i = 0; i < 4 && !hit; i++) hit = sweepHit(d, a, WING_KEYS_T[i], w.tips[i], hr('wing', 0.55));
     if (hit) d.strike(a, { damage: h.spec.damage, knockback: h.spec.knockback, kind: 'wing', from: d.rig.pt.chest, point: w.knuckles[1] });
   },
 };
@@ -2228,10 +2352,8 @@ const WING_SWEEP = {
     const pose = d.pose, side = h.side, W = h.spec;
     // down, then across: the beat's downstroke brings the wing low in the first part of the stroke,
     // then the body pivots it over the ground to the far side (the fingers rake through him)
-    const u = smoothstep(0, W.drop ?? 0.4, k);
-    // (the motion audit: the body pivots through the whole stroke, 0.9 rad, instead of 1.2 rad packed into
-    // its last 80 %: a 260 deg/s turntable spin)
     const fx = fixOn(), sAt = fx ? 0 : (W.sweepAt ?? 0.2);
+    const u = smoothstep(0, fx ? Math.max(W.drop ?? 0.4, 0.8) : (W.drop ?? 0.4), k);
     const sweep = easeInOutSine(clamp((k - sAt) / (1 - sAt), 0, 1));
     flapTo(d, h.top + Math.PI * u, W.amp ?? 0.9, dt);
     d.yaw = h.yaw0 - side * (fx ? Math.min(W.sweep ?? 1.2, 0.9) : (W.sweep ?? 1.2)) * sweep;
@@ -2243,7 +2365,7 @@ const WING_SWEEP = {
     pose.roll = side * lerp(-0.14, 0.3, u);
     pose.lower = 0.12 + 0.25 * u;
     pose.pitch = 0.1 * u;
-    pose.bodyRate = 12;
+    pose.bodyRate = fx ? 9 : 12;
     pose.speed = 5;
     pose.jaw = 0.8;
   },
@@ -2280,10 +2402,10 @@ function giveGround(d, spec, k, dt) {
 function wingBonesHit(d, a, h) {
   if (a.hitDone) return;
   const w = d.rig.pt.wings[h.wi];
-  let hit = sweepHit(d, a, 'ww', w.wrist, 0.75 * S);
-  for (let i = 0; i < 4 && !hit; i++) hit = sweepHit(d, a, WING_KEYS_K[i], w.knuckles[i], 0.7 * S);
-  for (let i = 0; i < 4 && !hit; i++) hit = sweepHit(d, a, WING_KEYS_M[i], _h.lerpVectors(w.knuckles[i], w.tips[i], 0.5), 0.65 * S);
-  for (let i = 0; i < 4 && !hit; i++) hit = sweepHit(d, a, WING_KEYS_T[i], w.tips[i], 0.55 * S);
+  let hit = sweepHit(d, a, 'ww', w.wrist, hr('wing', 0.75));
+  for (let i = 0; i < 4 && !hit; i++) hit = sweepHit(d, a, WING_KEYS_K[i], w.knuckles[i], hr('wing', 0.7));
+  for (let i = 0; i < 4 && !hit; i++) hit = sweepHit(d, a, WING_KEYS_M[i], _h.lerpVectors(w.knuckles[i], w.tips[i], 0.5), hr('wing', 0.65));
+  for (let i = 0; i < 4 && !hit; i++) hit = sweepHit(d, a, WING_KEYS_T[i], w.tips[i], hr('wing', 0.55));
   if (hit) d.strike(a, { damage: h.spec.damage, knockback: h.spec.knockback, kind: 'wing', from: d.rig.pt.chest, point: w.knuckles[1] });
 }
 
@@ -2423,6 +2545,7 @@ const TAIL_WHIP = {
   },
   aim(d, a, h) {
     h.st.yawW = d.yaw;
+    h.st.headL = null;
     d.emit('dragon:spell', { name: 'tailWhip', x: d.position.x, z: d.position.z }); // (the lash's whoosh: audio/fire.js SPELL)
   },
   active(d, a, h, k, dt) {
@@ -2441,6 +2564,8 @@ const TAIL_WHIP = {
     pose.speed = 7;
     pose.spread[0] = pose.spread[1] = 0;
     d.rootPt(pose.look, st.dir * 7, 1, 3);
+    // (?wyrmNeckMoves=a: the whip's spin carries the head too, as the tail sweep's does)
+    if (movesOn()) spinHead(d, st, k);
   },
   recover(d, a, h, k) {
     const pose = d.pose;
@@ -2671,8 +2796,8 @@ const FIRE_SNAP = {
     const nb = d.rig.pt.neckBase, nx = p.x - nb.x, nz = p.z - nb.z, nd = Math.hypot(nx, nz);
     const inCone = dist < 2.0 * S || (dist <= Sp.range && Math.abs(angleDiff(h.aimYaw, Math.atan2(dx, dz))) <= Sp.halfAngle) ||
       (nd <= 4.5 * S && Math.abs(angleDiff(h.aimYaw, Math.atan2(nx, nz))) <= Sp.halfAngle);
-    // a stream: every tick is its own (blockable, unparryable) hit
-    if (inCone) d.hitPlayer({ damage: Sp.tickDamage, from: { x: m.x, z: m.z }, knockback: 0, kind: 'fire', burn: Sp.burn ?? 0, point: m }, a);
+    // a stream: every tick is its own (blockable, unparryable) hit (cover takes it: terrainHazards.js)
+    if (inCone && !d.terrainHaz?.shields(m.x, m.z, p.x, p.z)) d.hitPlayer({ damage: Sp.tickDamage, from: { x: m.x, z: m.z }, knockback: 0, kind: 'fire', burn: Sp.burn ?? 0, point: m }, a);
   },
 };
 
@@ -2773,7 +2898,8 @@ export function makeString(name) {
         const base = wind(d, hs.windup);
         const hold = Array.isArray(hs.hold) ? hs.hold[0] + Math.random() * (hs.hold[1] - hs.hold[0]) : 0;
         // (a held tell, ADR-223: a blue / red hit holds its cock `held` s more; its windup is that much longer)
-        const mode = heldMode(hs), held = mode ? WYRM_HELD.hold : 0;
+        // (?blueTiming=a: a blue blow's stop at the top is longer, BLUE_TIMING.hold)
+        const mode = heldMode(hs), held = mode ? (hs.tell === TELL.BLUE && blueTiming() === 'a' ? BLUE_TIMING.hold : WYRM_HELD.hold) : 0;
         const h = { idx: n, spec: hs, K, base, hold, held, mode, holdK: 0, wi: 0 };
         const sfx = n === 0 ? '' : String(n + 1);
         list.push([`windup${sfx}`, base + hold + held, h], [`active${sfx}`, hs.active, h]);
@@ -2825,16 +2951,17 @@ export function makeString(name) {
       const h = curHit(a);
       if (!h) {
         const L = a.hits[a.hits.length - 1];
-        L?.K.recover?.(d, a, L, a.k, dt);
+        L?.K.recover?.(d, a, L, swingRecover(a.k), dt);
         return;
       }
       if (a.phase.startsWith('windup')) {
-        const k = clamp(a.t / Math.max(1e-3, h.base), 0, 1);
+        // (?wyrmSwing: the windup's u reshaped in time, tuningMotion.js swingWindup; 1 through the hold either way)
+        const k = swingWindup(clamp(a.t / Math.max(1e-3, h.base), 0, 1));
         h.holdK = h.hold > 0 ? clamp((a.t - h.base) / h.hold, 0, 1) : 0;
         // the previous hit settles through the first half of this windup (its paw plants, its head
         // lifts), under this hit's own windup pose
         const prev = h.idx > 0 ? a.hits[h.idx - 1] : null;
-        if (prev) prev.K.recover?.(d, a, prev, Math.min(1, k * 2), dt);
+        if (prev) prev.K.recover?.(d, a, prev, swingRecover(Math.min(1, (a.t / Math.max(1e-3, h.base)) * 2)), dt);
         h.K.windup(d, a, h, k, dt);
         // (a paw blow drawn by its own tell option, pawTells.js, says its colour itself)
         if (h.mode === 'a' && !(h.look && h.look !== '0') && !(h.st?.look && h.st.look !== '0')) tellPose(d, h.spec.tell, k, h.K.part);

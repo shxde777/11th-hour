@@ -136,7 +136,8 @@ export const LIGHT = [
  *   0 Piercing Gale      a dashing two-handed thrust: the gap closer (`dash`, `travel` m)
  *   1 Rising Crescent    L-H: a rising two-handed cut from the left hip: it throws a duelist out of
  *                        what he is doing (`reel` 2: the stagger a flurry's last blow gives)
- *   2 Whirling Tempest   L-L-H: a full two-handed turn (`spin`): the blade sweeps all round him
+ *   2 Horizon Cleave     L-L-H: a wide level two-handed sweep across his front at chest height, a step in
+ *                        (Whirling Tempest's full turn until 2026-11-29, ADR-300: "replace this attack")
  *   3 Mountain Splitter  L-L-L-H: a falling diagonal from over the left shoulder whose posture
  *                        (`poise` 50) crushes a duelist's raised guard (TUNING.guard.crushPoise 48)
  *   4 Earthbreaker       L-L-L-L-H: the slam with a higher leap, more damage and a wider ring of
@@ -160,10 +161,10 @@ export const HEAVY = [
     anim: { kind: 'clip', clip: 'heavyRise' },
   },
   {
-    name: 'whirlingTempest', label: 'Whirling Tempest', kind: 'heavy', button: 'heavy', combo: 2, damage: 52, poise: 30, heavy: true,
-    windup: 0.28, active: 0.18, recovery: 0.44, chain: 0.35, lunge: 0.6, reach: 2.4,
+    name: 'horizonCleave', label: 'Horizon Cleave', kind: 'heavy', button: 'heavy', combo: 2, damage: 52, poise: 30, heavy: true,
+    windup: 0.28, active: 0.16, recovery: 0.44, chain: 0.35, lunge: 0.7, reach: 2.4,
     hitstop: 0.1, shake: 0.32, bite: 1.2, contact: 'sweep', punch: 1.1, kick: 0.15,
-    anim: { kind: 'clip', clip: 'heavySpin', spin: -1, spinFeet: 'hop' },
+    anim: { kind: 'clip', clip: 'heavySweep' },
   },
   {
     name: 'mountainSplitter', label: 'Mountain Splitter', kind: 'heavy', button: 'heavy', combo: 3, damage: 62, poise: 50, heavy: true,
@@ -235,6 +236,17 @@ export const THRUST = {
   // the execution's own impact (player.js _executeHit): a long freeze, a heavy shake, a deep punch
   exec: { hitstop: 0.16, shake: 0.5, punch: 2.0, kick: 0.24 },
   anim: { kind: 'thrust' },
+};
+
+/** The Break Finisher leg sweep (player.js _startExecuteThrust): trades full execution damage for Guard recovery. */
+export const LEG_CUT = {
+  name: 'legCut', kind: 'cleave', combo: 1, heavy: true, dash: true,
+  damage: [70, 110], poise: [30, 50],
+  travel: [2.2, 3.6],
+  windup: 0.08, active: 0.22, recovery: 0.45, lunge: 0, reach: 2.3,
+  hitstop: 0.1, shake: 0.3, contact: 'execute',
+  exec: { hitstop: 0.14, shake: 0.42, punch: 1.7, kick: 0.2 },
+  anim: { kind: 'clip', clip: 'cleave', feet: 'dash', dashW: true },
 };
 
 /** ONE BREATH (ADR-146): the Sheathed's reward, the hero's draw-slash. Guard, then hold HEAVY: the

@@ -245,9 +245,9 @@ export class SkeletonMob {
     this._enterMode('executed');
     this.jolt = 1.0;
     const base = fin(info?.damage, 0);
-    const dmg = Math.max(base, Math.round(this.maxHp * 0.55));
+    const dmg = info?.choice === 'legs' && base > 0 ? Math.max(1, Math.round(base)) : Math.max(base, Math.round(this.maxHp * 0.55));
     const dir = info?.dir ?? (this.game?.player ? { x: Math.sin(this.game.player.yaw ?? 0), z: Math.cos(this.game.player.yaw ?? 0) } : { x: 0, z: -1 });
-    return this.takeHit({ damage: dmg, part: 'body', crit: true, heavy: true, swing: false, dir, point: { x: this.position.x, y: 1.15, z: this.position.z } });
+    return this.takeHit({ damage: dmg, part: info?.part === 'legs' ? 'legs' : 'body', crit: true, heavy: true, swing: false, dir, point: { x: this.position.x, y: 1.15, z: this.position.z } });
   }
 
   nearestPoint(_from, out) {
@@ -336,6 +336,9 @@ export class SkeletonMob {
     }
 
     this._stepAi(dt);
+    const gyTarget = this.game?.world?.groundHeightAt?.(this.position.x, this.position.z, this.position.y ?? 0) ?? 0;
+    const prevY = Number.isFinite(this.position.y) ? this.position.y : 0;
+    this.position.y = Number.isFinite(gyTarget) ? prevY + (gyTarget - prevY) * Math.min(1, dt * 16) : 0;
     this._updateBolts(dt);
     this._syncSpheres();
     this._animate(dt);
@@ -360,7 +363,7 @@ export class SkeletonMob {
         });
       }
       if (p?.alive && Math.hypot(b.x - px, b.z - pz) < 0.75 && Math.abs(b.y - 1.15) < 1.1) {
-        p.hitPlayer?.({
+        (p.takeHit ?? p.hitPlayer)?.call(p, {
           attacker: this,
           attack: 'Soulfire Bolt',
           damage: b.damage,
@@ -446,7 +449,7 @@ export class SkeletonMob {
             poise: m.poise,
           });
         } else if (dist <= m.range) {
-          const res = p.hitPlayer?.({
+          const res = (p.takeHit ?? p.hitPlayer)?.call(p, {
             attacker: this,
             attack: m.name,
             damage: Math.round(m.damage * this.V.dmgMult * (this.dmgScale ?? 1)),

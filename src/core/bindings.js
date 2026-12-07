@@ -19,10 +19,12 @@ export const ACTIONS = [
   { id: 'heavy', label: 'heavy attack · hold: charge', kb: ['Mouse2'], pad: [7] },
   { id: 'block', label: 'block · tap: parry', kb: ['Mouse1'], pad: [4, 6] },
   { id: 'dodge', label: 'dodge', kb: ['Space'], pad: [0] },
+  { id: 'jump', label: 'jump · kick sweep', kb: ['KeyZ'], pad: null },
   { id: 'sprint', label: 'sprint', kb: ['ShiftLeft', 'ShiftRight'], pad: [1, 10] },
   { id: 'flask', label: 'drink flask', kb: ['KeyF'], pad: [2] },
   { id: 'lockOn', label: 'lock-on', kb: ['Tab'], pad: [11] },
   { id: 'technique', label: 'active technique', kb: ['KeyV'], pad: [15] },
+  { id: 'subweapon', label: 'swap strike · refill guard', kb: ['KeyX'], pad: [14] },
   { id: 'interact', label: 'rest · fight again', kb: ['KeyE', 'KeyR'], pad: [3] },
   { id: 'help', label: 'help', kb: ['KeyH'], pad: [8] },
   { id: 'mute', label: 'mute', kb: ['KeyM'], pad: null },
@@ -38,6 +40,10 @@ export const RESERVED_KEYS = new Set(['Escape', 'F1', 'F2', 'F3', 'Backquote']);
 /** Pad buttons no remap may take: Menu (pause). The sticks' axes are never bindable. */
 export const RESERVED_PAD = new Set([9]);
 export const PAD_BUTTONS = 16;
+/** The move actions: one key cell in the remap (a rebind replaces both their keys); every other
+ *  keyboard action has two cells, a first and a second key (KB_SLOTS). */
+export const MOVE_ACTIONS = new Set(['up', 'down', 'left', 'right']);
+export const KB_SLOTS = 2;
 /** Stick clicks: bound to sprint they latch it until the stick is let go (holding one while moving is awkward). */
 export const STICK_CLICKS = new Set([10, 11]);
 
@@ -137,6 +143,78 @@ export class Bindings {
     return this._bind(this.kb, action, code);
   }
 
+  /** Put a keyboard / mouse code in one of an action's key cells (slot 0: its first key, 1: its
+   *  second; not the move actions, which keep bindKey). The code leaves every other action; one left
+   *  with nothing takes the cell's old code (a swap), and when the cell was empty there is nothing
+   *  to swap: refused (kbOnly(code) names the action that would be left bare). The code already in
+   *  this action's other cell trades places with it. Returns false when refused. */
+  bindKeyAt(action, slot, code) {
+    const def = BY_ID[action];
+    if (!def || def.fixed || !def.kb || MOVE_ACTIONS.has(action) || !isKb(code)) return false;
+    return this._bindAt(this.kb, action, slot, code);
+  }
+
+  /** The same for a pad button: one of an action's two button cells (every pad action has two). */
+  bindPadAt(action, slot, i) {
+    const def = BY_ID[action];
+    if (!def || def.fixed || !def.pad || !isPad(i)) return false;
+    return this._bindAt(this.pad, action, slot, i);
+  }
+
+  _bindAt(map, action, slot, v) {
+    if (!(slot >= 0 && slot < KB_SLOTS)) return false;
+    const cur = [...(map[action] ?? [])];
+    const s = Math.min(slot, cur.length); // a second cell with no first fills the first
+    const old = cur[s];
+    if (old === v) return true;
+    for (const a in map) {
+      if (a === action || !map[a].includes(v)) continue;
+      if (map[a].length === 1 && old === undefined) return false; // its only one, and nothing to give back
+    }
+    for (const a in map) {
+      if (a === action || !map[a].includes(v)) continue;
+      map[a] = map[a].filter((x) => x !== v);
+      if (!map[a].length) map[a] = [old];
+    }
+    const at = cur.indexOf(v);
+    if (at >= 0) cur[at] = old; // from the other cell: the two trade places
+    cur[s] = v;
+    map[action] = cur.filter((x) => x !== undefined).slice(0, KB_SLOTS);
+    this._changed();
+    return true;
+  }
+
+  /** Empty an action's second key cell (the first is never emptied: every action keeps a key). */
+  clearKeyAt(action, slot) {
+    if (MOVE_ACTIONS.has(action)) return false;
+    return this._clearAt(this.kb, action, slot);
+  }
+
+  /** Empty an action's second pad button cell. */
+  clearPadAt(action, slot) {
+    return this._clearAt(this.pad, action, slot);
+  }
+
+  _clearAt(map, action, slot) {
+    const cur = map[action] ?? [];
+    if (!(slot >= 1) || cur.length <= slot) return false;
+    map[action] = cur.filter((_, i) => i !== slot);
+    this._changed();
+    return true;
+  }
+
+  /** The action whose ONLY keyboard key is `code` (what bindKeyAt refuses to take), or null. */
+  kbOnly(code) {
+    for (const a in this.kb) if (this.kb[a].length === 1 && this.kb[a][0] === code) return a;
+    return null;
+  }
+
+  /** The action whose only pad button is `i`, or null. */
+  padOnly(i) {
+    for (const a in this.pad) if (this.pad[a].length === 1 && this.pad[a][0] === i) return a;
+    return null;
+  }
+
   /** Bind a pad button to an action (replacing its buttons). Returns false when refused. */
   bindPad(action, i) {
     const def = BY_ID[action];
@@ -166,13 +244,7 @@ export class Bindings {
     if (save) this._changed();
   }
 
-  /** Is everything at its default? (per device, or both) */
-  isDefault(which = null) {
-    const same = (x, y) => x.length === y.length && x.every((v, i) => v === y[i]);
-    return ACTIONS.every((a) => (!a.kb || which === 'pad' || same(this.codes(a.id), a.kb)) && (!a.pad || which === 'kb' || same(this.buttons(a.id), a.pad)));
-  }
-
-  /** Reload persisted bindings from storage without saving (after import/wipe). */
+  /** Re-read bindings from storage (after an import or wipe). */
   reload() {
     this.reset(false);
     this._load();
@@ -184,6 +256,12 @@ export class Bindings {
         console.error('[bindings] listener failed', err);
       }
     }
+  }
+
+  /** Is everything at its default? (per device, or both) */
+  isDefault(which = null) {
+    const same = (x, y) => x.length === y.length && x.every((v, i) => v === y[i]);
+    return ACTIONS.every((a) => (!a.kb || which === 'pad' || same(this.codes(a.id), a.kb)) && (!a.pad || which === 'kb' || same(this.buttons(a.id), a.pad)));
   }
 
   /** fn() after every change. Returns an unsubscribe function. */
@@ -225,9 +303,9 @@ export class Bindings {
     for (const a of ACTIONS) {
       if (a.fixed) continue;
       const kb = Array.isArray(data.kb?.[a.id]) ? data.kb[a.id].filter(isKb) : null;
-      if (a.kb && kb?.length) this.kb[a.id] = [...new Set(kb)];
+      if (a.kb && kb?.length) this.kb[a.id] = [...new Set(kb)].slice(0, MOVE_ACTIONS.has(a.id) ? Infinity : KB_SLOTS);
       const pad = Array.isArray(data.pad?.[a.id]) ? data.pad[a.id].filter(isPad) : null;
-      if (a.pad && pad?.length) this.pad[a.id] = [...new Set(pad)];
+      if (a.pad && pad?.length) this.pad[a.id] = [...new Set(pad)].slice(0, KB_SLOTS);
     }
     // a key / button stored twice keeps its first action; a device left with an unbound action
     // (a hand-edited or stale store) goes back to its defaults

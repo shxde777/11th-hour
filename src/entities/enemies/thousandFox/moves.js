@@ -2,6 +2,7 @@ import { TELL } from '../../../combat/rules.js';
 import { compileClip, completeBeat, GUARD } from './poses.js';
 import { TUNING } from './tuning.js';
 import { makeRealise } from '../duelist/realise.js';
+import { registerReach } from '../../../combat/reach.js';
 import { makeHeldKeys } from '../duelist/heldTells.js';
 import { lookOf } from '../duelist/lookSwitch.js';
 import { X as ASC, CLIPS as ASC_CLIPS } from '../ascendant/moves.js';
@@ -192,7 +193,7 @@ export const MOVES = {
   /** Sweeping Tail: dropped low, a leg swept round at the ankles (red: roll through it). */
   sweepingBrush: {
     label: 'Sweeping Tail', phase: 1, weight: [1.0, 0.8, 0.4], cooldown: 6, band: [0, 3.0], recovery: 0.7,
-    beats: [{ ...kick('sweep', R, 0.62, 22), knockdown: true, ring: 2.2 }],
+    beats: [{ ...kick('sweep', R, 0.62, 22), knockdown: true, ring: 2.2, sweep: true }],
   },
 
   /** Changing Places: as the windup starts a self drops in beside you and he trades places with it, and kicks. */
@@ -433,7 +434,7 @@ for (const [k, c] of Object.entries(CLIP)) c.name = k;
 const perPhaseN = (v, ph) => (Array.isArray(v) ? v[Math.min(v.length, Math.max(1, ph)) - 1] : v) || 5;
 // (`?foxMotion=a|b`: his blue and red blows hold their cock, coloured / not; ADR-223, duelist/heldTells.js)
 const HELD_KEYS = makeHeldKeys('foxMotion', GUARD);
-const realiser = (M) => makeRealise({ TUNING, MOVES: M, compileClip: (keys, dur) => compileClip(keys, dur), completeBeat, keysOf: HELD_KEYS });
+const realiser = (M) => makeRealise({ TUNING, pace: TUNING.pace, MOVES: M, compileClip: (keys, dur) => compileClip(keys, dur), completeBeat, keysOf: HELD_KEYS });
 // (`?foxLimbs=a`, ADR-249: every beat's contact key with the limbs long, limbs.js; '0' as authored. Both
 // sets are built once; the switch is read live as a move is realised)
 // (`?foxCues=a`, ADR-249: one cue, one meaning: his uppercut is the blue flare of Hand to Hand, so Paper
@@ -449,7 +450,9 @@ const SETS = [false, true].flatMap((cues) => [false, true].map((on) => {
   // the Round realised for each live count (its own windup per count; FoxBrain.startAct passes `opts.selves`)
   const rounds = {};
   for (let n = 1; n <= TUNING.clones.pool; n++) rounds[n] = realiser(L({ foxRing: { ...MOVES.foxRing, beats: roundBeats(n) } }));
-  return { base: realiser(L(M0)), rounds };
+  const T = L(M0);
+  if (T !== M0) registerReach('fox', T); // (the long limbs' own copy of the beats)
+  return { base: realiser(T), rounds };
 }));
 
 /** A move as it will play this time (duelist/realise.js). The Round is realised for its pack's n this
@@ -465,3 +468,7 @@ export function realise(name, phase = 1, rnd = Math.random, opts = null) {
 
 /** The guard pose (for tools). */
 export { GUARD };
+
+// THE REACH (combat/reach.js, ADR-304): the beats its move data mends (reachTuning.js), every table built above
+registerReach('fox', MOVES);
+registerReach('fox', CUE_MOVES);

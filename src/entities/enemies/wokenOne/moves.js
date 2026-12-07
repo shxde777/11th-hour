@@ -1,5 +1,6 @@
 import { TELL } from '../../../combat/rules.js';
 import { makeRealise } from '../duelist/realise.js';
+import { registerReach } from '../../../combat/reach.js';
 import { X as ASC, CLIPS as ASC_CLIPS } from '../ascendant/moves.js';
 import { PHASE_POSES, GEAR2_POSES, PHASE_POSES_REF, GEAR2_POSES_REF, BEHIND } from './poses.js';
 import { TUNING, GEARED } from './tuning.js';
@@ -9,7 +10,7 @@ import * as SK from './strikes.js';
 import { limbsB, sweepOn } from './limbs.js';
 import { DIM } from '../../player/model.js';
 
-// Xin Yi's moves and reaction clips, as data (ADR-156; COMBAT.md → "The One Who Woke"). He fights
+// Xin Yi's moves and reaction clips, as data (ADR-156; COMBAT.md → "The Keeper of the Page"). He fights
 // BARE-HANDED (phase 2: a gun in each hand, which strikes as a fist and fires): his blows are built with
 // Tian Lei's exported strike builders (ascendant/moves.js X: punch, kick, elbow, strikeKeys), and his
 // reaction clips are Tian Lei's bare-handed ones with his own on top (the Lean, the fall, the Bend, the
@@ -484,7 +485,7 @@ export const MOVES = {
   // ================================================================ counters (out of his guard)
   answer: { label: 'Answer', phase: 1, weight: 0, counter: true, cooldown: 0, band: [0, 5], recovery: 0.55, beats: [spinBack(N, 0.46, 12, { track: 0.7 }), punch('palm', B, 0.4, 18)] },
   answer2: { label: 'Answer (iron)', phase: 2, weight: 0, counter: true, cooldown: 0, band: [0, 5], recovery: 0.55, beats: [elbow(N, 0.46, 12, { track: 0.7 }), { ...punch('cross', B, 0.4, 18), iron: 'point', zone: { kind: 'line', r: 3.0, w: 0.9 } }] },
-  answer3: { label: 'Answer (the One)', phase: 3, weight: 0, counter: true, cooldown: 0, band: [0, 5], recovery: 0.55, beats: [punch('hook', N, 0.46, 12, { track: 0.7 }), punch('palm', B, 0.4, 18, { ...dash(2.4) })] },
+  answer3: { label: 'Answer (the Keeper)', phase: 3, weight: 0, counter: true, cooldown: 0, band: [0, 5], recovery: 0.55, beats: [punch('hook', N, 0.46, 12, { track: 0.7 }), punch('palm', B, 0.4, 18, { ...dash(2.4) })] },
 
   // ================================================================ his flurries (a streak of guards)
   // (phase 1's, the rework: a burst, a tornado kick, a palm; flurry.js settles the streak for a burst)
@@ -720,21 +721,21 @@ export function clipsOf(ph, gear = 1) {
   return S[Math.min(S.length, Math.max(1, ph | 0)) - 1];
 }
 
-const REALISERS = PHASE_POSES.map((P, i) => makeRealise({ TUNING, MOVES: i === 0 ? MOVES_P1 : MOVES, compileClip: (keys, dur) => P.compileClip(keys, dur), completeBeat: P.completeBeat }));
+const REALISERS = PHASE_POSES.map((P, i) => makeRealise({ TUNING, pace: TUNING.pace, MOVES: i === 0 ? MOVES_P1 : MOVES, compileClip: (keys, dur) => P.compileClip(keys, dur), completeBeat: P.completeBeat }));
 /** Phase 1 in gear 2 (both hands, ADR-168): the moves two-handed, round gear 2's guard. */
-const REALISE_G2 = makeRealise({ TUNING, MOVES, compileClip: (keys, dur) => GEAR2_POSES.compileClip(keys, dur), completeBeat: GEAR2_POSES.completeBeat });
+const REALISE_G2 = makeRealise({ TUNING, pace: TUNING.pace, MOVES, compileClip: (keys, dur) => GEAR2_POSES.compileClip(keys, dur), completeBeat: GEAR2_POSES.completeBeat });
 /** ... and the rebuild's (`?oneMoves=a`). */
-const REALISERS_A = PHASE_POSES.map((P, i) => makeRealise({ TUNING, MOVES: i === 0 ? MOVES_P1_A : MOVES_A, compileClip: (keys, dur) => P.compileClip(keys, dur), completeBeat: P.completeBeat }));
-const REALISE_G2_A = makeRealise({ TUNING, MOVES: MOVES_A, compileClip: (keys, dur) => GEAR2_POSES.compileClip(keys, dur), completeBeat: GEAR2_POSES.completeBeat });
+const REALISERS_A = PHASE_POSES.map((P, i) => makeRealise({ TUNING, pace: TUNING.pace, MOVES: i === 0 ? MOVES_P1_A : MOVES_A, compileClip: (keys, dur) => P.compileClip(keys, dur), completeBeat: P.completeBeat }));
+const REALISE_G2_A = makeRealise({ TUNING, pace: TUNING.pace, MOVES: MOVES_A, compileClip: (keys, dur) => GEAR2_POSES.compileClip(keys, dur), completeBeat: GEAR2_POSES.completeBeat });
 /** ... and `?oneMoves=b`'s (ADR-253). */
-const REALISERS_B = PHASE_POSES.map((P, i) => makeRealise({ TUNING, MOVES: i === 0 ? MOVES_P1_B : MOVES_B, compileClip: (keys, dur) => P.compileClip(keys, dur), completeBeat: P.completeBeat }));
-const REALISE_G2_B = makeRealise({ TUNING, MOVES: MOVES_B, compileClip: (keys, dur) => GEAR2_POSES.compileClip(keys, dur), completeBeat: GEAR2_POSES.completeBeat });
+const REALISERS_B = PHASE_POSES.map((P, i) => makeRealise({ TUNING, pace: TUNING.pace, MOVES: i === 0 ? MOVES_P1_B : MOVES_B, compileClip: (keys, dur) => P.compileClip(keys, dur), completeBeat: P.completeBeat }));
+const REALISE_G2_B = makeRealise({ TUNING, pace: TUNING.pace, MOVES: MOVES_B, compileClip: (keys, dur) => GEAR2_POSES.compileClip(keys, dur), completeBeat: GEAR2_POSES.completeBeat });
 
 /** ... and each of them in the reference's poses (ADR-296, `?oneRefMove=a`): the same MOVES tables, compiled
  *  round the reference's guards, every beat's keys through refMoves.js (the same key times: the timing
  *  is the shipped switches'). */
 const refRealise = (P, MV, oneHand) => makeRealise({
-  TUNING, MOVES: MV, compileClip: (keys, dur) => P.compileClip(keys, dur), completeBeat: P.completeBeat,
+  TUNING, pace: TUNING.pace, MOVES: MV, compileClip: (keys, dur) => P.compileClip(keys, dur), completeBeat: P.completeBeat,
   keysOf: (b) => refKeysOf(b, b.keys, { oneHand }),
 });
 const REF_SETS = { '0': [MOVES_P1, MOVES], a: [MOVES_P1_A, MOVES_A], b: [MOVES_P1_B, MOVES_B] };
@@ -775,3 +776,11 @@ export function realise(name, phase = 1, rnd = Math.random, opts = null) {
   }
   return A;
 }
+
+// THE REACH (combat/reach.js, ADR-304): the beats its move data mends (reachTuning.js), every table built above
+registerReach('code', MOVES);
+registerReach('code', MOVES_A);
+registerReach('code', MOVES_B);
+registerReach('code', MOVES_P1);
+registerReach('code', MOVES_P1_A);
+registerReach('code', MOVES_P1_B);

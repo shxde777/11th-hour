@@ -1,4 +1,5 @@
 import { CONFIG } from '../core/config.js';
+import { STORE_BUILD } from '../core/build.js';
 import { fpsCapOn, qualityLabel } from '../render/autoQuality.js';
 import { GAME_VERSION } from './changelog.js';
 import { button, controlsGrid, el, fillKeyText, tellLegend, touchGrid } from './dom.js';
@@ -62,6 +63,11 @@ export class TitleScreen {
     if (this.menuLook) {
       this.root = el('div', `ab-title gm gm-${this.menuLook}`, null, parent);
       this.stageButtons = [];
+      this.testingButton = null;
+    this.cinemaButton = null;
+      this.foundryButton = null;
+      this.interchangeButton = null;
+      this.labButton = null;
       this.records = records;
       this.newsButton = null;
       this.settingsButton = null;
@@ -113,6 +119,7 @@ export class TitleScreen {
     this.newsButton = null;
     this.settingsButton = null;
     this.testingButton = null;
+    this.cinemaButton = null;
     this.foundryButton = null;
     this.charButton = null;
     if (news || settings || charUi || (stage?.pick && !records?.inRush)) {
@@ -145,11 +152,11 @@ export class TitleScreen {
         t.dataset.level = 'testing';
         this.testingButton = t;
       }
-      if (stage?.pick && stage?.current !== 'foundry' && !records?.inRush) {
-        const f = button(row, 'ab-news-btn ab-foundry-btn', () => stage.pick('foundry'));
-        el('span', '', 'LAST FOUNDRY', f);
-        f.dataset.level = 'foundry';
-        this.foundryButton = f;
+      if (stage?.openLab && !STORE_BUILD) {
+        const lb = button(row, 'ab-news-btn', () => stage.openLab());
+        el('span', '', 'LAB', lb);
+        lb.dataset.level = 'lab';
+        this.labButton = lb;
       }
     }
     el('div', 'ab-press kb-only', 'PRESS ANY KEY', inner);
@@ -204,7 +211,15 @@ export class TitleScreen {
 
   /** The new layouts / classic title modal panels open: a key or click must not start the game. */
   holdsStart() {
-    return !!(this.menu?.drawerOn || this.menu?.armoryOn || this.settingsUi?.on || this.charUi?.on);
+    return !!(
+      this.menu?.drawerOn ||
+      this.menu?.armoryOn ||
+      this.menu?.loadOn ||
+      this.menu?.aboutOn ||
+      this.menu?.exitOn ||
+      this.settingsUi?.on ||
+      this.charUi?.on
+    );
   }
 
   /** Open the Tarnished Ledger character/skill panel from Title Menu. */
@@ -319,67 +334,71 @@ export class PauseMenu {
     this.root = el('div', 'ab-pause', null, parent);
     const panel = el('div', 'ab-pause-panel ab-panel', null, this.root);
     el('div', 'ab-pause-title', 'PAUSED', panel);
-    const resume = button(panel, 'primary', () => game.flow?.resume?.());
+
+    const resume = button(panel, 'primary ab-pause-resume', () => game.flow?.resume?.());
     el('span', '', 'RESUME', resume);
     fillKeyText(el('span', 'v', null, resume), '[@pause]');
-    this.btnQuality = button(panel, '', () => game.flow?.cycleQuality?.());
-    fillKeyText(el('span', '', null, this.btnQuality), 'QUALITY [F2]');
+
+    // Quick 3-tile horizontal bar for instant Quality / Sound / FPS Cap toggles
+    const quick = el('div', 'ab-pause-quick', null, panel);
+    this.btnQuality = button(quick, 'ab-pause-tile', () => game.flow?.cycleQuality?.());
+    fillKeyText(el('span', 'n', null, this.btnQuality), 'QUALITY');
     this.qualityVal = el('span', 'v', '', this.btnQuality);
-    this.btnMute = button(panel, '', () => game.flow?.toggleMute?.());
-    fillKeyText(el('span', '', null, this.btnMute), 'SOUND [@mute]', 'kb');
+
+    this.btnMute = button(quick, 'ab-pause-tile', () => game.flow?.toggleMute?.());
+    fillKeyText(el('span', 'n', null, this.btnMute), 'SOUND');
     this.muteVal = el('span', 'v', '', this.btnMute);
-    // the frame-rate cap (ADR-200: on by default on a touch device; heat and battery)
-    this.btnCap = button(panel, '', () => game.flow?.toggleFpsCap?.());
-    el('span', '', `${CONFIG.fpsCap.fps} FPS CAP`, this.btnCap);
+
+    this.btnCap = button(quick, 'ab-pause-tile', () => game.flow?.toggleFpsCap?.());
+    el('span', 'n', `${CONFIG.fpsCap.fps} FPS`, this.btnCap);
     this.capVal = el('span', 'v', '', this.btnCap);
-    // remap keys, mouse buttons and pad buttons (ui/remap.js; the HUD builds the panel)
-    this.btnControls = button(panel, 'ab-nontouch', () => game.hud?.remapUi?.open?.()); // no keys on a phone (unless a pad is in use)
+
+    // Core destinations in a compact 2-column grid
+    const grid = el('div', 'ab-pause-grid', null, panel);
+    this.btnControls = button(grid, 'ab-nontouch ab-pause-card', () => game.hud?.remapUi?.open?.());
     el('span', '', 'CONTROLS', this.btnControls);
-    el('span', 'v', 'REMAP ›', this.btnControls);
-    // full audio, screen shake, save backup & reset (ui/settingsPanel.js)
-    this.btnChar = button(panel, '', () => game.hud?.charUi?.open?.());
-    el('span', '', 'CHARACTER & SKILLS [C]', this.btnChar);
-    el('span', 'v', '›', this.btnChar);
-    this.btnSettings = button(panel, '', () => (settings ?? game.hud?.settingsUi)?.open?.());
-    el('span', '', 'SETTINGS & SAVE', this.btnSettings);
+    el('span', 'v', '›', this.btnControls);
+
+    this.btnSettings = button(grid, 'ab-pause-card', () => (settings ?? game.hud?.settingsUi)?.open?.());
+    el('span', '', 'SETTINGS', this.btnSettings);
     el('span', 'v', '›', this.btnSettings);
-    // touch devices: fullscreen (hides the browser bars; Android also locks landscape), if supported
-    const doc = globalThis.document;
-    if (doc?.fullscreenEnabled && typeof doc.documentElement?.requestFullscreen === 'function') {
-      this.btnFull = button(panel, 'tp-only', () => toggleFullscreen());
-      el('span', '', 'FULLSCREEN', this.btnFull);
-      this.fullVal = el('span', 'v', '', this.btnFull);
-    }
-    // touch: where the right-thumb cluster sits and how large it is (ui/touch.js cyclePad; the
-    // controls show through the pause screen while these are stepped)
-    this.btnPadPos = button(panel, 'tp-only', () => game.touch?.cyclePad?.('pos'));
-    el('span', '', 'PAD POSITION', this.btnPadPos);
-    this.padPosVal = el('span', 'v', '', this.btnPadPos);
-    this.btnPadSize = button(panel, 'tp-only', () => game.touch?.cyclePad?.('size'));
-    el('span', '', 'PAD SIZE', this.btnPadSize);
-    this.padSizeVal = el('span', 'v', '', this.btnPadSize);
-    // ... which hand guards, and whether a held ATTACK keeps cutting (ADR-131)
-    this.btnPadLayout = button(panel, 'tp-only', () => game.touch?.cyclePad?.('layout'));
-    el('span', '', 'PAD LAYOUT', this.btnPadLayout);
-    this.padLayoutVal = el('span', 'v', '', this.btnPadLayout);
-    // ... and which of the two guard buttons are drawn (ADR-278: the one beside the stick, the one in the cluster)
-    this.btnLGuard = button(panel, 'tp-only', () => game.touch?.cyclePad?.('lguard'));
-    el('span', '', 'LEFT BLOCK', this.btnLGuard);
-    this.lGuardVal = el('span', 'v', '', this.btnLGuard);
-    this.btnRGuard = button(panel, 'tp-only', () => game.touch?.cyclePad?.('rguard'));
-    el('span', '', 'RIGHT BLOCK', this.btnRGuard);
-    this.rGuardVal = el('span', 'v', '', this.btnRGuard);
-    this.btnPadHold = button(panel, 'tp-only', () => game.touch?.cyclePad?.('hold'));
-    el('span', '', 'HOLD ATTACK', this.btnPadHold);
-    this.padHoldVal = el('span', 'v', '', this.btnPadHold);
-    // ... and whether a flick on the right half dodges (ADR-271)
-    this.btnPadSwipe = button(panel, 'tp-only', () => game.touch?.cyclePad?.('swipe'));
-    el('span', '', 'SWIPE DODGE', this.btnPadSwipe);
-    this.padSwipeVal = el('span', 'v', '', this.btnPadSwipe);
-    // WHAT'S NEW (ui/changelogPanel.js): every version and what changed; the value counts the unread
+
+    this.btnChar = button(grid, 'ab-pause-card', () => game.hud?.charUi?.open?.());
+    el('span', '', 'CHARACTER', this.btnChar);
+    el('span', 'v', '[C]', this.btnChar);
+
+    this.btnCoop = button(grid, 'ab-pause-card', () => game.hud?.coopUi?.open?.());
+    el('span', '', 'CO-OP', this.btnCoop);
+    this.coopVal = el('span', 'v', 'SOLO ›', this.btnCoop);
+
+    this.btnWorldMap = button(grid, 'ab-pause-card', () => game.hud?.worldMapUi?.open?.());
+    el('span', '', 'WORLD MAP', this.btnWorldMap);
+    el('span', 'v', '[N]', this.btnWorldMap);
+
+    this.btnRealms = button(grid, 'ab-pause-card', () => game.hud?.realmsUi?.open?.());
+    el('span', '', 'REALMS', this.btnRealms);
+    el('span', 'v', '›', this.btnRealms);
+
+    // Collapsible More & Key Guide drawer — hidden by default so PAUSE stays clean & uncluttered
+    this.moreOpen = false;
+    this.btnMore = button(panel, 'ab-pause-more-btn', () => this._setMore(!this.moreOpen));
+    el('span', '', 'MORE & KEY GUIDE', this.btnMore);
+    this.moreVal = el('span', 'v', '▾', this.btnMore);
+
+    this.moreWrap = el('div', 'ab-pause-more', null, panel);
+    const subGrid = el('div', 'ab-pause-grid', null, this.moreWrap);
+
+    this.btnMoves = button(subGrid, 'ab-pause-card', () => game.hud?.movesUi?.open?.());
+    el('span', '', 'MOVES', this.btnMoves);
+    el('span', 'v', '›', this.btnMoves);
+
+    this.btnCoopHelp = button(subGrid, 'ab-pause-card', () => game.hud?.coopUi?.open?.('help'));
+    el('span', '', 'CO-OP HELP', this.btnCoopHelp);
+    el('span', 'v', '? ›', this.btnCoopHelp);
+
     this.btnNews = null;
     if (news) {
-      this.btnNews = button(panel, '', () => news.open());
+      this.btnNews = button(subGrid, 'ab-pause-card', () => news.open());
       el('span', '', "WHAT'S NEW", this.btnNews);
       this.newsVal = el('span', 'v', '›', this.btnNews);
       const sync = () => {
@@ -390,21 +409,65 @@ export class PauseMenu {
       news.onChange(sync);
       sync();
     }
+
+    this.btnLab = null;
+    if (game.openLab && !STORE_BUILD) {
+      this.btnLab = button(subGrid, 'ab-pause-card', () => game.openLab());
+      el('span', '', 'LAB', this.btnLab);
+      el('span', 'v', 'TRAIN ›', this.btnLab);
+    }
+
+    this.btnFull = null;
+    const doc = globalThis.document;
+    if (doc?.fullscreenEnabled && typeof doc.documentElement?.requestFullscreen === 'function') {
+      this.btnFull = button(this.moreWrap, 'tp-only', () => toggleFullscreen());
+      el('span', '', 'FULLSCREEN', this.btnFull);
+      this.fullVal = el('span', 'v', '', this.btnFull);
+    }
+    this.btnPadPos = button(this.moreWrap, 'tp-only', () => game.touch?.cyclePad?.('pos'));
+    el('span', '', 'PAD POSITION', this.btnPadPos);
+    this.padPosVal = el('span', 'v', '', this.btnPadPos);
+    this.btnPadSize = button(this.moreWrap, 'tp-only', () => game.touch?.cyclePad?.('size'));
+    el('span', '', 'PAD SIZE', this.btnPadSize);
+    this.padSizeVal = el('span', 'v', '', this.btnPadSize);
+    this.btnPadLayout = button(this.moreWrap, 'tp-only', () => game.touch?.cyclePad?.('layout'));
+    el('span', '', 'PAD LAYOUT', this.btnPadLayout);
+    this.padLayoutVal = el('span', 'v', '', this.btnPadLayout);
+    this.btnLGuard = button(this.moreWrap, 'tp-only', () => game.touch?.cyclePad?.('lguard'));
+    el('span', '', 'LEFT BLOCK', this.btnLGuard);
+    this.lGuardVal = el('span', 'v', '', this.btnLGuard);
+    this.btnRGuard = button(this.moreWrap, 'tp-only', () => game.touch?.cyclePad?.('rguard'));
+    el('span', '', 'RIGHT BLOCK', this.btnRGuard);
+    this.rGuardVal = el('span', 'v', '', this.btnRGuard);
+    this.btnPadHold = button(this.moreWrap, 'tp-only', () => game.touch?.cyclePad?.('hold'));
+    el('span', '', 'HOLD ATTACK', this.btnPadHold);
+    this.padHoldVal = el('span', 'v', '', this.btnPadHold);
+    this.btnPadSwipe = button(this.moreWrap, 'tp-only', () => game.touch?.cyclePad?.('swipe'));
+    el('span', '', 'SWIPE DODGE', this.btnPadSwipe);
+    this.padSwipeVal = el('span', 'v', '', this.btnPadSwipe);
+
+    el('div', 'ab-sep', null, this.moreWrap);
+    controlsGrid(this.moreWrap, 'kb').classList.add('kb-only');
+    touchGrid(this.moreWrap).classList.add('tp-only');
+    controlsGrid(this.moreWrap, 'pad').classList.add('pad-only');
+    tellLegend(this.moreWrap);
+
     // back to the title screen (the fight is lost): a second press within QUIT_CONFIRM s confirms
-    this.btnQuit = button(panel, '', () => this._quit());
+    this.btnQuit = button(panel, 'ab-pause-quit', () => this._quit());
     el('span', '', 'QUIT TO TITLE', this.btnQuit);
     this.quitVal = el('span', 'v', '›', this.btnQuit);
     this.quitArmed = 0;
     // the buttons in order, for the gamepad's menu focus (ui/gamepad.js)
-    this.buttons = [resume, this.btnQuality, this.btnMute, this.btnCap, this.btnControls, this.btnChar, this.btnSettings, this.btnFull, this.btnPadPos, this.btnPadSize, this.btnPadLayout, this.btnLGuard, this.btnRGuard, this.btnPadHold, this.btnPadSwipe, this.btnNews, this.btnQuit].filter(Boolean);
-    el('div', 'ab-sep', null, panel);
-    controlsGrid(panel, 'kb').classList.add('kb-only');
-    touchGrid(panel).classList.add('tp-only');
-    controlsGrid(panel, 'pad').classList.add('pad-only');
-    tellLegend(panel);
+    this.buttons = [resume, this.btnQuality, this.btnMute, this.btnCap, this.btnControls, this.btnChar, this.btnSettings, this.btnMoves, this.btnFull, this.btnPadPos, this.btnPadSize, this.btnPadLayout, this.btnLGuard, this.btnRGuard, this.btnPadHold, this.btnPadSwipe, this.btnNews, this.btnLab, this.btnWorldMap, this.btnRealms, this.btnCoop, this.btnQuit].filter(Boolean);
     this.on = false;
     this._q = null;
     this._m = null;
+  }
+
+  _setMore(open) {
+    this.moreOpen = !!open;
+    this.moreWrap?.classList?.toggle?.('on', this.moreOpen);
+    if (this.moreVal) this.moreVal.textContent = this.moreOpen ? '▴' : '▾';
   }
 
   /** QUIT TO TITLE: the first press arms it ("SURE? PRESS AGAIN"), a second within QUIT_CONFIRM s leaves. */
@@ -429,6 +492,7 @@ export class PauseMenu {
   show(on) {
     this.on = !!on;
     this._disarm();
+    this._setMore(false);
     this.root.classList.toggle('on', this.on);
     this.refresh();
   }
@@ -483,6 +547,10 @@ export class PauseMenu {
     if (sw !== this._sw) {
       this._sw = sw;
       this.padSwipeVal.textContent = sw ? 'ON' : 'OFF';
+    }
+    if (this.coopVal) {
+      const n = this.game.coop?.players?.length ?? 1;
+      this.coopVal.textContent = n > 1 ? `${n}P ›` : 'SOLO ›';
     }
     if (this.fullVal) {
       const f = !!globalThis.document?.fullscreenElement;

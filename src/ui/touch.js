@@ -767,6 +767,52 @@ export class TouchControls {
       }
 
       this._restStick();
+
+      // Compact Mobile Open-World / Combat Utility Bar (Mount, Jump, Sub-Weapon, Use, World Map, Ledger)
+      const owBar = el('div', 'tc-ow-bar', null, root);
+      const addUtil = (id, label, onTap, virtualCode = null) => {
+        const b = el('button', `tc-ow-btn tc-ow-${id}`, label, owBar);
+        b.type = 'button';
+        b.tabIndex = -1;
+        b.dataset.owAct = id;
+        b.dataset.tcUtil = id;
+        b.addEventListener('pointerdown', (e) =>
+          this._guard(`ow_${id}`, () => {
+            e.preventDefault?.();
+            e.stopPropagation?.();
+            if (!this._live()) return;
+            b.classList.add('on');
+            if (virtualCode) this.game.input?.setVirtual?.(virtualCode, true);
+            onTap?.();
+          }, e),
+        );
+        const upFn = () => {
+          b.classList.remove('on');
+          if (virtualCode) this.game.input?.setVirtual?.(virtualCode, false);
+        };
+        for (const evName of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+          b.addEventListener(evName, (e) => this._guard(`ow_${id}_up`, upFn, e));
+        }
+        b.addEventListener('click', (e) => e.preventDefault?.());
+        return b;
+      };
+      this.ui.owBar = owBar;
+      addUtil('jump', 'JUMP', null, '@jump');
+      addUtil('sub', 'SUB', null, '@subweapon');
+      addUtil('use', 'USE', null, '@interact');
+      addUtil('ride', 'RIDE', () => {
+        if (this.game?.player?.mount?.toggle) this.game.player.mount.toggle();
+        else if (this.game?.mount?.toggle) this.game.mount.toggle();
+        else this.game?.events?.emit?.('mount:toggle');
+      });
+      addUtil('map', 'MAP', () => {
+        const wm = this.game?.hud?.worldMapUi ?? this.game?.hud?.worldMap;
+        wm?.toggle?.(!wm.on);
+      });
+      addUtil('ledger', 'RPG', () => {
+        const ch = this.game?.hud?.charUi;
+        ch?.toggle?.(!ch.on);
+      });
     } catch (err) {
       this._report('build', err);
       this.ui?.root?.remove?.();

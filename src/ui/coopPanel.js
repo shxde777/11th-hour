@@ -1,5 +1,6 @@
 import { el } from './dom.js';
 import { t } from '../core/i18n.js';
+import { generateRoomCode } from '../net/cloudRelay.js';
 
 function button(parent, cls, text, onClick) {
   const fn = typeof text === 'function' ? text : onClick;
@@ -11,7 +12,7 @@ function button(parent, cls, text, onClick) {
 }
 
 /**
- * CO-OP MULTIPLAYER, PARTY ROSTER, CO-OP HELP PAGE & LEADERBOARDS (`src/ui/coopPanel.js`).
+ * CO-OP LOBBY, PIN SECURITY, WAIT GATE, HELP PAGE & LEADERBOARDS (`src/ui/coopPanel.js`).
  */
 export class CoopPanel {
   constructor(game, root) {
@@ -19,6 +20,7 @@ export class CoopPanel {
     this.root = el('div', 'ab-coop', null, root);
     this.on = false;
     this.tab = 'play'; // 'play' | 'help' | 'lb'
+    this.advOpen = false;
     this.root.addEventListener('click', (e) => {
       if (e.target === this.root) this.close();
     });
@@ -40,7 +42,7 @@ export class CoopPanel {
     this.tabLbBtn = button(tabs, '', 'LEADERBOARD', () => this.setTab('lb'));
     this.tabLbBtn.dataset.coopTab = 'lb';
 
-    // === TAB 1: ROOM & PARTY ===
+    // === TAB 1: ROOM & PARTY LOBBY ===
     this.playPane = el('div', 'ab-coop-pane on', null, panel);
 
     // 1. Wanderer Name
@@ -56,55 +58,145 @@ export class CoopPanel {
       this.refresh();
     });
 
-    // 2. Room & Invite Link
-    const roomRow = el('div', 'ab-coop-grid', null, this.playPane);
-    this.roomIn = el('input', 'ab-coop-in', null, roomRow);
+    // 2. Room Code & Optional PIN / Password
+    const roomPinRow = el('div', 'ab-coop-pinrow', null, this.playPane);
+    const roomBox = el('div', 'ab-coop-row', null, roomPinRow);
+    el('span', 'ab-coop-lbl', 'ROOM', roomBox);
+    this.roomIn = el('input', 'ab-coop-in', null, roomBox);
     this.roomIn.type = 'text';
     this.roomIn.maxLength = 24;
     this.roomIn.value = game.coop?.roomId || 'sanctum_1';
-    this.roomIn.placeholder = 'Room ID (e.g. sanctum_1)';
-    this.wsIn = el('input', 'ab-coop-in', null, roomRow);
-    this.wsIn.type = 'text';
-    this.wsIn.value = game.coop?.wsUrl || game.coop?.defaultWsUrl?.() || '';
-    this.wsIn.placeholder = 'Optional WS server (ws://... or wss://...)';
-    for (const inp of [this.roomIn, this.wsIn]) {
+    this.roomIn.placeholder = 'Room code (e.g. sanctum_1)';
+    button(roomBox, '', 'NEW', () => {
+      this.roomIn.value = generateRoomCode();
+      this.refresh();
+    });
+
+    const pinBox = el('div', 'ab-coop-row', null, roomPinRow);
+    el('span', 'ab-coop-lbl', 'PIN / PASS', pinBox);
+    this.pinIn = el('input', 'ab-coop-in', null, pinBox);
+    this.pinIn.type = 'password';
+    this.pinIn.maxLength = 32;
+    this.pinIn.placeholder = 'Optional lock PIN (blank = open)';
+
+    for (const inp of [this.roomIn, this.pinIn]) {
       for (const ev of ['keydown', 'keyup']) inp.addEventListener(ev, (e) => e.stopPropagation());
     }
 
+    // 3. Host Options: Wait for Player Before Open World
+    const optsRow = el('label', 'ab-coop-chk', null, this.playPane);
+    this.waitGateCb = el('input', '', null, optsRow);
+    this.waitGateCb.type = 'checkbox';
+    this.waitGateCb.checked = game.coop?.waitForPlayers !== false;
+    this.waitGateCb.dataset.coopAction = 'wait-gate';
+    this.waitGateCb.addEventListener('change', () => {
+      game.coop?.setWaitForPlayers?.(this.waitGateCb.checked);
+      this.refresh();
+    });
+    el('span', '', 'REQUIRE FRIEND TO JOIN BEFORE ENTERING OPEN WORLD (HOST GATE)', optsRow);
+
+    // 4. Cross-Site Host / Join / Invite Actions
     const netBtns = el('div', 'ab-coop-acts', null, this.playPane);
-    button(netBtns, 'primary', 'JOIN LOCAL ROOM', () => {
-      game.coop?.joinLocalRoom?.(this.roomIn.value || 'sanctum_1');
+    this.hostBtn = button(netBtns, 'primary', 'HOST ROOM', () => {
+      game.coop?.joinCloudRoom?.(this.roomIn.value || 'sanctum_1', {
+        host: true,
+        pin: this.pinIn.value,
+        waitForPlayers: this.waitGateCb.checked,
+      });
       this.refresh();
     });
-    button(netBtns, '', 'CONNECT WS SERVER', () => {
-      const ws = (this.wsIn.value || game.coop?.defaultWsUrl?.() || '').trim();
-      if (!/^wss?:\/\//i.test(ws)) {
-        if (this.inviteEl) {
-          this.inviteEl.textContent = 'Enter a WebSocket relay URL (ws:// or wss://) above — see CO-OP HELP step 2, or click JOIN LOCAL ROOM for same-PC tabs.';
-        }
-        return;
+    this.hostBtn.dataset.coopAction = 'host-room';
+
+    this.joinBtn = button(netBtns, '', 'JOIN ROOM', () => {
+      const c = game.coop;
+      if (!c) return;
+      if (c.transport === 'cloud' && (c.authStatus === 'needs_pin' || c.authStatus === 'rejected')) {
+        c.submitPin(this.pinIn.value);
+      } else if (c.transport === 'ws' && this.wsIn?.value?.trim()) {
+        c.connectWebSocket(this.wsIn.value.trim(), this.roomIn.value || 'sanctum_1', {
+          host: false,
+          pin: this.pinIn.value,
+        });
+      } else {
+        c.joinCloudRoom(this.roomIn.value || 'sanctum_1', {
+          host: false,
+          pin: this.pinIn.value,
+        });
       }
-      game.coop?.connectWebSocket?.(ws, this.roomIn.value || 'public_realm');
       this.refresh();
     });
+    this.joinBtn.dataset.coopAction = 'join-room';
+
     const invBtn = button(netBtns, '', 'COPY INVITE LINK', () => {
       const link = this._inviteLink();
       this.inviteEl.textContent = `INVITE LINK COPIED: ${link}`;
       try { globalThis.navigator?.clipboard?.writeText?.(link)?.catch?.(() => {}); } catch {}
     });
     invBtn.dataset.coopAction = 'copy-invite';
-    button(netBtns, '', 'DISCONNECT', () => {
+
+    this.leaveBtn = button(netBtns, '', 'LEAVE', () => {
       game.coop?.disconnect?.();
       this.refresh();
     });
+    this.leaveBtn.dataset.coopAction = 'leave-room';
+
+    // PIN / Rejection Notice Banner
+    this.pinPromptEl = el('div', 'ab-coop-pinprompt', '', this.playPane);
     this.inviteEl = el('div', 'ab-coop-invite', '', this.playPane);
 
-    // 3. Party Roster & Allies (No scaling numbers or bonuses exposed)
+    // Optional Private WS Server / Local Tab (collapsed cleanly so default Vercel flow stays simple)
+    const advToggle = button(this.playPane, 'ab-coop-advbtn', 'PRIVATE WS SERVER / SAME-PC TAB ▾', () => {
+      this.advOpen = !this.advOpen;
+      this.advWrap?.classList?.toggle?.('on', this.advOpen);
+      advToggle.textContent = this.advOpen ? 'PRIVATE WS SERVER / SAME-PC TAB ▴' : 'PRIVATE WS SERVER / SAME-PC TAB ▾';
+    });
+    this.advWrap = el('div', 'ab-coop-adv', null, this.playPane);
+    const wsRow = el('div', 'ab-coop-row', null, this.advWrap);
+    this.wsIn = el('input', 'ab-coop-in', null, wsRow);
+    this.wsIn.type = 'text';
+    this.wsIn.value = game.coop?.wsUrl || game.coop?.defaultWsUrl?.() || '';
+    this.wsIn.placeholder = 'Optional private WS URL (ws://... or wss://...)';
+    for (const ev of ['keydown', 'keyup']) this.wsIn.addEventListener(ev, (e) => e.stopPropagation());
+    button(wsRow, '', 'HOST WS', () => {
+      const ws = (this.wsIn.value || game.coop?.defaultWsUrl?.() || '').trim();
+      if (!/^wss?:\/\//i.test(ws)) {
+        this.inviteEl.textContent = 'Enter a valid WebSocket server URL (ws:// or wss://) above or use HOST ROOM / JOIN ROOM.';
+        return;
+      }
+      game.coop?.connectWebSocket?.(ws, this.roomIn.value || 'public_realm', {
+        host: true,
+        pin: this.pinIn.value,
+        waitForPlayers: this.waitGateCb.checked,
+      });
+      this.refresh();
+    });
+    button(wsRow, '', 'JOIN WS', () => {
+      const ws = (this.wsIn.value || game.coop?.defaultWsUrl?.() || '').trim();
+      if (!/^wss?:\/\//i.test(ws)) {
+        this.inviteEl.textContent = 'Enter a valid WebSocket server URL (ws:// or wss://) above or use JOIN ROOM.';
+        return;
+      }
+      game.coop?.connectWebSocket?.(ws, this.roomIn.value || 'public_realm', {
+        host: false,
+        pin: this.pinIn.value,
+      });
+      this.refresh();
+    });
+    button(wsRow, '', 'LOCAL TAB ONLY', () => {
+      game.coop?.joinLocalRoom?.(this.roomIn.value || 'sanctum_1', {
+        host: true,
+        pin: this.pinIn.value,
+        waitForPlayers: this.waitGateCb.checked,
+      });
+      this.refresh();
+    });
+
+    // 5. Party Roster & World Launch Gate (No scaling numbers or bonuses exposed)
     const scaleSec = el('div', 'ab-coop-sec', null, this.playPane);
     const scaleTop = el('div', 'ab-coop-sectop', null, scaleSec);
     el('span', 'ab-coop-lbl', 'PARTY ROSTER', scaleTop);
     const botBtns = el('div', 'ab-coop-acts', null, scaleTop);
-    const addBtn = button(botBtns, 'primary', '+1 SIM ALLY', () => {
+    const addBtn = button(botBtns, '', '+1 SIM ALLY', () => {
       game.coop?.addSimAlly?.();
       this.refresh();
     });
@@ -118,7 +210,14 @@ export class CoopPanel {
     this.scaleEl = el('div', 'ab-coop-scale', '', scaleSec);
     this.rosterEl = el('div', 'ab-coop-roster', '', scaleSec);
 
-    // 4. Party Chat
+    // Primary Open World Gate Button
+    this.launchBtn = button(scaleSec, 'ab-coop-launch', 'ENTER OPEN WORLD ›', () => {
+      const res = game.coop?.launchWorld?.();
+      if (res && !res.ok) this.refresh();
+    });
+    this.launchBtn.dataset.coopAction = 'enter-world';
+
+    // 6. Party Chat
     const chatForm = el('form', 'ab-coop-row', null, this.playPane);
     this.chatIn = el('input', 'ab-coop-in', null, chatForm);
     this.chatIn.type = 'text';
@@ -143,23 +242,24 @@ export class CoopPanel {
       el('div', 'ab-coop-lbl', title, card);
       for (const s of steps) el('div', 'ab-coop-step', s, card);
     };
-    addHelpCard('1. CREATE A ROOM & INVITE A FRIEND', [
-      '• Enter your Name and any Room ID (e.g. sanctum_1) in the ROOM & PARTY tab.',
-      '• Pick either JOIN LOCAL ROOM (2 tabs on the same PC) or CONNECT WS SERVER (across devices).',
-      '• Click COPY INVITE LINK and send that link to your friend — opening it automatically loads the world and puts them into your room.',
+    addHelpCard('1. HOST A ROOM & SET AN OPTIONAL PIN / PASSWORD', [
+      '• Set your Name and pick or click NEW to generate a Room Code in ROOM & PARTY.',
+      '• Type a secret PIN / PASSWORD if you want only invited friends to enter (or leave blank for open rooms).',
+      '• Keep "REQUIRE FRIEND TO JOIN" checked so ENTER OPEN WORLD stays locked until your friend joins, then click HOST ROOM.',
     ]);
-    addHelpCard('2. HOW TO START & USE THE CO-OP SERVER', [
-      '• Local / Same PC: Start the co-op relay with "npm run server" (uses ws://127.0.0.1:8787/ws).',
-      '• Home Wi-Fi / LAN Friends: Host runs "npm run server:lan" + "npm run dev -- --lan", then connects with their LAN IP (ws://192.168.x.x:8787/ws) and shares the Invite Link.',
-      '• Vercel / Online Site: Vercel hosts the game statically; to invite remote friends, run server/onlineServer.mjs on any WebSocket host (Render, Fly.io, Railway or VPS on PORT=8787) and paste its wss://your-server.example/ws URL before clicking CONNECT WS SERVER.',
+    addHelpCard('2. INVITE A FRIEND ON ANY WEBSITE, BROWSER, OR PHONE', [
+      '• Click COPY INVITE LINK and send that URL to your friend.',
+      '• Cloud Rooms work automatically across Vercel, localhost, Chrome, Edge, and mobile phones — no manual server needed.',
+      '• When your friend opens the link, the Co-op Lobby opens automatically. If you set a PIN, tell them privately so they enter it and click JOIN ROOM.',
+      '• Once they appear in your Party Roster (2P+), ENTER OPEN WORLD unlocks — click it to launch everyone into Open World together!',
     ]);
-    addHelpCard('3. INSTANT TEST WITHOUT A SERVER', [
-      '• 2 Browser Tabs on 1 PC: Open the game in two tabs, enter the same Room ID in both, and click JOIN LOCAL ROOM.',
-      '• Offline Companions: Click +1 SIM ALLY in ROOM & PARTY to add AI phantom allies immediately (works everywhere, including Vercel).',
+    addHelpCard('3. OPTIONAL PRIVATE SERVER (LAN / SELF-HOSTED)', [
+      '• Want your own relay server instead of the built-in cloud relay? Run "npm run server" (this PC) or "npm run server:lan" (same Wi-Fi).',
+      '• Open PRIVATE WS SERVER / SAME-PC TAB, enter your ws:// or wss:// URL, and click HOST WS / JOIN WS.',
     ]);
-    addHelpCard('4. PLAYING TOGETHER IN THE WORLD', [
-      '• Party members appear as phantom avatars with cyan beacons in the world and on World Map [N].',
-      '• Coordinate boss fights or exploration anytime using the Party Chat box.',
+    addHelpCard('4. COMPANIONS & IN-WORLD SYNC', [
+      '• You can also add AI allies anytime with +1 SIM ALLY in solo or multiplayer.',
+      '• Allies show cyan beacons in the world and on World Map [N], and Party Chat syncs live between all members.',
     ]);
     const helpBackRow = el('div', 'ab-coop-acts', null, this.helpPane);
     const goRoomBtn = button(helpBackRow, 'primary', 'GO TO ROOM & INVITE ›', () => this.setTab('play'));
@@ -230,8 +330,9 @@ export class CoopPanel {
 
   _inviteLink() {
     const room = this.roomIn?.value || 'sanctum_1';
-    const ws = this.wsIn?.value?.trim() || this.game?.coop?.wsUrl || this.game?.coop?.defaultWsUrl?.() || '';
-    return this.game?.coop?.buildInviteUrl?.(room, ws) ?? '';
+    const ws = this.game?.coop?.transport === 'ws' ? (this.wsIn?.value?.trim() || this.game?.coop?.wsUrl || '') : '';
+    const locked = !!this.pinIn?.value?.trim() || !!this.game?.coop?.pinProtected;
+    return this.game?.coop?.buildInviteUrl?.(room, ws, { pinProtected: locked }) ?? '';
   }
 
   refresh() {
@@ -240,18 +341,73 @@ export class CoopPanel {
       this.scaleEl.textContent = 'Co-op subsystem unavailable.';
       return;
     }
+    if (c.roomId && this.roomIn && document.activeElement !== this.roomIn) {
+      this.roomIn.value = c.roomId;
+    }
+    if (this.waitGateCb) {
+      this.waitGateCb.checked = c.waitForPlayers !== false;
+    }
     if (this.inviteEl) {
       this.inviteEl.textContent = `INVITE LINK: ${this._inviteLink()}`;
     }
+
+    // PIN Prompt / Rejection Alert Banner
+    if (this.pinPromptEl) {
+      let note = '';
+      let isErr = false;
+      if (c.authStatus === 'rejected') {
+        note = `ACCESS DENIED: ${c.authError || 'Incorrect Room PIN / Password'}. Enter the right PIN above and click JOIN ROOM.`;
+        isErr = true;
+      } else if (c.authStatus === 'needs_pin') {
+        note = `ROOM '${c.roomId || 'sanctum_1'}' IS PIN LOCKED — enter the Room PIN / Password above and click JOIN ROOM.`;
+      } else if (c.authStatus === 'pending' && c.connected) {
+        note = `Waiting for Host to verify join request for '${c.roomId}'...`;
+      }
+      this.pinPromptEl.textContent = note;
+      this.pinPromptEl.classList.toggle('on', !!note);
+      this.pinPromptEl.classList.toggle('err', isErr);
+    }
+
     const count = c.players?.length ?? 1;
-    const mode = c.transport === 'ws' ? `ONLINE WS (${c.roomId || 'realm'})` : c.transport === 'broadcast' ? `LOCAL ROOM (${c.roomId || 'sanctum_1'})` : 'SOLO';
-    this.scaleEl.textContent = `MODE: ${mode}  |  PARTY: ${count}P`;
+    const mode = c.transport === 'ws'
+      ? `PRIVATE WS (${c.roomId || 'realm'})`
+      : c.transport === 'cloud'
+        ? `CLOUD ROOM (${c.roomId || 'sanctum_1'})`
+        : c.transport === 'broadcast'
+          ? `LOCAL ROOM (${c.roomId || 'sanctum_1'})`
+          : 'SOLO';
+    const roleTag = c.connected ? (c.isHost ? 'HOST' : 'GUEST') : 'IDLE';
+    const lockTag = c.pinProtected ? 'PIN LOCKED' : 'OPEN';
+    this.scaleEl.textContent = `MODE: ${mode}  |  ${roleTag}  |  ${lockTag}  |  PARTY: ${count}P`;
 
     this.rosterEl.textContent = '';
     for (const p of c.players) {
-      const tag = p.local ? '[YOU]' : p.simBot ? '[SIM ALLY]' : '[PEER]';
+      const tag = p.local ? (c.isHost ? '[HOST·YOU]' : '[YOU]') : p.isHost ? '[HOST]' : p.simBot ? '[SIM ALLY]' : '[PEER]';
       const hp = `${Math.round(p.hp ?? 160)}/${Math.round(p.maxHp ?? 160)} HP`;
       el('div', 'ab-coop-member', `${tag} ${p.name} · ${hp}`, this.rosterEl);
+    }
+
+    // Open World Gate Button State
+    if (this.launchBtn) {
+      const allowed = c.canEnterOpenWorld?.() !== false;
+      this.launchBtn.disabled = !allowed;
+      this.launchBtn.classList.toggle('primary', allowed);
+      this.launchBtn.classList.toggle('locked', !allowed);
+      if (!c.connected) {
+        this.launchBtn.textContent = 'ENTER OPEN WORLD (SOLO) ›';
+      } else if (c.isHost) {
+        this.launchBtn.textContent = allowed
+          ? `ENTER OPEN WORLD (${count}P READY) ›`
+          : `WAITING FOR FRIEND TO JOIN ROOM (${count}P / 2P+ REQUIRED)`;
+      } else if (c.authStatus === 'needs_pin' || c.authStatus === 'rejected') {
+        this.launchBtn.textContent = 'ENTER PIN ABOVE & CLICK JOIN ROOM';
+      } else if (c.authStatus !== 'accepted') {
+        this.launchBtn.textContent = 'CONNECTING TO ROOM...';
+      } else {
+        this.launchBtn.textContent = allowed
+          ? `JOIN HOST IN OPEN WORLD (${count}P) ›`
+          : `WAITING FOR HOST TO START OPEN WORLD (${count}P IN ROOM)...`;
+      }
     }
 
     this.lbEl.textContent = '';

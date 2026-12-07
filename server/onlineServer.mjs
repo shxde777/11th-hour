@@ -157,8 +157,19 @@ export function createOnlineServer({ port = 8787, host = null, lan = false, data
       mounted: c.mounted,
       outfit: c.outfit,
     }));
+    if (room.hostId && !room.clients.has(room.hostId)) {
+      room.hostId = players[0]?.id ?? null;
+    }
     const scaling = computeCoopDifficulty(players.length);
-    broadcastRoom(roomId, { type: 'room:state', roomId, players, scaling });
+    broadcastRoom(roomId, {
+      type: 'room:state',
+      roomId,
+      hostId: room.hostId ?? null,
+      pinProtected: !!room.pinHash,
+      worldStarted: !!room.worldStarted,
+      players,
+      scaling,
+    });
   };
 
   const leaveRoom = (client) => {
@@ -280,16 +291,40 @@ export function createOnlineServer({ port = 8787, host = null, lan = false, data
         if (msg.type === 'room:join') {
           leaveRoom(client);
           const roomId = String(msg.roomId || 'public_realm').slice(0, 24);
+          const reqPinHash = String(msg.pinHash || '').slice(0, 64);
+          let room = rooms.get(roomId);
+          if (!room) {
+            room = {
+              id: roomId,
+              hostId: client.id,
+              pinHash: msg.createRoom ? reqPinHash : reqPinHash,
+              worldStarted: !!msg.worldStarted,
+              clients: new Map(),
+            };
+            rooms.set(roomId, room);
+          } else if (room.pinHash && reqPinHash !== room.pinHash) {
+            sendWs(socket, {
+              type: 'room:rejected',
+              targetId: client.id,
+              roomId,
+              pinProtected: true,
+              reason: reqPinHash ? 'Incorrect Room PIN / Password' : 'Room PIN / Password required',
+            });
+            continue;
+          }
           client.name = String(msg.name || client.name).slice(0, 24);
           client.levelId = String(msg.levelId || 'openworld').slice(0, 24);
           client.outfit = String(msg.outfit || 'black').slice(0, 24);
           client.roomId = roomId;
-          let room = rooms.get(roomId);
-          if (!room) {
-            room = { id: roomId, clients: new Map() };
-            rooms.set(roomId, room);
-          }
           room.clients.set(client.id, client);
+          sendWs(socket, {
+            type: 'room:accepted',
+            targetId: client.id,
+            roomId,
+            hostId: room.hostId,
+            pinProtected: !!room.pinHash,
+            worldStarted: !!room.worldStarted,
+          });
           broadcastRoom(roomId, {
             type: 'chat',
             channel: 'system',
@@ -298,6 +333,18 @@ export function createOnlineServer({ port = 8787, host = null, lan = false, data
             at: Date.now(),
           });
           emitRoomState(roomId);
+        } else if (msg.type === 'room:launch' && client.roomId) {
+          const room = rooms.get(client.roomId);
+          if (room && (!room.hostId || room.hostId === client.id)) {
+            room.worldStarted = true;
+            broadcastRoom(client.roomId, {
+              type: 'room:launch',
+              roomId: client.roomId,
+              levelId: String(msg.levelId || 'openworld').slice(0, 24),
+              hostId: client.id,
+            });
+            emitRoomState(client.roomId);
+          }
         } else if (msg.type === 'room:leave') {
           leaveRoom(client);
         } else if (msg.type === 'player:sync' && client.roomId) {

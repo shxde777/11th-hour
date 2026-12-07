@@ -580,12 +580,15 @@ async function boot() {
   wireDeviceHaptics(game);
   game.crash.attachGlobalListeners();
   game.flow = new GameFlow(game);
+  game.coop?.handlePostHudInit?.();
   game.lab = new Lab(game);
   // Seed Prefs audio/shake from SaveStore if saved, then apply prefs live on every change
   if (Number.isFinite(game.settings.musicVol) && game.prefs.values.music === 1 && game.settings.musicVol !== 1) game.prefs.set('music', Math.round(game.settings.musicVol * 10) / 10);
   if (Number.isFinite(game.settings.sfxVol) && game.prefs.values.sfx === 1 && game.settings.sfxVol !== 1) game.prefs.set('sfx', Math.round(game.settings.sfxVol * 10) / 10);
   if (Number.isFinite(game.settings.shakeScale) && game.prefs.values.shake === 1 && game.settings.shakeScale !== 1) game.prefs.set('shake', game.settings.shakeScale);
   applyPrefs(game);
+  game.audio.setMusicVolume(game.settings.musicVol);
+  game.audio.setSfxVolume(game.settings.sfxVol);
   game.prefs.onChange((changedId) => {
     applyPrefs(game);
     if (changedId === 'music' || changedId === null) {

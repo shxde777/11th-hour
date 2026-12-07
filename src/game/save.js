@@ -33,6 +33,11 @@ const clamp01 = (v, fallback) => {
   return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : fallback;
 };
 
+const clampRange = (v, min, max, fallback) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+};
+
 const maxQualityIndex = () => Math.max(0, (CONFIG.quality?.length ?? 3) - 1);
 
 /** Fresh default user preferences. */
@@ -76,7 +81,7 @@ export function sanitizeSettings(raw, base = defaultSettings()) {
     autoQuality: typeof raw.autoQuality === 'boolean' ? raw.autoQuality : d.autoQuality,
     fpsCap,
     muted: typeof raw.muted === 'boolean' ? raw.muted : d.muted,
-    musicVol: clamp01(musicRaw, d.musicVol),
+    musicVol: clampRange(musicRaw, 0, 2, d.musicVol),
     sfxVol: clamp01(sfxRaw, d.sfxVol),
     inGameMusic: typeof raw.inGameMusic === 'boolean' ? raw.inGameMusic : d.inGameMusic,
     menuMusic: typeof raw.menuMusic === 'boolean' ? raw.menuMusic : d.menuMusic,

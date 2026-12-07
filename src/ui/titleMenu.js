@@ -254,6 +254,12 @@ export class TitleMenu {
   }
 
   _startFromHome() {
+    const coop = this.stage?.game?.coop;
+    if (coop && typeof coop.canEnterOpenWorld === 'function' && !coop.canEnterOpenWorld()) {
+      coop.pushChat?.('SERVER', 'Waiting for another player to join your Co-op room before entering Open World.', 'warn');
+      this.stage?.game?.hud?.coopUi?.open?.('play');
+      return;
+    }
     this.openDevicePrompt?.(false);
     this._closeModals();
     if (this.current === 'openworld') {

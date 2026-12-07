@@ -395,7 +395,7 @@ export class GameFlow {
   setMusicVolume(v) {
     const g = this.game;
     const n = finite(Number(v), g.audio?.musicVol ?? 1);
-    const val = g.audio?.setMusicVolume ? g.audio.setMusicVolume(n) : clamp(n, 0, 1);
+    const val = g.audio?.setMusicVolume ? g.audio.setMusicVolume(n) : clamp(n, 0, 2);
     if (g.settings) g.settings.musicVol = val;
     g?.save?.saveSettings?.({ musicVol: val });
     return val;

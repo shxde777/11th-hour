@@ -526,7 +526,7 @@ export class AudioEngine {
    *  buses, so the pause duck and the dips on the buses keep working under them. */
   setMix(music, sfx) {
     const M = this.mixLevels;
-    M.music = clamp(num(music, M.music), 0, 1);
+    M.music = clamp(num(music, M.music), 0, 2);
     M.sfx = clamp(num(sfx, M.sfx), 0, 1);
     this._syncIntro();
     if (!this.ctx) return;
@@ -545,7 +545,7 @@ export class AudioEngine {
   }
 
   setMusicVolume(v) {
-    this.setMix(clamp(num(v, this.mixLevels.music), 0, 1), this.mixLevels.sfx);
+    this.setMix(clamp(num(v, this.mixLevels.music), 0, 2), this.mixLevels.sfx);
     return this.mixLevels.music;
   }
 

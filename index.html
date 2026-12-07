@@ -255,7 +255,7 @@ html { background: #04060a; }
     try { s = JSON.parse(localStorage.getItem('gcd.settings.v1') || '{}') || {}; } catch (e) {}
     var isLabOrRush = /[?&](rush|lab)\b/i.test(String(location.search || ''));
     var active = !isLabOrRush && s.menuMusic !== false && !s.muted;
-    var curVol = Math.min(1, Math.max(0, Number(s.musicVol !== undefined ? s.musicVol : 1) || 0)) * 0.45;
+    var curVol = Math.min(1, Math.max(0, Number(s.musicVol !== undefined ? s.musicVol : 1) || 0) * 0.5);
     var idx = 0, el = null, unlocked = false, blocked = false;
     function ensureAudio() {
       if (el || typeof Audio !== 'function') return el;
@@ -304,7 +304,7 @@ html { background: #04060a; }
       get trackIndex() { return idx; },
       setActive: function (on, mixMusic, muted) {
         if (typeof mixMusic === 'number' && isFinite(mixMusic)) {
-          curVol = Math.min(1, Math.max(0, mixMusic)) * 0.45;
+          curVol = Math.min(1, Math.max(0, mixMusic) * 0.5);
         }
         var next = !!on && !muted && curVol > 0.001;
         if (el) el.volume = curVol;

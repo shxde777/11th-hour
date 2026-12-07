@@ -11,7 +11,7 @@ import { button, el } from './dom.js';
 const RESET_CONFIRM = 3;
 const SHAKE_CYCLE = [1, 0.5, 0];
 
-const pct = (v) => `${Math.round(Math.min(1, Math.max(0, Number(v) || 0)) * 100)}%`;
+const pct = (v) => `${Math.round(Math.min(2, Math.max(0, Number(v) || 0)) * 100)}%`;
 
 export class SettingsPanel {
   constructor(game, parent) {
@@ -99,7 +99,7 @@ export class SettingsPanel {
   }
 
   _buildRows() {
-    const addRow = (id, label, onClick, tab = 'basic', cls = '') => {
+    const addRow = (id, label, onClick, tab = 'basic', cls = '', steppers = false) => {
       const host = tab === 'gameplay' ? this.gameplayPane : this.basicPane;
       const btn = button(host, `ab-remap-row${cls ? ` ${cls}` : ''}`, () => {
         this._disarmReset();
@@ -108,14 +108,34 @@ export class SettingsPanel {
       });
       btn.dataset.setting = id;
       el('span', 'n', label, btn);
+      if (steppers) {
+        const wrap = el('span', 'ab-vol-ctrl', null, btn);
+        const dec = el('span', 'ab-vol-btn', '−', wrap);
+        dec.dataset.volStep = `${id}:-1`;
+        dec.title = 'Decrease volume';
+        dec.addEventListener?.('click', (e) => {
+          e?.stopPropagation?.();
+          this.stepValue(id, -1);
+        });
+        const v = el('span', 'v', '', wrap);
+        const inc = el('span', 'ab-vol-btn', '+', wrap);
+        inc.dataset.volStep = `${id}:1`;
+        inc.title = 'Increase volume';
+        inc.addEventListener?.('click', (e) => {
+          e?.stopPropagation?.();
+          this.stepValue(id, 1);
+        });
+        this.rows.push({ id, btn, v, dec, inc, tab });
+        return;
+      }
       const v = el('span', 'v', '', btn);
       this.rows.push({ id, btn, v, tab });
     };
 
-    // Tab 1: Essentials (clean, concise 7-item default screen; preserves [0]=sound, [1]=musicVol, [2]=sfxVol)
+    // Tab 1: Essentials (clean, concise default screen; preserves [0]=sound, [1]=musicVol, [2]=sfxVol)
     addRow('sound', 'SOUND', () => this.game.flow?.toggleMute?.(), 'basic');
-    addRow('musicVol', 'MUSIC VOLUME', () => this._cycleVol('musicVol'), 'basic');
-    addRow('sfxVol', 'SFX VOLUME', () => this._cycleVol('sfxVol'), 'basic');
+    addRow('musicVol', 'MUSIC VOLUME', () => this._cycleVol('musicVol', 1), 'basic', '', true);
+    addRow('sfxVol', 'SFX VOLUME', () => this._cycleVol('sfxVol', 1), 'basic', '', true);
     addRow('inGameMusic', 'IN-GAME MUSIC', () => this.game.flow?.toggleInGameMusic?.(), 'basic');
     addRow('menuMusic', 'MENU INTRO SONG', () => this.game.flow?.toggleMenuMusic?.(), 'basic');
     addRow('quality', 'GRAPHICS QUALITY', () => this.game.flow?.cycleQuality?.(), 'basic');
@@ -199,7 +219,7 @@ export class SettingsPanel {
     this._disarmReset();
     if (id === 'musicVol') {
       const cur = Math.round((g.audio?.musicVol ?? g.settings?.musicVol ?? 1) * 10);
-      const next = Math.min(10, Math.max(0, cur + step)) / 10;
+      const next = Math.min(20, Math.max(0, cur + step)) / 10;
       g.flow?.setMusicVolume?.(next);
       this.refresh();
       return true;
@@ -271,12 +291,14 @@ export class SettingsPanel {
     a.setReverb(modes[((i < 0 ? 0 : i) + (dir < 0 ? -1 : 1) + modes.length) % modes.length]);
   }
 
-  _cycleVol(key) {
+  _cycleVol(key, dir = 1) {
     const g = this.game;
-    const cur = key === 'musicVol' ? (g.audio?.musicVol ?? g.settings?.musicVol ?? 1) : (g.audio?.sfxVol ?? g.settings?.sfxVol ?? 1);
+    const isMusic = key === 'musicVol';
+    const maxStep = isMusic ? 20 : 10;
+    const cur = isMusic ? (g.audio?.musicVol ?? g.settings?.musicVol ?? 1) : (g.audio?.sfxVol ?? g.settings?.sfxVol ?? 1);
     const step10 = Math.round(cur * 10);
-    const next = (step10 <= 0 ? 10 : step10 - 1) / 10;
-    if (key === 'musicVol') g.flow?.setMusicVolume?.(next);
+    const next = (dir < 0 ? (step10 <= 0 ? maxStep : step10 - 1) : (step10 >= maxStep ? 0 : step10 + 1)) / 10;
+    if (isMusic) g.flow?.setMusicVolume?.(next);
     else g.flow?.setSfxVolume?.(next);
   }
 
@@ -427,8 +449,8 @@ export class SettingsPanel {
     const P = g.prefs;
     const vals = {
       sound: muted ? 'MUTED' : 'ON',
-      musicVol: `< ${pct(mVol)} >`,
-      sfxVol: `< ${pct(sVol)} >`,
+      musicVol: `${pct(mVol)}`,
+      sfxVol: `${pct(sVol)}`,
       inGameMusic: (g.settings?.inGameMusic ?? g.audio?.inGameMusic) ? 'ON' : 'OFF',
       menuMusic: (g.settings?.menuMusic ?? g.audio?.menuMusic) !== false ? 'ON' : 'OFF',
       quality: q,

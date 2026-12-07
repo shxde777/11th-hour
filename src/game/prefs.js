@@ -9,11 +9,12 @@ const storeKey = 'gcd.prefs.v1'; // (lower case: the glyph check reads UPPER_CAS
 
 const pct = (v) => `${Math.round(v * 100)}%`;
 const levels = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
+const musicLevels = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2];
 
 /** id, label, steps (the values in order), names (their labels), def (the default), group. */
 export const PREF_DEFS = [
   { id: 'master', group: 'SOUND', label: 'master volume', steps: levels, names: levels.map(pct), def: 0.8 },
-  { id: 'music', group: 'SOUND', label: 'music', steps: levels, names: levels.map(pct), def: 1 },
+  { id: 'music', group: 'SOUND', label: 'music', steps: musicLevels, names: musicLevels.map(pct), def: 1 },
   { id: 'sfx', group: 'SOUND', label: 'effects', steps: levels, names: levels.map(pct), def: 1 },
   { id: 'shake', group: 'VIEW', label: 'screen shake', steps: [0, 0.5, 1], names: ['OFF', 'HALF', 'FULL'], def: 1 },
   { id: 'flash', group: 'VIEW', label: 'flashes', steps: [1, 0.4, 0], names: ['FULL', 'REDUCED', 'OFF'], def: 1 },

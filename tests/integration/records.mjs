@@ -1246,6 +1246,11 @@ SCENARIOS.settingsUi = async () => {
   findRow('menuMusic').click();
   settingsUi.stepValue('musicVol', -1);
   assert(Math.abs(aud.musicVol - 0.9) < 1e-6 && Math.abs(sv.loadSettings().musicVol - 0.9) < 1e-6, 'MUSIC VOLUME step down lowers musicVol to 90% and persists');
+  const mRow = settingsUi.rows.find((r) => r.id === 'musicVol');
+  for (let i = 0; i < 11; i++) mRow.inc?.click?.();
+  assert(Math.abs(aud.musicVol - 2.0) < 1e-6 && Math.abs(sv.loadSettings().musicVol - 2.0) < 2e-6 && mRow.v.textContent === '200%', 'MUSIC VOLUME + button boosts up to 200% cleanly');
+  for (let i = 0; i < 11; i++) mRow.dec?.click?.();
+  assert(Math.abs(aud.musicVol - 0.9) < 1e-6 && mRow.v.textContent === '90%', 'MUSIC VOLUME - button lowers volume back cleanly');
   settingsUi.stepValue('sfxVol', -1);
   assert(Math.abs(aud.sfxVol - 0.9) < 1e-6 && Math.abs(sv.loadSettings().sfxVol - 0.9) < 1e-6, 'SFX VOLUME step down lowers sfxVol to 90% and persists');
   findRow('shakeScale').click();
@@ -4877,6 +4882,30 @@ SCENARIOS.roadmapAndCoop = async () => {
   wsA.close();
   wsB.close();
   await new Promise((r) => setTimeout(r, 40));
+  const { hashPin } = await imp('src/net/cloudRelay.js');
+  const wsPinA = await connectWsClient();
+  const wsPinBad = await connectWsClient();
+  const wsPinGood = await connectWsClient();
+  wsPinA.sendJson({ type: 'room:join', roomId: 'pin_room', name: 'Host', createRoom: true, pinHash: hashPin('pin_room', '4455') });
+  await new Promise((r) => setTimeout(r, 60));
+  wsPinBad.sendJson({ type: 'room:join', roomId: 'pin_room', name: 'Intruder', pinHash: hashPin('pin_room', '0000') });
+  await new Promise((r) => setTimeout(r, 60));
+  const rejectedBad = wsPinBad.msgs.find((m) => m.type === 'room:rejected');
+  wsPinGood.sendJson({ type: 'room:join', roomId: 'pin_room', name: 'Friend', pinHash: hashPin('pin_room', '4455') });
+  await new Promise((r) => setTimeout(r, 60));
+  const acceptedGood = wsPinGood.msgs.find((m) => m.type === 'room:accepted');
+  const pinState = [...wsPinGood.msgs].reverse().find((m) => m.type === 'room:state');
+  wsPinA.sendJson({ type: 'room:launch', levelId: 'openworld' });
+  await new Promise((r) => setTimeout(r, 60));
+  const launchedGood = wsPinGood.msgs.find((m) => m.type === 'room:launch' && m.levelId === 'openworld');
+  assert(
+    !!rejectedBad?.pinProtected && !!acceptedGood && pinState?.players?.length === 2 && !!launchedGood,
+    'Online Server enforces Room PIN (rejects wrong PIN, accepts valid PIN for 2P) and broadcasts room:launch',
+  );
+  wsPinA.close();
+  wsPinBad.close();
+  wsPinGood.close();
+  await new Promise((r) => setTimeout(r, 40));
   await srv.stop();
   try { fs.unlinkSync(tmpLb); } catch {}
 
@@ -4912,9 +4941,10 @@ SCENARIOS.roadmapAndCoop = async () => {
     coopUi.on
       && coopUi.scaleEl.textContent.includes('3P')
       && !/×\d+\.\d+|ECHOES|POSTURE|DAMAGE|CADENCE/i.test(coopUi.scaleEl.textContent)
-      && !!coopUi.inviteEl?.textContent?.includes('coopWs=')
+      && !!coopUi.inviteEl?.textContent?.includes('coopMode=cloud')
+      && invUrl.includes('coopWs=')
       && invUrl.includes('room=citadel_test'),
-    'CoopPanel hides co-op scaling stats/bonuses while showing live 3P party status & invite link',
+    'CoopPanel hides co-op scaling stats/bonuses while showing live 3P party status & cross-site invite link',
   );
   coopUi.tabHelpBtn.click();
   assert(
@@ -4935,6 +4965,35 @@ SCENARIOS.roadmapAndCoop = async () => {
   coopMock.coop.removeSimAlly();
   assert(coopMock.dragon.maxHp === 1000 && coopMock.coop.remote.peers.size === 0,
     'Removing Co-op allies cleanly restores solo 1P boss HP baseline');
+
+  // Host Open World Gate + PIN verification across CoopManager & CoopPanel
+  coopMock.coop.joinLocalRoom('vault_77', { host: true, pin: '9988', waitForPlayers: true });
+  coopUi.refresh();
+  const lockedUrl = coopMock.coop.buildInviteUrl('vault_77');
+  assert(
+    coopMock.coop.pinProtected === true
+      && !coopMock.coop.canEnterOpenWorld()
+      && coopUi.launchBtn.disabled === true
+      && lockedUrl.includes('pinreq=1')
+      && !lockedUrl.includes('9988'),
+    'Host Room Gate locks ENTER OPEN WORLD until another player joins & hides secret PIN from invite URL',
+  );
+  let sentMsgs = [];
+  const origEmit = coopMock.coop._emitRaw.bind(coopMock.coop);
+  coopMock.coop._emitRaw = (pkt) => { sentMsgs.push(pkt); origEmit(pkt); };
+  coopMock.coop._handleMessage({ type: 'room:joinReq', id: 'g_bad', roomId: 'vault_77', name: 'Bad', pinHash: hashPin('vault_77', '0000') });
+  assert(
+    sentMsgs.some((m) => m.type === 'room:rejected' && m.targetId === 'g_bad') && coopMock.coop.players.length === 1 && !coopMock.coop.canEnterOpenWorld(),
+    'Host rejects wrong PIN join attempt and keeps Open World gate locked at 1P',
+  );
+  coopMock.coop._handleMessage({ type: 'room:joinReq', id: 'g_ok', roomId: 'vault_77', name: 'AllyP2', pinHash: hashPin('vault_77', '9988') });
+  assert(
+    sentMsgs.some((m) => m.type === 'room:accepted' && m.targetId === 'g_ok')
+      && coopMock.coop.players.length === 2
+      && coopMock.coop.canEnterOpenWorld() === true
+      && coopUi.launchBtn.disabled === false,
+    'Accepted 2nd player unlocks Host ENTER OPEN WORLD gate (2P ready)',
+  );
   coopMock.coop.dispose();
 
   // 4. Open World Day/Night, Dynamic Weather, Red Eclipse World Event & 11/11 Epilogue + Duelists

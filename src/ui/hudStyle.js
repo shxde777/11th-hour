@@ -1046,6 +1046,15 @@ html.gcd-pad .kb-only, html.gcd-pad .tp-only { display: none !important; }
 .ab-settings-pane { display: none; }
 .ab-settings-pane.on { display: block; }
 .ab-settings-save { margin-top: 6px; flex-wrap: wrap; }
+.ab-vol-ctrl { display: inline-flex; align-items: center; gap: 6px; }
+.ab-vol-ctrl .v { min-width: 40px; text-align: center; }
+.ab-vol-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 18px; border: 1px solid rgba(207, 214, 230, 0.25);
+  background: rgba(207, 214, 230, 0.08); color: var(--ab-ink); font-weight: 700;
+  cursor: pointer; user-select: none;
+}
+.ab-vol-btn:hover { border-color: var(--ab-ember); color: #fff; background: rgba(255, 138, 61, 0.2); }
 .ab-settings-tray { display: none; margin-top: 8px; text-align: left; }
 .ab-settings-tray.on { display: block; }
 .ab-settings-io { width: 100%; box-sizing: border-box; min-height: 88px; resize: vertical; background: rgba(4, 6, 10, 0.9); color: var(--ab-ink); border: 1px solid rgba(207, 214, 230, 0.2); padding: 7px 9px; font: 10.5px/1.4 'Cascadia Mono', Consolas, monospace; outline: none; }
@@ -1536,6 +1545,24 @@ body.wc-open .ab-sbx-toggle, body.wc-open .ab-sbx.on, body.wc-open .ab-tr { disp
   border: 1px solid rgba(207, 214, 230, 0.25); padding: 4px 8px; font: 11px/1.3 'Cascadia Mono', Consolas, monospace; outline: none;
 }
 .ab-coop-in:focus { border-color: #7dd3fc; }
+.ab-coop-pinrow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 560px) { .ab-coop-pinrow { grid-template-columns: 1fr; } }
+.ab-coop-chk {
+  display: flex; align-items: center; gap: 7px; font-size: 9.5px; letter-spacing: 0.08em;
+  color: var(--ab-ink); cursor: pointer; user-select: none;
+}
+.ab-coop-chk input { accent-color: #ff8a3d; cursor: pointer; }
+.ab-coop-pinprompt {
+  display: none; padding: 6px 9px; font-size: 10px; line-height: 1.4;
+  background: rgba(56, 36, 12, 0.72); border: 1px solid rgba(255, 138, 61, 0.55); color: #ffd7b3;
+}
+.ab-coop-pinprompt.on { display: block; }
+.ab-coop-pinprompt.err { background: rgba(68, 16, 18, 0.78); border-color: #f87171; color: #fecaca; }
+.ab-coop-advbtn { align-self: flex-start; font-size: 9px !important; color: var(--ab-dim) !important; }
+.ab-coop-adv { display: none; }
+.ab-coop-adv.on { display: block; }
+.ab-coop-launch { width: 100% !important; justify-content: center; margin-top: 2px !important; font-weight: 700; }
+.ab-coop-launch.locked { opacity: 0.62; cursor: not-allowed; color: #fcd34d !important; border-color: rgba(252, 211, 77, 0.35) !important; }
 .ab-coop-lbl { font-size: 9.5px; letter-spacing: 0.15em; color: var(--ab-gold); font-weight: 700; }
 .ab-coop-sec { border-top: 1px solid var(--ab-line); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
 .ab-coop-sectop { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }

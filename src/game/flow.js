@@ -259,8 +259,11 @@ export class GameFlow {
     game.state = 'title';
     game.timeScale = 1;
     // a boss rush page skips the title: its fight starts at once (game/rush.js); so does a page the
-    // stage picker travelled to (game.arrived, ui/bootLoader.js travelArrived)
-    this.autoBegin = !!game.arrived && !this.recorder.inRush;
+    // stage picker travelled to (game.arrived, ui/bootLoader.js travelArrived), or any Lab / Training
+    // URL (?lab, ?training, ?stage=lab) so stage/boss switches never land behind the Home screen.
+    const qs = typeof globalThis.location?.search === 'string' ? globalThis.location.search : '';
+    const labAuto = /[?&](lab|training|stage=lab)\b/i.test(qs);
+    this.autoBegin = (!!game.arrived || labAuto) && !this.recorder.inRush;
     if (!this.recorder.inRush && !this.autoBegin) game.hud?.showTitle?.();
   }
 

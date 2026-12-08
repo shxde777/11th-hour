@@ -3850,21 +3850,24 @@ SCENARIOS.roadmapFeatures = async () => {
   const homeUiRoot = el('div');
   const homePicks = [];
   let homeBegun = 0;
-  const homeStage = { levels: LEVELS.map((L) => ({ id: L.id, name: L.name, sub: L.sub, boss: L.boss })), current: 'testing', pick(id) { homePicks.push(id); }, begin() { homeBegun++; } };
+  let homeLabs = 0;
+  const homeStage = { levels: LEVELS.map((L) => ({ id: L.id, name: L.name, sub: L.sub, boss: L.boss })), current: 'testing', pick(id) { homePicks.push(id); }, openLab() { homeLabs++; }, begin() { homeBegun++; } };
   const T_home = new TitleScreen(homeUiRoot, true, homeStage, { open() {}, unseenCount: () => 2, onChange() {}, on: false }, { bestFor: () => null, startRush() {} }, null);
   const homeText = homeUiRoot.textContent;
-  assert(T_home.menuLook === 'home' && T_home.navButtons.length === 6 && T_home.stageButtons.length === LEVELS.length + 1 && !!T_home.testingButton && T_home.testingButton.dataset.level === 'testing',
-    'Home page builds 6 vertical navigation buttons including TESTING and preserves stageButtons & testingButton');
+  assert(T_home.menuLook === 'home' && T_home.navButtons.length === 7 && T_home.stageButtons.length === LEVELS.length + 1 && !!T_home.testingButton && T_home.testingButton.dataset.level === 'testing' && !!T_home.labButton && T_home.labButton.dataset.level === 'lab',
+    'Home page builds 7 vertical navigation buttons including TESTING & LAB and preserves stageButtons & buttons');
   assert(!/PRESS ANY|TAP TO BEGIN/i.test(homeText), 'Home page removes press-anything / tap-to-begin prompts');
-  // Any key / Enter must not start/redirect from Home Page; only explicit START / TESTING button clicks redirect
+  // Any key / Enter must not start/redirect from Home Page; only explicit START / TESTING / LAB button clicks redirect
   const { fireWin } = await import('./shim.mjs');
   fireWin('keydown', { code: 'Enter' });
-  assert(homePicks.length === 0 && homeBegun === 0, 'Home Page Enter key does not launch Open World or Testing Grounds');
+  assert(homePicks.length === 0 && homeBegun === 0 && homeLabs === 0, 'Home Page Enter key does not launch Open World, Testing Grounds, or Lab');
   T_home.testingButton.click();
   assert(homeBegun === 1 && homePicks.length === 0, 'Clicking TESTING button while on testing enters Testing Grounds without redirecting to openworld');
+  T_home.labButton.click();
+  assert(homeLabs === 1, 'Clicking LAB button on Home Page launches Training Lab cleanly');
   T_home.menu.startButton.click();
   assert(homePicks.length === 1 && homePicks[0] === 'openworld', 'Clicking START button on Home Page redirects explicitly to Open World');
-  // GameFlow with menuLook === 'home' ignores arbitrary keys/clicks in _title(), only begins via beginFromTitle()
+  // GameFlow with menuLook === 'home' ignores arbitrary keys/clicks in _title(), only begins via beginFromTitle(), unless URL has ?lab/?training/?stage=lab
   const Ghome = buildGame();
   Ghome.game.hud.titleUi = T_home;
   Ghome.tick(0.7);
@@ -3873,6 +3876,19 @@ SCENARIOS.roadmapFeatures = async () => {
   Ghome.tick(1 / 60);
   assert(Ghome.game.state === 'title', 'Home Page ignores press-any-key and background clicks in GameFlow');
   assert(Ghome.game.flow.beginFromTitle() === true && Ghome.game.state === 'explore', 'Home Page still enters explore cleanly when beginFromTitle() is invoked by START/TESTING button');
+  {
+    const hadLoc = 'location' in globalThis, prevLoc = globalThis.location;
+    try {
+      globalThis.location = { search: '?lab=&training&level=ash', href: 'http://localhost/?lab=&training&level=ash' };
+      const Glab = buildGame();
+      Glab.game.hud.titleUi = T_home;
+      Glab.tick(1 / 60);
+      assert(Glab.game.state === 'explore', '?lab=&training&level=ash skips Home Page blocker and enters playable stage directly');
+    } finally {
+      if (hadLoc) globalThis.location = prevLoc;
+      else delete globalThis.location;
+    }
+  }
   T_home.menu.loadModal(true, 'map');
   assert(T_home.menu.loadOn && T_home.holdsStart(), 'Load Game modal holds start while open');
   T_home.menu.aboutModal(true);

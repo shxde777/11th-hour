@@ -231,7 +231,16 @@ async function boot() {
     arrived: travelArrived(level?.id),
     pickLevel(id, { begin = true } = {}) {
       travelNote(id, getLevel(id)?.name ?? null, begin);
-      location.assign(levelUrl(id, location.href));
+      const next = levelUrl(id, location.href);
+      if (begin === false) {
+        const u = new URL(next);
+        u.searchParams.delete('stage');
+        u.searchParams.delete('lab');
+        u.searchParams.delete('training');
+        location.assign(u.toString());
+        return;
+      }
+      location.assign(next);
     },
     openLab() {
       travelNote(DEFAULT_LEVEL.id, 'Training Room');

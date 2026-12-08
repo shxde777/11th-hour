@@ -101,7 +101,7 @@ export class TitleMenu {
       screen.cinemaButton = null;
       screen.foundryButton = null;
       screen.interchangeButton = null;
-      screen.labButton = this.labButton ?? null;
+      screen.labButton = this.homeLabButton ?? this.labButton ?? null;
       this.select(this.entries[0]?.id ?? 'start', true);
       this.refresh();
 
@@ -169,6 +169,11 @@ export class TitleMenu {
     this.loadButton = loadE.btn;
     const testE = addNav('testing', 'TESTING', () => this._enterTestingFromHome());
     this.testingButton = testE.btn;
+    if (this.stage?.openLab && !STORE_BUILD) {
+      const labE = addNav('lab', 'LAB', () => this.stage.openLab());
+      labE.btn.dataset.level = 'lab';
+      this.homeLabButton = labE.btn;
+    }
     const setE = addNav('settings', 'SETTINGS', () => (this.settings ? this.settings.open() : this.drawer(!this.drawerOn)));
     this.settingsButton = setE.btn;
     const aboutE = addNav('about', 'ABOUT', () => this.aboutModal(!this.aboutOn));

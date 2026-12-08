@@ -1,4 +1,5 @@
 import { el, setText, setClass, button } from './labDom.js';
+import { travelNote } from '../ui/bootLoader.js';
 import { CATEGORIES, ANSWERS } from './training.js';
 import { isTyping, keepKeys, situationHits, shareUrl, copyText, isLocalHost } from './labFind.js';
 
@@ -103,7 +104,7 @@ function urlWith(params) {
     else u.searchParams.set(k, v);
   }
   u.searchParams.set('training', '');
-  return u.toString().replace('training=&', 'training&').replace(/training=$/, 'training');
+  return u.toString().replace(/=(&|$)/g, '$1');
 }
 
 export class TrainingPanel {
@@ -226,19 +227,25 @@ export class TrainingPanel {
           this.refresh();
         }),
       }));
-      // the stage and the boss (page reloads)
+      // the stage and the boss (page reloads, always entering the playable stage cleanly)
       const st = el('div', 'trn-bar', null, root);
       el('span', 'trn-lbl', 'STAGE', st);
       const stage = new URLSearchParams(globalThis.location?.search ?? '').get('stage');
-      const room = this._btn(st, 'Training room', () => globalThis.location?.assign?.(urlWith({ stage: 'lab' })));
+      const goStage = (params, id, name) => {
+        travelNote(id ?? this.game.level?.id ?? 'cinderwood', name ?? null, true);
+        globalThis.location?.assign?.(urlWith(params));
+      };
+      const room = this._btn(st, 'Training room', () => goStage({ stage: 'lab' }, this.game.level?.id, `${this.game.level?.name ?? 'Boss'} · Training Room`));
       room.title = 'this boss in the training room: a cyan measuring grid, rings at 3 / 6 / 9 / 12 m';
       setClass(room, 'on', stage === 'lab');
-      const lv = this._btn(st, 'Level set', () => globalThis.location?.assign?.(urlWith({ stage: null })));
+      const lv = this._btn(st, 'Level set', () => goStage({ stage: null }, this.game.level?.id, this.game.level?.name));
       setClass(lv, 'on', stage !== 'lab');
       const bs = el('div', 'trn-bar', null, root);
       el('span', 'trn-lbl', 'BOSS', bs);
       for (const L of this.game.levels ?? []) {
-        const b = this._btn(bs, L.name.replace(/^The /, '').replace(' Courtyard', '').replace(' Hollow', ''), () => globalThis.location?.assign?.(urlWith({ level: L.id })));
+        const b = this._btn(bs, L.name.replace(/^The /, '').replace(' Courtyard', '').replace(' Hollow', ''), () => {
+          goStage({ level: L.id }, L.id, stage === 'lab' ? `${L.name} · Training Room` : L.name);
+        });
         setClass(b, 'on', L.id === this.game.level?.id);
       }
 

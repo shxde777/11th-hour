@@ -551,14 +551,14 @@ const CSS = `
 .gm-home-nav {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: clamp(6px, 1vh, 9px);
   width: min(334px, 82vw);
   padding-left: 16px;
 }
 .gm .gm-e.gm-hbtn {
   position: relative;
   width: 100%;
-  min-height: 41px;
+  min-height: clamp(36px, 5vh, 41px);
   padding: 0 20px;
   gap: 18px;
   justify-content: flex-start;

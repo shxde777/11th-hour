@@ -989,8 +989,9 @@ export class Lab {
     for (const L of levels) {
       const b = button(grid, L.name, () => {
         if (L.id !== cur) this.game.pickLevel?.(L.id);
+        else if (this.game.state === 'title') this.game.flow?.beginFromTitle?.();
       });
-      b.title = L.id === cur ? 'the level loaded now' : `reload into ${L.name} (?level=${L.id})`;
+      b.title = L.id === cur ? (this.game.state === 'title' ? `enter ${L.name}` : 'the level loaded now') : `reload into ${L.name} (?level=${L.id})`;
       if (L.id === cur) b.classList?.add?.('on');
     }
   }

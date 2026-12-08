@@ -207,7 +207,7 @@ export const WEATHER_TUNE = Object.freeze({
   testing: {
     calm: 'clear',
     spells: {
-      clear: { hold: [999, 999], fade: [4, 4], next: [['rain', 1]], mist: 0.15 },
+      clear: { hold: [999, 999], fade: [4, 4], next: [['rain', 1]], mist: 0, wet: 0, bolts: 0 },
       drizzle: { hold: [999, 999], fade: [4, 4], next: [['rain', 1]], mist: 0.35, wet: 0.45, windK: 1.2, moon: 0.88, ambient: 0.94, fogNear: 0.92, fogFar: 0.97, fogColor: 1.8 },
       rain: { hold: [999, 999], fade: [4, 4], next: [['storm', 1]], mist: 0.5, wet: 0.78, windK: 1.45, moon: 0.78, ambient: 0.88, fogNear: 0.85, fogFar: 0.92, fogColor: 2.5, bolts: 1.5 },
       storm: { hold: [999, 999], fade: [4, 4], next: [['clear', 1]], mist: 0.7, wet: 1.0, windK: 1.9, moon: 0.68, ambient: 0.8, fogNear: 0.76, fogFar: 0.86, fogColor: 3.2, bolts: 7.5 },

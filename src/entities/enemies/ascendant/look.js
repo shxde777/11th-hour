@@ -180,6 +180,11 @@ export function tintAscendant(M) {
   }
 }
 
+export const TRIPO_TINT = { pants: [0.3, 0.29, 0.31], collar: [0.06, 0.055, 0.055] };
+export function tintTripo(M) {
+  for (const k in TRIPO_TINT) M[k]?.uniforms?.uArtFill?.value.setRGB(...TRIPO_TINT[k]);
+}
+
 const rgbOf = (m) => {
   const u = m?.uniforms, c = u?.uWInk?.value ?? u?.uArtFill?.value;
   return c ? [c.r, c.g, c.b] : null;

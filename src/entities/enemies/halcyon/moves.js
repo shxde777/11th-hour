@@ -7,6 +7,7 @@ import { X as ASC, CLIPS as ASC_CLIPS } from '../ascendant/moves.js';
 import { halKeys, halRefMoveOn, HOVER_REACT, flyReactKeys } from './motion.js';
 import { buildPace, paceCue, paceOn } from './pace.js';
 import { SNAP_KEYS } from '../ascendant/motion.js';
+import { halClipsOn } from './tripo.js';
 
 // Halcyon's moves and reaction clips, as data (ADR-160; COMBAT.md → "Halcyon"). Every name is his own
 // (the line on the homage). He fights BARE-HANDED: his blows are Tian Lei's exported strike builders
@@ -102,6 +103,37 @@ const transitionBeat = (moment) => ({
 });
 
 // ---------------------------------------------------------------- the moves
+function clipMoves() {
+  const C = TUNING.clips;
+  const clipped = (beat, clip, zone, o = {}) => ({ ...beat, clip, zone, ...o });
+  return {
+    clipJab: {
+      label: 'Stepping Jab', phase: 1, weight: C.jab.weight, cooldown: C.jab.cooldown, band: [0, C.jab.band], recovery: C.jab.recovery, cat: 'single', halClip: true,
+      beats: [clipped(punch('jab', N, C.jab.windup, C.jab.damage), { name: 'box_01', from: 0, hit: 14, to: 40, rate: 1 }, C.jab.zone, { track: 0.85, close: C.jab.close })],
+    },
+    clipHook: {
+      label: 'Lead Hook', phase: 1, weight: C.hook.weight, cooldown: C.hook.cooldown, band: [0, C.hook.band], recovery: C.hook.recovery, cat: 'single', halClip: true,
+      beats: [clipped(punch('hook', N, C.hook.windup, C.hook.damage, { left: true }), { name: 'box_03', from: 0, hit: 16, to: 44, rate: 1 }, C.hook.zone, { track: 0.85, close: C.hook.close })],
+    },
+    clipCross: {
+      label: 'Rising Cross', phase: 1, weight: C.cross.weight, cooldown: C.cross.cooldown, band: [0, C.cross.band], recovery: C.cross.recovery, cat: 'single', halClip: true,
+      beats: [
+        clipped(punch('cross', N, C.cross.windup, C.cross.damage), { name: 'box_02', from: 15, hit: 43, to: 45, rate: 1 }, C.cross.zone, { track: 0.85, close: C.cross.close }),
+        clipped(punch('cross', B, C.cross.windup2, C.cross.damage2, { flare: true }), { name: 'box_02', from: 45, hit: 54, to: 57, rate: 1 }, C.cross.zone2, { track: 0.5, close: 0 }),
+      ],
+    },
+    clipSideKick: {
+      label: 'Turning Kick', phase: 1, weight: C.side.weight, cooldown: C.side.cooldown, band: [0, C.side.band], recovery: C.side.recovery, cat: 'single', halClip: true,
+      beats: [clipped(kick('side', B, C.side.windup, C.side.damage, { flare: true }), { name: 'front_kick_01', from: 2, hit: 23, to: 52, rate: 1, yaw: -Math.PI / 2, yawIn: [4, 16], travel: C.side.travel }, C.side.zone, { track: 0.75, close: C.side.close, knockback: 2.2 })],
+    },
+    clipSpinKick: {
+      label: 'Spinning Heel', phase: 1, weight: C.spin.weight, cooldown: C.spin.cooldown, band: [0, C.spin.band], recovery: C.spin.recovery, cat: 'single', halClip: true,
+      beats: [clipped(kick('round', R, C.spin.windup, C.spin.damage), { name: 'front_kick_02', from: 0, hit: 21, to: 33, rate: 1 }, C.spin.zone, { track: 0.7, close: C.spin.close, knockback: 2.6, knockdown: true })],
+    },
+  };
+}
+export const HAL_CLIP_MOVES = clipMoves();
+
 export const MOVES = {
   // ================================================================ phase 1: THE IDOL (he smiles)
   /** Meet and Greet: a floating jab, a slap, a straight right (the flare: a parry moment). */
@@ -259,6 +291,7 @@ export const MOVES = {
     label: 'Crossed Glare', phase: 3, weight: [0, 0, 0.8], cooldown: 11, band: [2.4, 16], recovery: 0.7, cat: 'ranged',
     beats: [glareBeat('sweep', R), glareBeat('sweep', R, { windup: 0.9, keys: holdKeys(GLARE_R, GLARE_L, 0.6), extra: { sweepSide: -1 } })],
   },
+  ...(halClipsOn() ? HAL_CLIP_MOVES : {}),
   /** No One Is Watching (the phase-3 transition): he burns out every screen still standing, the neon dies;
    *  the ring (red). */
   noOneWatching: {

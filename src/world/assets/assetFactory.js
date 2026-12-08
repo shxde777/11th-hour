@@ -39,6 +39,8 @@ import { buildArmorStandPavilion } from '../openWorldStructures.js';
 import { buildTreeByType, TREE_BY_ID } from '../nature/trees.js';
 import { buildGeologyByType, GEOLOGY_BY_ID } from '../nature/geology.js';
 import { buildVegetationByType } from '../nature/vegetation.js';
+import { buildWaterAssetById } from './waterAssets.js';
+import { JAPANESE_ARCH_BUILDERS } from '../architecture/japaneseStructures.js';
 import { getAssetDef } from './assetRegistry.js';
 
 /**
@@ -254,6 +256,8 @@ export function spawnSharedAsset({
   interactablesOut = null,
   diagnosticUnlit = false,
   highlight = false,
+  custom = null,
+  pipeline = null,
 } = {}) {
   const def = getAssetDef(assetId);
   if (!def) return null;
@@ -274,10 +278,12 @@ export function spawnSharedAsset({
     physicsRoofZones: [],
     animHandles: [],
     interactables: [],
+    extraDisposables: [],
+    updaters: [],
     wireframe: null,
   };
 
-  let cur = { x, y, z, yaw, scale, regionId, diagnosticUnlit, highlight };
+  let cur = { x, y, z, yaw, scale, regionId, diagnosticUnlit, highlight, custom: custom ?? {} };
 
   const removeFromArray = (arr, item) => {
     if (!arr || !item) return;
@@ -305,6 +311,14 @@ export function spawnSharedAsset({
       for (const ah of tracked.animHandles) removeFromArray(animator.items, ah);
     }
     tracked.animHandles.length = 0;
+
+    for (const u of tracked.updaters) removeFromArray(animator?.customUpdaters, u);
+    tracked.updaters.length = 0;
+
+    for (const d of tracked.extraDisposables) {
+      try { d?.dispose?.(); } catch {}
+    }
+    tracked.extraDisposables.length = 0;
 
     while (group.children.length) {
       const ch = group.children.pop();
@@ -374,6 +388,9 @@ export function spawnSharedAsset({
     if (def.kind === 'arch') {
       const fn = ARCH_BUILDERS[def.builderId];
       if (fn) fn(rng, cur.x, cur.z, cur.yaw, cur.scale, out, opts);
+    } else if (def.kind === 'japanese_arch') {
+      const fn = JAPANESE_ARCH_BUILDERS[def.builderId];
+      if (fn) fn(rng, cur.x, cur.z, cur.yaw, cur.scale, out, opts);
     } else if (def.kind === 'plateau') {
       buildTerrainPlateau(rng, cur.x, cur.z, 16 * cur.scale, 16 * cur.scale, 3.2 * cur.scale, cur.yaw, out, {
         regionId: cur.regionId, rampSide: 'south', crownRuins: true,
@@ -397,6 +414,55 @@ export function spawnSharedAsset({
       const res = buildVegetationByType(def.builderId, rng, cur.x, cur.z, { scale: cur.scale, yaw: cur.yaw });
       woodGeos.push(...res.woods);
       glowGeos.push(...res.glow);
+    } else if (def.kind === 'water') {
+      const res = buildWaterAssetById(def.builderId, rng, U, { scale: cur.scale, custom: cur.custom });
+      const xf = (g) => {
+        if (cur.scale !== 1) g.scale(cur.scale, cur.scale, cur.scale);
+        if (cur.yaw) g.rotateY(cur.yaw);
+        g.translate(cur.x, cur.y, cur.z);
+        return g;
+      };
+      for (const sg of res.stones) stoneGeos.push(xf(sg));
+      for (const sl of res.slabs) slabGeos.push(xf(sl));
+      for (const lf of res.leaves) woodGeos.push(xf(lf));
+      const cos = Math.cos(cur.yaw), sin = Math.sin(cur.yaw);
+      for (const c of res.colliders) {
+        const rx = c.x * cur.scale, rz = c.z * cur.scale;
+        spyColliders.add(cur.x + rx * cos + rz * sin, cur.z - rx * sin + rz * cos, c.r * cur.scale, c.kind);
+      }
+      if (res.customMeshes.length) {
+        const wPivot = new THREE.Group();
+        wPivot.name = `${def.id}_waterPivot`;
+        wPivot.position.set(cur.x, cur.y, cur.z);
+        wPivot.rotation.y = cur.yaw;
+        wPivot.scale.setScalar(cur.scale);
+        for (const m of res.customMeshes) {
+          if (pipeline?.uWaterRefl && m.material?.uniforms?.tRefl) {
+            const wr = pipeline.uWaterRefl;
+            m.material.uniforms.tRefl = wr.tRefl;
+            m.material.uniforms.tSceneDepth = wr.tSceneDepth;
+            m.material.uniforms.tSceneColor = wr.tSceneColor;
+            m.material.uniforms.uReflMatrix = wr.uReflMatrix;
+            m.material.uniforms.uReflOn = wr.uReflOn;
+            m.material.uniforms.uDepthReady = wr.uDepthReady;
+            m.material.uniforms.uRefractReady = wr.uRefractReady;
+            m.material.uniforms.uInvViewProj = wr.uInvViewProj;
+            m.material.uniforms.uNear = wr.uNear;
+            m.material.uniforms.uFar = wr.uFar;
+            m.material.uniforms.uRes = wr.uRes;
+          }
+          wPivot.add(m);
+        }
+        group.add(wPivot);
+      }
+      if (res.disposables.length) tracked.extraDisposables.push(...res.disposables);
+      if (res.updaters.length && animator) {
+        animator.customUpdaters ??= [];
+        for (const u of res.updaters) {
+          tracked.updaters.push(u);
+          animator.customUpdaters.push(u);
+        }
+      }
     } else if (def.kind === 'spawner') {
       stoneGeos.push(...buildBonfire(rng, cur.x, cur.z));
       spyColliders.add(cur.x, cur.z, 0.82 * cur.scale, 'bonfire');

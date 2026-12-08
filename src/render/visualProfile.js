@@ -10,7 +10,7 @@
 export const PROFILE_IDS = Object.freeze(['hybrid_classic', 'monolith_studio', 'cinema_world_ascii']);
 export const CHAR_STYLE_IDS = Object.freeze(['ink']);
 export const CAMERA_PRESET_IDS = Object.freeze(['tactical', 'cinema', 'exploration']);
-export const REFLECTION_QUALITY_IDS = Object.freeze(['high', 'low', 'off']);
+export const REFLECTION_QUALITY_IDS = Object.freeze(['low', 'medium', 'high', 'ultra', 'off']);
 
 export const CHAR_STYLE_CODE = Object.freeze({
   ink: 0,

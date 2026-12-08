@@ -2,6 +2,7 @@ import { lookOf } from '../duelist/lookSwitch.js';
 import { isDragonLook, setFill } from '../ashDisciple/bodyArt.js';
 import { FOX_INK, FOX_INK_RIM } from './bodyArt.js';
 import { applyLimbs } from './limbs.js';
+import { foxTripo } from './tripo.js';
 
 // Wen Yao's look options (duelist/lookSwitch.js; never in PICKED: the owner picks from the sheets):
 //   ?foxLook=h1|h2|h3|a|b|c|d   his body. In the hero's INK-LINE art (bodyArt.js FOX_INK), drawn as dense
@@ -49,6 +50,12 @@ export function foxLookNow() {
   return { id, base: H_BASE[id], art: false };
 }
 
+export const FOX_PRINT = Object.freeze({
+  a: Object.freeze({ fine: 1, own: 0, ridge: 0, sub: 0 }),
+  b: Object.freeze({ fine: 1, own: 0.5, ridge: 0.4, sub: 0.45 }),
+});
+export const foxPrint = () => (foxTripo() ? FOX_PRINT[lookOf('foxPrint', 'a')] ?? null : null);
+
 /** What a paper self drawn a step paler (?clones=b) is mixed toward: paper, a warm off-white. */
 const PAPER = [0.62, 0.6, 0.55];
 /** How far toward it (the share of PAPER in each part's colour), and the floor of light the art path
@@ -81,6 +88,16 @@ export function tintFox(M, { pale = false } = {}) {
         const u = M[k]?.uniforms?.uArtRim;
         if (u) u.value *= FOX_INK_RIM.k;
       }
+    }
+  }
+  const P = art ? null : foxPrint();
+  if (P) {
+    for (const k in M) {
+      const u = M[k]?.uniforms;
+      if (!u?.uArtShade || k === 'eye') continue;
+      u.uArtShade.value.z = P.ridge;
+      if (u.uArtSub) u.uArtSub.value = P.sub;
+      if (u.uArtOwn) u.uArtOwn.value = Math.max(u.uArtOwn.value, P.own);
     }
   }
   if (!pale) return;

@@ -311,6 +311,8 @@ export class WorldCreatorSession {
       animator: this.animator,
       interactablesOut: this.interactables,
       highlight: !this.playtest && this.selectedIds.has(spec.id),
+      custom: spec.custom ?? null,
+      pipeline: this.game?.pipeline ?? null,
     });
     if (!handle) return null;
     this.assetsGroup.add(handle.group);

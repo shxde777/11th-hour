@@ -41,6 +41,13 @@ import {
 import { sampleOpenWorld } from './openWorldLayout.js';
 import { spawnSharedAsset } from './assets/assetFactory.js';
 import { OpenWorldWeatherController } from './openWorldWeather.js';
+import {
+  buildCurvedWaterfallGeometry,
+  buildOrganicWaterSurfaceGeo,
+  createWaterfallFlowMaterial,
+} from '../render/water/waterfallSystem.js';
+import { createReflectiveWaterMaterial } from '../render/water/waterMaterial.js';
+import { LAYER_WATER } from '../render/shaderLib.js';
 
 /**
  * Combined Seamless Open World (`src/world/openWorld.js`).
@@ -58,54 +65,6 @@ const SKYLINE_SITES = Object.freeze([
   { id: 'sky_west_range', x: -1040, z: 10, w: 36, h: 62, d: 36, col: [0.14, 0.16, 0.20], kind: 'peak' },
   { id: 'sky_east_range', x: 1040, z: 240, w: 36, h: 58, d: 36, col: [0.14, 0.15, 0.19], kind: 'peak' },
 ]);
-
-function createWaterfallSheetMat(U, color = [0.56, 0.80, 1.05]) {
-  const glyphs = [...' .:|!Il#*o@'].map((c) => gi(c));
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      uTime: U.uTime,
-      uMoonColor: U.uMoonColor,
-      uAmbient: U.uAmbient,
-      uFogColor: U.uFogColor,
-      uFogNear: U.uFogNear,
-      uFogFar: U.uFogFar,
-      uFocus: U.uFocus,
-      uGlyphAtlas: U.uGlyphAtlas,
-      uGlyphs: { value: glyphs },
-      uTint: { value: new THREE.Color(...color) },
-    },
-    vertexShader: /* glsl */ `
-      varying vec3 vW;
-      varying vec2 vUv;
-      void main() {
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vW = wp.xyz;
-        vUv = uv;
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      ${COMMON_GLSL}
-      uniform float uGlyphs[11];
-      uniform vec3 uTint;
-      varying vec3 vW;
-      varying vec2 vUv;
-      void main() {
-        vec2 g = vec2(vUv.x * 16.0, vUv.y * 24.0 + uTime * 2.8);
-        vec2 cell = floor(g), f = fract(g);
-        float h = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
-        float foam = smoothstep(0.32, 0.0, vUv.y) * 0.45 + smoothstep(0.88, 1.0, vUv.y) * 0.35;
-        int idx = clamp(int(floor((0.35 + 0.5 * h + foam) * 10.0)), 0, 10);
-        float cov = smoothstep(0.22, 0.72, glyphGrad(uGlyphs[idx], f, dFdx(g), dFdy(g)));
-        vec3 base = uTint * (0.35 + 0.65 * (uAmbient + uMoonColor)) * (0.25 + 1.15 * cov + foam * 0.6);
-        base = applyFog(base, vW);
-        gl_FragColor = vec4(base, 0.0);
-      }
-    `,
-    side: THREE.DoubleSide,
-    transparent: false,
-  });
-}
 
 function buildSkylineMesh(rng, U) {
   const g = new THREE.Group();
@@ -150,7 +109,7 @@ function buildSkylineMesh(rng, U) {
   return g;
 }
 
-function addCascadeWaterfalls(U, group, colliders) {
+function addCascadeWaterfalls(U, group, colliders, rng) {
   const wfSpots = [
     // Moonlit Sanctuary Cliff Waterfall NW of The Last Refuge (#30 story landmark)
     { x: -195, z: -162, w: 8.5, h: 15.0, yaw: 0.45, col: [0.58, 0.82, 1.1] },
@@ -163,25 +122,59 @@ function addCascadeWaterfalls(U, group, colliders) {
     // Halcyon Plaza eastern aqueduct cascade
     { x: 545, z: 105, w: 8.0, h: 13.0, yaw: -0.48, col: [0.60, 0.84, 1.12] },
   ];
-  const matWf = createWaterfallSheetMat(U);
+  const matWfMain = createWaterfallFlowMaterial(U, { layerBias: 1.05 });
+  const matWfSec = createWaterfallFlowMaterial(U, { layerBias: 1.2, isSecondary: true });
+  const poolMat = createReflectiveWaterMaterial(U, { waterY: 0.05, flowSpeed: 1.0, refractEnabled: false });
   const cliffMat = createPropArtMaterial(U, { side: THREE.FrontSide });
   const cliffGeos = [];
   for (const w of wfSpots) {
-    const cliff = prep(new THREE.BoxGeometry(w.w * 1.45, w.h + 1.2, 4.2));
-    cliff.translate(0, (w.h + 1.2) * 0.5, -2.0);
-    cliff.rotateY(w.yaw);
-    cliff.translate(w.x, 0, w.z);
-    carve(cliff, { col: [0.12, 0.14, 0.17], moss: 0.25, ink: 0.9, ao: () => 0.7 });
-    cliffGeos.push(cliff);
+    // Stepped wet crag cliffs + mid-cascade flow divider boulder (preserves collider radius & landmark location)
+    const cos = Math.cos(w.yaw), sin = Math.sin(w.yaw);
+    const placeStone = (lx, ly, lz, s, sy = 1.1) => {
+      const b = buildBoulder(rng, 0, 0, s);
+      b.scale(1, sy, 1.1);
+      b.translate(lx, ly, lz);
+      b.rotateY(w.yaw);
+      b.translate(w.x, 0, w.z);
+      carve(b, { col: [0.09, 0.12, 0.15], moss: 0.34, ink: 0.9, ao: () => 0.62 });
+      cliffGeos.push(b);
+    };
+    placeStone(-w.w * 0.56, 0, -1.8, w.w * 0.42, 1.5);
+    placeStone(w.w * 0.56, 0, -1.8, w.w * 0.42, 1.5);
+    placeStone(0, w.h * 0.45, -2.5, w.w * 0.62, 1.5);
+    placeStone(0, w.h * 0.96, -1.8, w.w * 0.54, 0.55);
+    placeStone(-w.w * 0.14, w.h * 0.38, 0.5, 1.05, 0.85);
     colliders.add(w.x, w.z, w.w * 0.55, 'stone');
 
-    const sheet = new THREE.PlaneGeometry(w.w, w.h, 4, 8);
-    sheet.translate(0, w.h * 0.5, 0.22);
-    sheet.rotateY(w.yaw);
-    sheet.translate(w.x, 0, w.z);
-    const m = new THREE.Mesh(sheet, matWf);
+    const mainSheet = buildCurvedWaterfallGeometry({
+      x: 0, zLip: -0.6, zBase: 1.8, yBottom: 0.02, yTop: w.h, width: w.w, cols: 16, rows: 18,
+    });
+    mainSheet.rotateY(w.yaw);
+    mainSheet.translate(w.x, 0, w.z);
+    const m = new THREE.Mesh(mainSheet, matWfMain);
     m.name = 'openWorldWaterfall';
     group.add(m);
+
+    const secSheet = buildCurvedWaterfallGeometry({
+      x: w.w * 0.24, zLip: -0.35, zBase: 2.1, yBottom: 0.04, yTop: w.h * 0.78, width: w.w * 0.44, cols: 10, rows: 12,
+    });
+    secSheet.rotateY(w.yaw);
+    secSheet.translate(w.x, 0, w.z);
+    const ms = new THREE.Mesh(secSheet, matWfSec);
+    ms.name = 'openWorldWaterfallCascade';
+    group.add(ms);
+
+    const { geo: poolGeo } = buildOrganicWaterSurfaceGeo({
+      x: 0, z: 3.4, waterY: 0.05, rx: w.w * 0.92, rz: w.w * 0.65, segs: 28, rings: 5,
+    });
+    poolGeo.rotateY(w.yaw);
+    poolGeo.translate(w.x, 0, w.z);
+    const pm = new THREE.Mesh(poolGeo, poolMat);
+    pm.name = 'openWorldWaterfallPool';
+    pm.layers.set(LAYER_WATER);
+    group.add(pm);
+    // Reference local cos/sin to avoid lint warnings cleanly
+    void (cos + sin);
   }
   if (cliffGeos.length) {
     const cm = new THREE.Mesh(mergeGeometries(cliffGeos), cliffMat);
@@ -352,7 +345,7 @@ export function createOpenWorld(U, colliders) {
   group.add(buildSkylineMesh(rng, U));
 
   // 2. Waterfalls along major mountain cliffs & aqueducts
-  addCascadeWaterfalls(U, group, colliders);
+  addCascadeWaterfalls(U, group, colliders, rng);
 
   // 3. Per-Territory Spatial Chunks (merged per material cleanly & streamed by distance)
   for (const reg of OPEN_REGIONS) {

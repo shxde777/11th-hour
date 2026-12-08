@@ -27,13 +27,17 @@ import { PlayerTechnique } from './technique.js';
 import { PlayerSubWeapon } from './subWeapon.js';
 import { TECHNIQUE_TUNE } from '../../game/techniques.js';
 import { riposteMode, startRiposteCut, riposteTakeHit, riposteCutLanded, riposteContact } from './riposteCut.js';
-import { newDeathblowState, armDeathblow, tickDeathblow, deathblowTakeHit, deathblowLanded, deathblowClaims, dbWeight } from './deathblow.js';
+import { newDeathblowState, armDeathblow, tickDeathblow, deathblowTakeHit, deathblowLanded, deathblowClaims, dbWeight, deathblowWaits, deathblowBareHit } from './deathblow.js';
+import { weightOf, weightDef, PARRY_WEIGHT } from '../../combat/parryWeight.js';
+import { KILL_MOVE } from '../../combat/killFrame.js';
+import { chargeBlend, pendingT } from './heavyEntry.js';
 import { deathblowFxUpdate, deathblowFxClear } from '../../combat/deathblowFx.js';
 import { deathblowMatrixUpdate, deathblowMatrixClear } from '../../combat/deathblowMatrix.js';
 import { SwordMystic } from './swordMystic.js';
 import { CinemaEnchantFx } from './cinemaEnchantFx.js';
 import { CinemaCombatVfx } from './cinemaCombatVfx.js';
 import { PlayerWeaponEffects } from './weaponFx.js';
+import { SamuraiV1System } from './samuraiV1Vfx.js';
 import { resolveWeaponMoveset } from './weaponAbilities.js';
 import { MountController, MOUNT_TUNE } from '../mount/horse.js';
 import { MAGE_LOOKS } from './gear/mage.js';
@@ -260,6 +264,7 @@ export class Player {
     this.vel = { x: 0, z: 0 }; // own movement
     this.want = { x: 0, z: 0 }; // desired movement this frame
     this.kb = { x: 0, z: 0 }; // knockback slide
+    this.kbDecay = TUNE.knockbackDecay;
     // the throw through the world (a hit's `wjCrash`, TUNE.crash): on while the slide carries him
     this.crash = { on: false, power: 0, damage: 0, t: 0, n: 0, hits: [], by: null };
     this._crashNear = [];
@@ -356,7 +361,8 @@ export class Player {
     // side / high / nudge: where the deflect pose puts the blade (anim.js deflectPose): on the side
     // the blow's steel is, raised for a blow from above (high > 0) or hung point-down for a low cut
     // (high < 0), the grip moved (nx, ny, nz, body axes, model metres) until the two blades touch
-    this.deflect = { n: 0, t: -Infinity, side: 1, perfect: false, high: 0, nx: 0, ny: 0, nz: 0, gap0: 0, gap: 0, knock: false };
+    this.deflect = { n: 0, t: -Infinity, side: 1, perfect: false, high: 0, nx: 0, ny: 0, nz: 0, gap0: 0, gap: 0, knock: false, w: null };
+    this.skid = { on: false, x0: 0, z0: 0, nx: 0, nz: 0, t: 0, dustT: 0, w: null };
     this._cp = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
     this.tradeT = -Infinity; // when the last trade clash was (DEFENSE.trade.rearm)
     this.quickUntil = -Infinity; // a light started before this is the counter cut (DEFENSE.perfectParry)
@@ -402,6 +408,24 @@ export class Player {
     this.mystic = new SwordMystic(this); // the sword's green flame (on by default; ?mystic=0 = nothing drawn)
     this.cinemaEnchant = new CinemaEnchantFx(this); // Phase 3 elemental weapon enchantments
     this.combatVfx = new CinemaCombatVfx(this); // Phase 5 advanced combat runes, lighting, distortion & world VFX
+    this.samuraiV1 = new SamuraiV1System(this);
+    this._onSamuraiKey = (e) => {
+      if (!this.control || !this.alive || e?.repeat) return;
+      const tag = e?.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const g = this.game;
+      if (g?.sandboxOpen) return;
+      if (!this.samuraiV1?.isSetActive?.()) return;
+      const code = e.code || '';
+      const key = e.key || '';
+      const map = { Digit1: 'crimson_horizon', Digit2: 'blood_moon_severance', Digit3: 'phantom_step', Digit4: 'azure_awakening', Digit5: 'crimson_revenants', '1': 'crimson_horizon', '2': 'blood_moon_severance', '3': 'phantom_step', '4': 'azure_awakening', '5': 'crimson_revenants' };
+      const id = map[code] || map[key];
+      if (!id) return;
+      if (this.samuraiV1.triggerAbility(id)) {
+        e.preventDefault?.();
+      }
+    };
+    globalThis.addEventListener?.('keydown', this._onSamuraiKey);
     this.flurry = new Flurry(this, TUNE);
     this.tech = new PlayerTechnique(this);
     this.sub = new PlayerSubWeapon(this);
@@ -865,6 +889,7 @@ export class Player {
     this.vel.x = this.vel.z = 0;
     this.want.x = this.want.z = 0;
     this.kb.x = this.kb.z = 0;
+    this.skid.on = false;
     this.crash.on = false;
     this.groundVel.x = this.groundVel.z = 0;
     this.atk = null;
@@ -996,6 +1021,7 @@ export class Player {
     this.batch = batchRigid(this.game.U, root);
     this._updateMaterials(0);
     root.updateMatrixWorld(true);
+    this.samuraiV1?.onEquipmentChanged?.();
     return rig.loadout;
   }
 
@@ -1054,6 +1080,7 @@ export class Player {
     if (M.blade) M.blade.userData.palBase = pal?.bladeFill ? [...pal.bladeFill] : null;
     const metalTint = getMetal(this.metal)?.tint;
     if (metalTint) tintHero(M, metalTint);
+    this.samuraiV1?.onEquipmentChanged?.();
   }
 
   /** Switch armor metal coating live without rebuilding geometry. Throws on unknown id. */
@@ -1128,6 +1155,7 @@ export class Player {
     this.tech?.update(dt);
     this.sub?.update(dt);
     this.weaponFx?.update(dt);
+    this.samuraiV1?.update(dt, this.time);
     this.mount?.update(dt);
     this.presence?.update(dt);
     if (this.hp <= 0 && this.state !== 'dead') this._die(); // hp zeroed from outside: never stuck half-dead
@@ -1538,7 +1566,7 @@ export class Player {
       this.buf.action = null;
       if (this._tryExecution('head')) return true;
       if (this.state === 'jump') return this._startJumpKick();
-      const set = resolveWeaponMoveset(this.weaponFx?._stats);
+      const set = resolveWeaponMoveset(this.weaponFx?._stats, this);
       // out of a sprint: the bounding slash; out of a forward roll: the low rising cut
       if (this.state === 'sprint' && Math.hypot(fin(this.groundVel.x), fin(this.groundVel.z)) > TUNE.runSpeed * 1.05) return this._startAttack(set?.sprint ?? SPRINT_ATK);
       if (this.state === 'roll' && !this.rollBack) return this._startAttack(set?.roll ?? ROLL_ATK);
@@ -1549,7 +1577,7 @@ export class Player {
       this.buf.action = null;
       if (this._tryExecution('legs')) return true;
       if (this.state === 'jump') return this._startJumpKick();
-      const set = resolveWeaponMoveset(this.weaponFx?._stats);
+      const set = resolveWeaponMoveset(this.weaponFx?._stats, this);
       return this._startAttack(set?.heavy ?? HEAVY[0]);
     }
     if (a === 'heal' && allowHeal) {
@@ -1667,8 +1695,14 @@ export class Player {
     this.atk = null;
     this.chargeK = 0;
     this.blockStunT = 0;
-    // light: a deflected bullet (hit.light). The same clash, without the weight of a claw behind it
-    this._setKb(nx, nz, TUNE.deflectPush * (tell === TELL.BLUE ? 1.6 : 1) * (light ? 0.25 : 1));
+    // light: a deflected bullet (hit.light). The same clash, without the weight of a claw behind it.
+    // (?parryWeight=a, combat/parryWeight.js: the push by the blow's weight; the skid below)
+    const W = weightOf({ tell, last: hit?.last, moment: !!hit?.flare && tell === TELL.BLUE, light });
+    const WD = weightDef(W);
+    D.w = W;
+    if (WD) this._setKb(nx, nz, WD.push, PARRY_WEIGHT.skid.decay);
+    else this._setKb(nx, nz, TUNE.deflectPush * (tell === TELL.BLUE ? 1.6 : 1) * (light ? 0.25 : 1));
+    this._skidStart(WD ? W : null, nx, nz);
     // the blow's steel is met (a duelist's blade: _meetBlade); else the clash sits in front of the guard
     // (the knock, ?parryMove, is a blow's: a deflected bullet keeps the small snap, `light`)
     const M = this._meetBlade(!light && hit?.steel ? hit.attacker : null, hit?.last !== false, nx, nz, !light);
@@ -1702,6 +1736,7 @@ export class Player {
         g.flow?.cinematic?.({ x: cv.x, z: cv.z, slowmo: P.slowmo, dur: P.dur, zoom: P.zoom, weight: P.weight, ease: P.ease, back: P.back, kind: 'perfectParry' });
       }
     }
+    this.samuraiV1?.triggerParryCounter?.(cv, -nx, -nz, perfect);
     // every parry gives guard back at once (GUARD.parry)
     this._guardGain((light ? GUARD.parryLight : GUARD.parry[tell] ?? GUARD.parry.normal) + (perfect ? GUARD.perfect : 0) + (this.weaponFx?.parryPostureBonus ?? 0));
     if (!light && (this.progMod?.parryHeal ?? 0) > 0 && this.alive) {
@@ -2213,6 +2248,7 @@ export class Player {
       this.guard = Math.max(0, fin(this.guard) - cost);
       this.guardWait = Math.max(fin(this.guardWait), guardTune().regenDelay);
     }
+    this.kbDecay = TUNE.knockbackDecay;
     const kb = this.kb, v = Math.max(0, fin(push)) * TUNE.knockbackDecay, now = fin(kb.x) * fin(dx) + fin(kb.z) * fin(dz);
     if (now < v) {
       kb.x = fin(kb.x) + fin(dx) * (v - now);
@@ -2739,11 +2775,39 @@ export class Player {
    *  leg cut (`heavy`) for lighter damage + Guard recovery. */
   _tryExecution(choice = 'head') {
     const d = this.game.dragon;
+    if (KILL_MOVE.mode !== '0' && this._tryKillDash(d)) return true;
     if (!d?.broken) return false;
     const c = choice === 'legs' ? 'legs' : 'head';
     if (!this._plungeable(d)) return this._startExecuteThrust(d, c);
     if (!this._startPlunge(d, true, null, TELL.NORMAL, false, null, c)) return false;
     this.hb.held = false; // the press is spent: no charge waiting after the landing
+    return true;
+  }
+
+  /**
+   * THE KILL MOVE (?killMove=a, combat/killFrame.js KILL_MOVE): the blow that would kill a duelist in his last
+   * phase is a dash-through thrust: the execution's thrust, carried past him (`atk.killDash`: no push-out
+   * from his body while it runs; the hit lands as the point crosses him). False when it does not apply.
+   */
+  _tryKillDash(d) {
+    const K = KILL_MOVE;
+    if (!d || d.isDragon || typeof d.takeHit !== 'function' || typeof d.onExecute !== 'function' || d.state === 'dying' || d.state === 'dead') return false;
+    if (typeof d.isTargetable === 'function' && !d.isTargetable()) return false;
+    if (fin(d.nextPhaseHp, 0) > 0 || !(fin(d.hp, 0) > 0) || d.hp > Math.max(K.hpMin, K.hp * fin(d.maxHp, 0))) return false;
+    const p = this.position, dp = d.position;
+    if (!dp) return false;
+    const dx = dp.x - p.x, dz = dp.z - p.z, dist = Math.hypot(dx, dz);
+    if (!(dist <= K.range)) return false;
+    const yaw = Math.atan2(dx, dz);
+    if (Math.abs(wrapAngle(yaw - this._aimYaw(this.yaw))) > K.arc) return false;
+    this._startHeavy(THRUST, chargeStats(CHARGE.full, THRUST));
+    this.yaw = yaw;
+    this.object3d.rotation.y = yaw;
+    this.atk.exec = d;
+    this.atk.killDash = true;
+    this.atk.travel = clamp(dist + K.past, 0, K.maxTravel);
+    this.hb.held = false;
+    this._emit('player:plunge', { execution: true });
     return true;
   }
 
@@ -2777,10 +2841,18 @@ export class Player {
     const choice = a.execChoice === 'legs' ? 'legs' : 'head';
     const leg = choice === 'legs';
     const part = leg ? 'legs' : 'head';
+    if (a.killDash) {
+      const dp = d?.position, near = dp ? Math.hypot(dp.x - this.position.x, dp.z - this.position.z) : 0;
+      if (near > KILL_MOVE.at && a.t < a.def.windup + a.def.active - 0.03) return;
+    }
     a.hit = true;
     let dealt = 0;
     try {
-      dealt = fin(d.onExecute({ damage: leg ? P.legDamage : P.execDamage, part, choice }), 0);
+      if (a.killDash) {
+        const dir = { x: Math.sin(this.yaw), z: Math.cos(this.yaw) };
+        const lp = d.position;
+        dealt = fin(d.takeHit({ damage: Math.max(1, fin(d.hp, 1)) * 4 + 50, part: 'body', point: { x: lp.x, y: 1.2, z: lp.z }, dir, poise: 99, heavy: true, crit: true, exact: true, swing: true }), 0);
+      } else dealt = fin(d.onExecute({ damage: leg ? P.legDamage : P.execDamage, part, choice }), 0);
     } catch (err) {
       console.error('[player] onExecute failed', err);
     }
@@ -3140,6 +3212,7 @@ export class Player {
     this._groundMark(p.x, p.z, 'slam', SCAR.mark.hero.plunge, NaN);
     g.shake?.(0.22);
     g.world?.gust?.(p.x, p.z, 0.8, 4);
+    g.water?.emitPlayerStep?.(p.x, p.z, 'land', pl.dx, pl.dz);
     {
       // (the living world's steps answer the landing: world/life/steps.js)
       const surface = g.world?.life?.steps?.footfall?.(p.x, p.z, { heavy: true, sprint: true, side: 0, vx: pl.dx, vz: pl.dz });
@@ -3507,7 +3580,7 @@ export class Player {
     if (this.buf.action === 'light' || this.buf.action === 'heavy') this.buf.action = null;
     this.chargeK = chargeStats(this.hb.t).k;
     this.chargeFull = false;
-    this._enter('charge', 'charge', 0.16);
+    this._enter('charge', 'charge', chargeBlend());
     this._emit('player:charge', { t: Math.max(0.25, CHARGE.full - this.hb.t) });
     return true;
   }
@@ -3591,7 +3664,7 @@ export class Player {
 
   /** Release the charge: the dashing cleave, whose travel, damage and posture grow with the charge. */
   _releaseCharge(holdT) {
-    const set = resolveWeaponMoveset(this.weaponFx?._stats);
+    const set = resolveWeaponMoveset(this.weaponFx?._stats, this);
     const clv = set?.cleave ?? CLEAVE;
     this._startHeavy(clv, chargeStats(holdT, clv));
   }
@@ -3644,7 +3717,7 @@ export class Player {
   _attackSpeed() {
     const a = this.atk;
     const quick = a?.quick && a.def && a.t < a.def.windup ? DEFENSE.perfectParry.cutSpeed : 1;
-    const wSpd = this.weaponFx?.speedMult ?? 1;
+    const wSpd = (this.weaponFx?.speedMult ?? 1) * (this.samuraiV1?.getSpeedMultiplier?.() ?? 1);
     const pSpd = this.progMod?.atkSpeedMult ?? 1;
     return clamp(fin(this.debug.attackSpeed, 1) * quick * wSpd * pSpd, 0.25, 4);
   }
@@ -3686,7 +3759,7 @@ export class Player {
       this._bounce(at, a.wpush);
       return;
     }
-    a.t = a.pending ? Math.min(W, a.t + dt) : a.t + dt; // a held light waits at the coil
+    a.t = a.pending ? pendingT(a.t, dt, W) : a.t + dt; // a held light waits at the coil
     const t = a.t;
     if (a.pin?.pin) a.show = pinStep(a.pin, t, dt); // (CONTACT: the swing shown held where it met him, _cutContact)
     else a.show = 0;
@@ -3731,7 +3804,7 @@ export class Player {
       if (b === 'light' && r >= fin(d.chain, 0)) {
         this.buf.action = null;
         if (this._tryExecution('head')) return;
-        const set = resolveWeaponMoveset(this.weaponFx?._stats);
+        const set = resolveWeaponMoveset(this.weaponFx?._stats, this);
         const lights = set?.light ?? LIGHT;
         const next = d.kind === 'light' ? lights[d.combo % lights.length] : lights[0];
         if (this._startAttack(next)) return;
@@ -3739,7 +3812,7 @@ export class Player {
         // the heavy branch: after the n-th light its own heavy (or weapon style heavy)
         this.buf.action = null;
         if (this._tryExecution('legs')) return;
-        const set = resolveWeaponMoveset(this.weaponFx?._stats);
+        const set = resolveWeaponMoveset(this.weaponFx?._stats, this);
         if (this._startAttack(set?.heavy ?? heavyAfter(d))) return;
       } else if (b === 'heal' && r >= TUNE.rollCancel) {
         this.buf.action = null;
@@ -3857,8 +3930,63 @@ export class Player {
     this.hp = Math.max(0, this.hp - Math.max(0, fin(amount) * coopMult));
   }
 
-  _setKb(nx, nz, dist) {
-    const v = Math.max(0, fin(dist)) * TUNE.knockbackDecay; // exp decay → total slide = dist
+  /** A parry's skid begins (?parryWeight; `w` null: none): the slide's start and its weight. */
+  _skidStart(w, nx, nz) {
+    const S = this.skid;
+    if (S.on && S.w) this._skidEnd();
+    S.on = !!w;
+    if (!w) return;
+    S.w = w;
+    S.x0 = this.position.x;
+    S.z0 = this.position.z;
+    S.nx = nx;
+    S.nz = nz;
+    S.t = 0;
+    S.dustT = 0;
+  }
+
+  /** The skid as he slides: dust off his feet while he is fast, the furrows once he has stopped. */
+  _skidStep(dt) {
+    const S = this.skid, K = PARRY_WEIGHT.skid, WD = weightDef(S.w);
+    if (!WD) {
+      S.on = false;
+      return;
+    }
+    S.t += dt;
+    const sp = Math.hypot(this.kb.x, this.kb.z);
+    const busy = this.state === 'parry' || this.state === 'block' || this.state === 'idle';
+    if (WD.dust > 0 && sp >= K.speed && this.game.visualStep !== false && dt > 0) {
+      S.dustT += dt;
+      if (S.dustT >= 0.1 / WD.dust) {
+        S.dustT = 0;
+        const side = (Math.floor(S.t * 40) & 1) ? 1 : -1, f = K.foot * side, p = this.position;
+        this.fx.dust?.(p.x - S.nz * f, p.z + S.nx * f, 1, 0.55, 0.04);
+      }
+    }
+    if (S.t > K.max || (S.t > 0.05 && sp < K.speed * 0.5) || !busy) this._skidEnd();
+  }
+
+  /** The skid ends: a shallow furrow under each foot from where he stood to where he stopped (a heavy parry). */
+  _skidEnd() {
+    const S = this.skid, WD = weightDef(S.w);
+    S.on = false;
+    const w = this.game.world, p = this.position;
+    if (WD?.heel > 0 && Math.hypot(p.x - S.x0, p.z - S.z0) > 0.08) this.fx.dust?.(p.x + S.nx * 0.2, p.z + S.nz * 0.2, WD.heel, 0.8, 0.05);
+    if (!WD || !(WD.furrow > 0) || !w?.groundBlow) return;
+    const dx = p.x - S.x0, dz = p.z - S.z0, len = Math.hypot(dx, dz);
+    if (!(len > 0.05) || !Number.isFinite(len)) return;
+    const ux = dx / len, uz = dz / len, f = PARRY_WEIGHT.skid.foot;
+    const L = Math.max(len, 0.8);
+    const o = (this._skidO ??= { kind: 'dash', power: 0, dx: 0, dz: 1, len: 0.8, by: 'player' });
+    o.power = WD.furrow;
+    o.dx = ux;
+    o.dz = uz;
+    o.len = L;
+    for (const side of [-1, 1]) w.groundBlow(p.x - ux * L - uz * f * side, p.z - uz * L + ux * f * side, o);
+  }
+
+  _setKb(nx, nz, dist, decay = TUNE.knockbackDecay) {
+    const v = Math.max(0, fin(dist)) * (this.kbDecay = fin(decay, TUNE.knockbackDecay));
     this.kb.x = fin(nx) * v;
     this.kb.z = fin(nz) * v;
   }
@@ -4039,7 +4167,7 @@ export class Player {
       v.x = damp(v.x, w.x, lambda, dt);
       v.z = damp(v.z, w.z, lambda, dt);
     }
-    const kd = Math.exp(-TUNE.knockbackDecay * dt);
+    const kd = Math.exp(-fin(this.kbDecay, TUNE.knockbackDecay) * dt);
     this.kb.x *= kd;
     this.kb.z *= kd;
 
@@ -4048,6 +4176,7 @@ export class Player {
     p.x += (v.x + this.kb.x) * dt;
     p.z += (v.z + this.kb.z) * dt;
     if (this.crash.on) this._crashStep(dt);
+    if (this.skid.on) this._skidStep(dt);
     this._collide();
     if (!Number.isFinite(p.x) || !Number.isFinite(p.z)) {
       p.x = fin(ox, CONFIG.world.playerSpawn.x);
@@ -4057,6 +4186,12 @@ export class Player {
     const gyTarget = this.game.world?.groundHeightAt?.(p.x, p.z, fin(this._groundY, 0)) ?? 0;
     this._groundY = Number.isFinite(gyTarget) ? damp(this._groundY ?? 0, gyTarget, 22, dt) : 0;
     p.y = this._groundY + (this.mounted ? fin(this.mount?.y, 0) : (this.state === 'jump' || this.state === 'jumpKick') ? this._jumpHeight() : 0);
+    const airRel = p.y - this._groundY;
+    const isAirWater = airRel > 0.22;
+    if (!this.mounted && this._wasAirWater && !isAirWater) {
+      this.game?.water?.emitPlayerStep?.(p.x, p.z, 'land', v.x, v.z);
+    }
+    this._wasAirWater = isAirWater;
     this.groundVel.x = damp(this.groundVel.x, (p.x - ox) / dt, 20, dt);
     this.groundVel.z = damp(this.groundVel.z, (p.z - oz) / dt, 20, dt);
     if (!Number.isFinite(this.groundVel.x + this.groundVel.z)) this.groundVel.x = this.groundVel.z = 0;
@@ -4065,7 +4200,7 @@ export class Player {
   _collide() {
     const p = this.position, r = this.radius;
     const circles = this.game.dragon?.bodyCircles;
-    if (Array.isArray(circles)) {
+    if (Array.isArray(circles) && !(this.atk?.killDash && (this.state === 'heavy' || this.state === 'attack'))) {
       for (let i = 0; i < circles.length; i++) {
         const c = circles[i];
         if (!c || !(c.r > 0) || !Number.isFinite(c.x + c.z)) continue;
@@ -4163,6 +4298,10 @@ export class Player {
         // (the instant slash draws one straight line instead of the crescent: slashFx.js; ?slash=arc the crescent)
         if (!this.slashFx?.owns(a)) this.fx.trail(sw.pa, sw.pb, sw.a, sw.b, d.kind, crit, true, a.hit && a.hitAt >= 0 && a.t - a.hitAt < 0.06);
         this.combatVfx?.onSwingTrail(sw, d.kind, crit);
+        if (!a.sv1Triggered && (d.special === 'crimson_horizon' || d.special === 'blood_moon_severance') && this.samuraiV1?.isSetActive?.()) {
+          a.sv1Triggered = true;
+          this.samuraiV1.emitComboSlash(d.special);
+        }
         // a glint on the arc's edge as the cut comes through (the cleave cuts late in its dash). The
         // edge runs just past the steel's point (fx.arcAt), not at the end of the reach. A landed
         // cut's core is the beat's one star: a whiff keeps the glint
@@ -4412,6 +4551,7 @@ export class Player {
     if (dr.state === 'dead' || dr.state === 'dying') return;
     const spheres = dr.hurtSpheres;
     if (!Array.isArray(spheres) || !spheres.length) return;
+    if (a.rip?.db && deathblowWaits(this)) return;
     const h = this._hit;
     const upTol = fin(a.def.up, REACH.up) + (this.mounted ? 1.55 : 0);
     if (!this.sweep.test(spheres, h, upTol)) {
@@ -4471,7 +4611,7 @@ export class Player {
     const pMult = (this.progMod?.meleeMult ?? 1) * (this.progMod?.weaponMult ?? 1) * (heavy ? (this.progMod?.heavyMult ?? 1) : 1);
     const mSp = this.mounted ? Math.hypot(fin(this.groundVel?.x), fin(this.groundVel?.z)) : 0;
     const mBonus = this.mounted ? 1 + Math.min(0.28, (mSp / 12.8) * 0.28) : 1;
-    const rawDmg = a.damage * (wfx?.dmgMult ?? 1) * thrustMult * pMult * mBonus * (this._sandboxDmgMult ?? 1);
+    const rawDmg = a.damage * (wfx?.dmgMult ?? 1) * (this.samuraiV1?.getDamageMultiplier?.() ?? 1) * thrustMult * pMult * mBonus * (this._sandboxDmgMult ?? 1);
     const damage = a.rip ? a.rip.damage : rawDmg * (crit ? critMult : 1); // raw: the dragon applies part multipliers
     const rawPoise = (a.poise * (wfx?.poiseMult ?? 1) + (heavy ? (wfx?.guardCrushBonus ?? 0) : (wfx?.guardCrushBonus ?? 0) * 0.5)) * (this.progMod?.poiseMult ?? 1) * (this.progMod?.weaponPoiseMult ?? 1) * mBonus;
     const dir = { x: Math.sin(this.yaw), z: Math.cos(this.yaw) }; // the facing: the shove
@@ -4484,7 +4624,7 @@ export class Player {
     let dealt = damage;
     try {
       // (`reel` 2: a blow that throws a duelist out of what he is doing, the Rising Crescent)
-      const r = dr.takeHit(a.rip ? (a.rip.db ? deathblowTakeHit : riposteTakeHit)(this, point, { cut }) : { damage, part, point, dir, cut, poise: rawPoise, heavy, crit, swing: true, ...(h?.sphere?._mob ? { mob: h.sphere._mob } : null), ...(d.reel ? { reel: d.reel } : null), ...(limb ? { limb } : null) });
+      const r = dr.takeHit(a.rip ? (a.rip.db ? deathblowTakeHit : riposteTakeHit)(this, point, { cut }) : { damage, part, point, dir, cut, poise: rawPoise, heavy, crit, swing: true, ...(h?.sphere?._mob ? { mob: h.sphere._mob } : null), ...(d.reel ? { reel: d.reel } : null), ...(limb ? { limb } : null), ...(d.kind === 'cleave' ? { slam: Math.max(0.01, fin(a.charge, 0)) } : null) });
       if (Number.isFinite(r)) dealt = r;
     } catch (err) {
       console.error('[player] dragon.takeHit failed', err);
@@ -4520,7 +4660,7 @@ export class Player {
       }
     }
     // (the slam's ground shards: the blade is in the ground, no cut: no cut weight, no blade sound)
-    this._emit('player:hitDragon', { damage: dealt, part, point, heavy, crit, kind: d.kind, guarded, combo: d.combo ?? 1, weight: viaShards ? null : d.contact ?? (heavy ? 'slam' : 'light'), shards: viaShards });
+    this._emit('player:hitDragon', { damage: dealt, part, point, heavy, crit, kind: d.kind, guarded, combo: d.combo ?? 1, weight: viaShards ? null : d.contact ?? (heavy ? 'slam' : 'light'), shards: viaShards, bare: deathblowBareHit(this) });
     // turned by a guard: the guard draws the clash and sets its own freeze; no cut, no sparks of his
     if (guarded) return;
     if (dealt > 0) {
@@ -4529,7 +4669,7 @@ export class Player {
       wfx?.onHit(dealt, point, dir, heavy, d, dr);
     }
     // (the steel flares at its own contact: not when the shards hit and the blade is in the ground)
-    if (!viaShards) this.bladeFlare = Math.max(this.bladeFlare, heavy || crit ? TUNE.bladeFlare.hit[1] : TUNE.bladeFlare.hit[0]);
+    if (!viaShards && !deathblowBareHit(this)) this.bladeFlare = Math.max(this.bladeFlare, heavy || crit ? TUNE.bladeFlare.hit[1] : TUNE.bladeFlare.hit[0]);
     // the contact, for the animator and other areas: when (the attack clock: anim.js attackPose's bite;
     // −1 = none) and which way the blade went
     a.hitAt = a.t;
@@ -4722,6 +4862,7 @@ export class Player {
     // payload says what it was. With the piece off (or no living world) it is today's step exactly.
     const o = (this._stepO ??= { sprint: false, heavy: false, side: 0, vx: 0, vz: 0, kick: 0 });
     o.sprint = sprint; o.side = side < 0 ? -1 : 1; o.vx = this.vel.x; o.vz = this.vel.z; o.kick = dust;
+    this.game?.water?.emitPlayerStep?.(this._v.x, this._v.z, dust > 0 ? 'dodge' : sprint ? 'sprint' : 'walk', this.vel.x, this.vel.z);
     const surface = this.game.world?.life?.steps?.footfall?.(this._v.x, this._v.z, o);
     const d = { x: this._v.x, z: this._v.z, sprint };
     if (surface) d.surface = surface;
@@ -5027,8 +5168,10 @@ export class Player {
 
   dispose() {
     globalThis.removeEventListener?.('keydown', this._onMountKey);
+    globalThis.removeEventListener?.('keydown', this._onSamuraiKey);
     this.mount?.dispose?.();
     this.weaponFx?.clear?.();
+    this.samuraiV1?.dispose?.();
   }
 
   _emit(name, data) {

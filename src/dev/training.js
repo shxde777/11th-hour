@@ -118,6 +118,7 @@ add('HERO ARTS', [
 
 add('PARRY & RIPOSTE', [
   { id: 'parry', name: 'Parry a single blow', boss: 'any', streak: 0, role: 'single', answer: 'parry', riposte: 'old', desc: 'A single blow parried with the old riposte (?parryRiposte=old): the clash, then one flash cut and back where you stood. Today a duelist recoils instead and your own counter cut is open (see Parry a string).', expect: ['player:parry', 'player:flurryEnd'] },
+  { id: 'parryBlue', name: 'Parry a blue blow', boss: 'duel', streak: 0, role: 'blue', answer: 'plain', riposte: 'planted', desc: 'A single BLUE (heavy) blow parried, not perfect, with no combo after it: the weight of the parry on its own (?parryWeight=a: he skids back, a furrow under each foot, the boss thrown back).', expect: ['player:parry'] },
   { id: 'perfectParry', name: 'Perfect parry', boss: 'any', streak: 0, role: 'single', answer: 'perfect', desc: 'Every parry is perfect (?parry=one): the clash at the blades and a beat of slow motion. With ?parry=two only a press within 0.2 s of the impact.', expect: ['player:parry'] },
   ...[3, 7].map((n) => ({ id: `riposte${n}`, name: `Riposte ${N(n)} (old)`, boss: 'any', streak: n - 1, role: 'single', answer: 'parry', riposte: 'old', desc: `A parry at a streak of ${n}: ${n} flash cuts.`, expect: ['player:flurryEnd'] })),
   // the deathblow combo (?parryRiposte=deathblow): a parry that breaks his posture, or one of a blue blow, is answered by N blows
@@ -385,6 +386,99 @@ export const DUMMY = Object.freeze({
   until: () => false,
 });
 
+/** His health refilled below this share in the free fight (low, so every phase of him still plays). */
+const FIGHT_REFILL = 0.1;
+export const FIGHT = Object.freeze({
+  id: 'fight', cat: 'FREE PLAY', name: 'Free fight', boss: 'any', free: true, god: true, clear: true, ai: true,
+  tail: 0, max: Infinity, answer: 'none', expect: [],
+  desc: 'The boss fights you for real (his AI on): use every move you have. You cannot die and he never does; stop it from the Training menu (F4: ■ or Esc).',
+  go: () => {},
+  tick: (T) => {
+    const d = T.d;
+    if (!d) return;
+    if (DOWN.has(d.state)) {
+      T.run(FIGHT);
+      return;
+    }
+    if (Number.isFinite(d.hp) && Number.isFinite(d.maxHp) && d.hp < d.maxHp * FIGHT_REFILL) d.hp = d.maxHp;
+    if (d.debug?.aiEnabled === false) d.debug.setAI?.(true);
+  },
+  until: () => false,
+});
+
+const SLAM_GAP = 2.7;
+export const SLAM_DUMMY = Object.freeze({
+  ...DUMMY, id: 'slam', name: 'Slam dummy', dist: 3.2, clear: false,
+  desc: 'The dummy with a piece of the set at his back: hold HEAVY to the full charge and let go to throw him into it (?slam=a). Run it again to stand the piece up.',
+  at: (T) => {
+    const g = T.game, d = T.d, W = g.world?.destructibles;
+    g.world?.restore?.();
+    if (!d || !W?.list) return;
+    let best = null, bd = Infinity;
+    for (const minH of [3, 1.6]) {
+      for (const b of W.list) {
+        if (b.state !== 0 || b.floor || b.border || b.top || !(b.h > minH) || !(b.hp < Infinity)) continue;
+        const r = Math.hypot(b.x, b.z);
+        if (r < 5 || r > bd) continue;
+        best = b;
+        bd = r;
+      }
+      if (best) break;
+    }
+    if (!best) return;
+    const ux = -best.x / bd, uz = -best.z / bd;
+    d.position.x = best.x + ux * (best.r + SLAM_GAP);
+    d.position.z = best.z + uz * (best.r + SLAM_GAP);
+    d.yaw = Math.atan2(ux, uz);
+    if (d.object3d) d.object3d.rotation.y = d.yaw;
+  },
+  tick: (T) => {
+    const d = T.d;
+    if (!d) return;
+    if (DOWN.has(d.state)) {
+      T.run(SLAM_DUMMY);
+      return;
+    }
+    if (Number.isFinite(d.hp) && Number.isFinite(d.maxHp) && d.hp < d.maxHp * DUMMY_REFILL) d.hp = d.maxHp;
+    if (d.debug?.aiEnabled) d.debug.setAI?.(false);
+  },
+});
+
+export const SLAM_RIPOSTE = Object.freeze({
+  id: 'slamRiposte', name: 'Slam: the riposte throws him', boss: 'duel', streak: 0, role: 'blue', answer: 'plain', riposte: 'deathblow', parryRun: 4, posture: 30,
+  dist: 3.2, clear: false, at: SLAM_DUMMY.at,
+  desc: 'A blue blow parried with a piece of the set at his back: the planted combo answers it and its last blow throws him into the piece (?slam=a).',
+  expect: ['player:parry', 'player:flurryEnd'],
+});
+
+const LASTCUT_AGAIN = 4;
+export const LASTCUT = Object.freeze({
+  id: 'lastcut', cat: 'FREE PLAY', name: 'Last cut', boss: 'any', free: true, god: true, clear: true, dist: 2.2, wyrmDist: 3.4,
+  tail: 0, max: Infinity, answer: 'none', expect: [],
+  desc: 'He is in his last phase with one cut left: land any cut to play the death blow. He stands up again a few seconds after he falls.',
+  go: (T) => {
+    T._guardDown(true);
+    const d = T.d;
+    try {
+      const mp = d.kit?.maxPhase ?? (d.T?.phaseAt?.length ?? 2) + 1;
+      for (let ph = (d.phase ?? 1) + 1; ph <= mp; ph++) d.enterPhase?.(ph);
+    } catch {}
+    T._downAt = -1;
+  },
+  tick: (T) => {
+    const d = T.d;
+    if (!d) return;
+    if (DOWN.has(d.state)) {
+      if (T._downAt < 0) T._downAt = T.t;
+      else if (T.t - T._downAt > LASTCUT_AGAIN) T.run(LASTCUT);
+      return;
+    }
+    if (Number.isFinite(d.hp) && d.hp > 1) d.hp = 1;
+    if (d.debug?.aiEnabled) d.debug.setAI?.(false);
+  },
+  until: () => false,
+});
+
 // ------------------------------------------------------------------ the runner
 export class Training {
   constructor(game) {
@@ -453,6 +547,10 @@ export class Training {
 
   find(id) {
     if (id === DUMMY.id) return DUMMY;
+    if (id === LASTCUT.id) return LASTCUT;
+    if (id === FIGHT.id) return FIGHT;
+    if (id === SLAM_DUMMY.id) return SLAM_DUMMY;
+    if (id === SLAM_RIPOSTE.id) return SLAM_RIPOSTE;
     return this.list().find((s) => s.id === id) ?? null;
   }
 

@@ -123,7 +123,7 @@ export class PlayerWeaponEffects {
     s.trailColor = w?.trailColor ?? null;
     s.palette = w?.palette ?? null;
     s.summary = w?.summary ?? '';
-    this._moveset = resolveWeaponMoveset(s);
+    this._moveset = resolveWeaponMoveset(s, this.p);
     if (this.p?.fx) {
       const tp = w?.trailPal ?? w?.palette?.trailPal ?? null;
       if (tp && Array.isArray(tp.core)) {

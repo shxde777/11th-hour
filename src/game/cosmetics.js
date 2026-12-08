@@ -6,6 +6,7 @@ import { LEGENDARY_LOOKS, LEGENDARY_ITEMS } from '../entities/player/gear/legend
 import { GRAND_LOOKS, GRAND_ITEMS } from '../entities/player/gear/grandLooks.js';
 import { GRAND_WEAPON_ITEMS } from '../entities/player/gear/grandWeapons.js';
 import { REF11_LOOKS } from '../entities/player/gear/ref11.js';
+import { SAMURAI_V1_ITEMS, SAMURAI_V1_COSTUME_ID, KATANA_V1_WEAPON_ID } from '../entities/player/gear/samuraiV1.js';
 import { getWeaponSpec } from '../entities/player/gear/arsenal.js';
 import { ARMOR_METALS, METAL_IDS, DEFAULT_METAL } from '../entities/player/gear/metals.js';
 import { ACTIVE_TECHNIQUES, ACTIVE_TECHNIQUE_IDS, DEFAULT_TECHNIQUE, PASSIVE_TECHNIQUES, getTechnique } from './techniques.js';
@@ -42,6 +43,7 @@ const SWORD_NAMES = Object.freeze({
   sheet: 'Moonlit Sheet',
   ribbon: 'Ribbon Blade',
   crescent: 'Crescent Moonblade',
+  knight: 'Knight Crystal Sword',
   'sword-dagger': 'Paired Sword & Dagger',
   daggers: 'Shadow Twin Daggers',
   poison: 'Venomfang (Poison Sword)',
@@ -61,27 +63,29 @@ const SWORD_NAMES = Object.freeze({
   axe: 'Emerald Runecrest Double Axe',
   trident: 'Cosmic Hourglass Staff',
   bow: 'Celestial Winged Bow',
+  [KATANA_V1_WEAPON_ID]: 'Katana V1',
   ...Object.fromEntries(GRAND_WEAPON_ITEMS.map((w) => [w.id.replace('grand.', '').toLowerCase(), w.name])),
 });
 
 const SWORD_BY_ITEM = Object.freeze(Object.fromEntries(Object.entries(SWORD_PARAM).map(([k, v]) => [v, k])));
 const NULLABLE_SLOTS = new Set(['head', 'shoulders', 'waist', 'back']);
 const NONE_LABELS = Object.freeze({ head: 'Bare Head', shoulders: 'Unarmored', waist: 'None', back: 'None' });
-const SET_LABELS = Object.freeze({ shroud: 'Shroud', wanderer: 'Wanderer', base: 'Undersuit', moon: 'Moonlit', swallow: 'Swallow', warden: 'Warden', ref11: 'Costume 11', mage: 'Arcanist', elden: 'Elden', arsenal: 'Arsenal', monarch: 'Monarch', lionKnight: 'Lion Knight', samurai: 'Samurai', ronin: 'Ronin', crimsonAssassin: 'Assassin', ranger: 'Ranger', beastcrest: 'Beastcrest', grand: 'Grand Collection' });
+const SET_LABELS = Object.freeze({ shroud: 'Shroud', wanderer: 'Wanderer', base: 'Undersuit', moon: 'Moonlit', swallow: 'Swallow', warden: 'Warden', ref11: 'Costume 11', mage: 'Arcanist', elden: 'Elden', arsenal: 'Arsenal', monarch: 'Monarch', lionKnight: 'Lion Knight', samurai: 'Samurai', samuraiV1: 'Samurai V1', ronin: 'Ronin', crimsonAssassin: 'Assassin', ranger: 'Ranger', beastcrest: 'Beastcrest', grand: 'Grand Collection' });
 
 const eldenFor = (s) => ELDEN_ITEMS.filter((i) => i.slot === s).map((i) => i.id);
 const legendaryFor = (s) => LEGENDARY_ITEMS.filter((i) => i.slot === s).map((i) => i.id);
 const grandFor = (s) => GRAND_ITEMS.filter((i) => i.slot === s).map((i) => i.id);
+const samuraiV1For = (s) => SAMURAI_V1_ITEMS.filter((i) => i.slot === s).map((i) => i.id);
 const SLOT_IDS = Object.freeze({
-  head: Object.freeze(['shroud.hood', null, 'moon.crown', 'moon.crownShaded', 'swallow.tail', 'swallow.tailShaded', 'warden.band', 'warden.bandShaded', 'ref11.hood', 'mage.hat', 'mage.hatShaded', ...eldenFor('head'), ...legendaryFor('head'), ...grandFor('head')]),
-  shoulders: Object.freeze([null, 'wanderer.pauldron', 'warden.pauldron', 'mage.pauldrons', ...eldenFor('shoulders'), ...legendaryFor('shoulders'), ...grandFor('shoulders')]),
-  chest: Object.freeze(['shroud.tunic', 'wanderer.coat', 'base.chest', 'moon.robe', 'swallow.jacket', 'warden.cuirass', 'ref11.tunic', 'mage.robe', ...eldenFor('chest'), ...legendaryFor('chest'), ...grandFor('chest')]),
-  arms: Object.freeze(['shroud.arms', 'wanderer.arms', 'base.arms', 'moon.sleeves', 'swallow.arms', 'warden.arms', 'ref11.arms', 'mage.arms', ...eldenFor('arms'), ...legendaryFor('arms'), ...grandFor('arms')]),
-  waist: Object.freeze(['wanderer.skirt', null, 'moon.skirt', 'swallow.tails', 'warden.skirt', 'ref11.skirt', 'mage.skirt', ...eldenFor('waist'), ...legendaryFor('waist'), ...grandFor('waist')]),
-  legs: Object.freeze(['wanderer.legs', 'base.legs', 'warden.legs', 'ref11.legs', 'mage.boots', ...eldenFor('legs'), ...legendaryFor('legs'), ...grandFor('legs')]),
-  back: Object.freeze(['shroud.cloak', 'wanderer.cape', null, 'swallow.scarf', 'warden.mantle', 'ref11.cloak', 'mage.cape', ...eldenFor('back'), ...legendaryFor('back'), ...grandFor('back')]),
+  head: Object.freeze(['shroud.hood', null, 'moon.crown', 'moon.crownShaded', 'swallow.tail', 'swallow.tailShaded', 'warden.band', 'warden.bandShaded', 'ref11.hood', 'mage.hat', 'mage.hatShaded', ...eldenFor('head'), ...legendaryFor('head'), ...samuraiV1For('head'), ...grandFor('head')]),
+  shoulders: Object.freeze([null, 'wanderer.pauldron', 'warden.pauldron', 'mage.pauldrons', ...eldenFor('shoulders'), ...legendaryFor('shoulders'), ...samuraiV1For('shoulders'), ...grandFor('shoulders')]),
+  chest: Object.freeze(['shroud.tunic', 'wanderer.coat', 'base.chest', 'moon.robe', 'swallow.jacket', 'warden.cuirass', 'ref11.tunic', 'mage.robe', ...eldenFor('chest'), ...legendaryFor('chest'), ...samuraiV1For('chest'), ...grandFor('chest')]),
+  arms: Object.freeze(['shroud.arms', 'wanderer.arms', 'base.arms', 'moon.sleeves', 'swallow.arms', 'warden.arms', 'ref11.arms', 'mage.arms', ...eldenFor('arms'), ...legendaryFor('arms'), ...samuraiV1For('arms'), ...grandFor('arms')]),
+  waist: Object.freeze(['wanderer.skirt', null, 'moon.skirt', 'swallow.tails', 'warden.skirt', 'ref11.skirt', 'mage.skirt', ...eldenFor('waist'), ...legendaryFor('waist'), ...samuraiV1For('waist'), ...grandFor('waist')]),
+  legs: Object.freeze(['wanderer.legs', 'base.legs', 'warden.legs', 'ref11.legs', 'mage.boots', ...eldenFor('legs'), ...legendaryFor('legs'), ...samuraiV1For('legs'), ...grandFor('legs')]),
+  back: Object.freeze(['shroud.cloak', 'wanderer.cape', null, 'swallow.scarf', 'warden.mantle', 'ref11.cloak', 'mage.cape', ...eldenFor('back'), ...legendaryFor('back'), ...samuraiV1For('back'), ...grandFor('back')]),
   weapon: Object.freeze([
-    'wanderer.sword', 'moon.sheet', 'moon.ribbon', 'moon.crescent',
+    'wanderer.sword', 'moon.sheet', 'moon.ribbon', 'moon.crescent', 'knight.sword', KATANA_V1_WEAPON_ID,
     'arsenal.swordDagger', 'arsenal.twinDaggers', 'arsenal.poisonSword', 'arsenal.bloodSucker',
     'arsenal.greatsword', 'arsenal.spear', 'arsenal.katana', 'arsenal.wand', 'arsenal.staff',
     'arsenal.ashJian', 'arsenal.bloodSaber', 'arsenal.moonKatana', 'arsenal.sacredSeal',
@@ -123,10 +127,14 @@ const OUTFIT_RULES = Object.freeze({
   ranger: { hint: '', check: () => true },
   beastcrest: { hint: '', check: () => true },
   ref11: { hint: 'Clear The Last Foundry or any 3 worlds', check: (r) => clearedCount(r) >= 3 || clears(r, 'foundry') },
+  tripo: { hint: '', check: () => true },
+  [SAMURAI_V1_COSTUME_ID]: { hint: '', check: () => true },
 });
 
 const SWORD_RULES = Object.freeze({
   today: { hint: '', check: () => true },
+  knight: { hint: '', check: () => true },
+  [KATANA_V1_WEAPON_ID]: { hint: '', check: () => true },
   sheet: { hint: 'Clear any 3 worlds', check: (r) => clearedCount(r) >= 3 },
   ribbon: { hint: 'Earn Rank A or S on any boss', check: (r) => hasGrade(r, ['A', 'S']) },
   crescent: { hint: 'Earn Rank S on any boss or clear Boss Rush', check: rushOrRankS },

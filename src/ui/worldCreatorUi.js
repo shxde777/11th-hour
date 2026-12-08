@@ -128,6 +128,7 @@ export class WorldCreatorUi {
     for (const [cid, lbl] of [
       ['all', 'All Categories'],
       ['structure', 'Buildings'],
+      ['japanese_arch', 'Japanese Arch (20)'],
       ['interior', 'Interiors'],
       ['monument', 'Monuments'],
       ['prop', 'Props'],
@@ -136,6 +137,7 @@ export class WorldCreatorUi {
       ['tree', 'Trees (18)'],
       ['rock', 'Rocks (20)'],
       ['vegetation', 'Vegetation (22)'],
+      ['water', 'Water & Waterfalls'],
       ['npc', 'NPCs'],
       ['enemy', 'Monsters'],
       ['miniboss', 'Mini Bosses'],

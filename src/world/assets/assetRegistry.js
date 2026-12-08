@@ -2,6 +2,8 @@ import { ARCH_REFERENCE_CATALOG } from '../architecture/archRegistry.js';
 import { TREE_TYPES } from '../nature/trees.js';
 import { GEOLOGY_TYPES } from '../nature/geology.js';
 import { VEGETATION_TYPES } from '../nature/vegetation.js';
+import { WATER_ASSET_TYPES } from './waterAssets.js';
+import { JAPANESE_ARCH_TYPES } from '../architecture/japaneseStructures.js';
 import { BESTIARY_SPECS } from '../../entities/enemies/openWorld/bestiaryCatalog.js';
 
 /**
@@ -241,8 +243,10 @@ const ENEMY_ENTRIES = [
       ? 'Dark Fantasy Creature Lineup.png'
       : b.tier === 'elite'
         ? 'Six Dark-Fantasy Elite Enemies.png'
-        : 'Gothic Monster Bestiary Lineup.png',
-    name: `${b.tier === 'miniboss' ? 'Mini Boss' : b.tier === 'elite' ? 'Elite' : 'Monster'} · ${b.name}`,
+        : b.tier === 'spectral'
+          ? 'Samurai V1 Spectral & Hollow Lineup'
+          : 'Gothic Monster Bestiary Lineup.png',
+    name: `${b.tier === 'miniboss' ? 'Mini Boss' : b.tier === 'elite' ? 'Elite' : b.tier === 'spectral' ? 'Spectral' : 'Monster'} · ${b.name}`,
     category: b.tier === 'miniboss' ? 'miniboss' : 'enemy',
     subCategory: `Bestiary (${b.tier})`,
     characteristics: `${b.bossRef} — HP ${b.hp}, Posture ${b.posture}`,
@@ -300,12 +304,53 @@ const ROAD_AND_SPAWN_ENTRIES = [
   },
 ];
 
+const WATER_ENTRIES = WATER_ASSET_TYPES.map((w) => ({
+  id: w.id,
+  refIndex: null,
+  refFile: 'Next-Gen Water System',
+  name: w.name,
+  category: 'water',
+  subCategory: w.subCategory,
+  characteristics: w.characteristics,
+  regions: w.regions,
+  hasInterior: false,
+  interactive: w.id.includes('pond') || w.id.includes('ripple') || w.id.includes('rain') || w.id.includes('basin') || w.id.includes('prefab'),
+  animated: true,
+  collisionMode: 'Selective wet shore/boulder colliders + walkable shallow basin',
+  footprint: w.footprint,
+  builderId: w.id,
+  kind: 'water',
+  defaults: w.defaults,
+  status: 'implemented',
+  module: 'src/world/assets/waterAssets.js',
+}));
+
+const JAPANESE_ARCH_ENTRIES = JAPANESE_ARCH_TYPES.map((j) => ({
+  id: j.id,
+  refIndex: null,
+  refFile: 'Japanese Architecture Collection (V1)',
+  name: j.name,
+  category: 'japanese_arch',
+  subCategory: j.subCategory,
+  characteristics: j.characteristics,
+  regions: ['all'],
+  hasInterior: !!j.hasInterior,
+  interactive: false,
+  animated: true,
+  kind: 'japanese_arch',
+  builderId: j.builderId,
+  status: 'implemented',
+  module: 'src/world/architecture/japaneseStructures.js',
+}));
+
 export const SHARED_ASSET_REGISTRY = Object.freeze([
   ...ARCH_ENTRIES,
+  ...JAPANESE_ARCH_ENTRIES,
   ...MODULAR_ENTRIES,
   ...TREE_ENTRIES,
   ...ROCK_ENTRIES,
   ...VEG_ENTRIES,
+  ...WATER_ENTRIES,
   ...NPC_ENTRIES,
   ...ENEMY_ENTRIES,
   ...ROAD_AND_SPAWN_ENTRIES,
@@ -318,6 +363,7 @@ export const SHARED_ASSETS_BY_ID = Object.freeze(
 export const SHARED_ASSET_CATEGORIES = Object.freeze([
   { id: 'all', label: 'All Assets' },
   { id: 'structure', label: 'Buildings & Structures' },
+  { id: 'japanese_arch', label: 'Japanese Architecture (20)' },
   { id: 'interior', label: 'Enterable Interiors' },
   { id: 'monument', label: 'Monuments & Portals' },
   { id: 'prop', label: 'Props & Interactive' },
@@ -327,6 +373,7 @@ export const SHARED_ASSET_CATEGORIES = Object.freeze([
   { id: 'tree', label: 'Trees (18)' },
   { id: 'rock', label: 'Rocks & Cliffs (20)' },
   { id: 'vegetation', label: 'Vegetation & Flora (22)' },
+  { id: 'water', label: 'Water & Waterfalls (18)' },
   { id: 'npc', label: 'Story & Hub NPCs' },
   { id: 'enemy', label: 'Skeletons & Monsters' },
   { id: 'miniboss', label: 'Mini Bosses' },

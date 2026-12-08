@@ -1,6 +1,7 @@
 import {
   ELDER_SPELLS, ELDER_SPELL_IDS, GRAND_MOVESETS, movesetSignature,
 } from './grandMovesets.js';
+import { isSamuraiV1Active } from './gear/samuraiV1.js';
 
 export { ELDER_SPELLS, ELDER_SPELL_IDS, movesetSignature };
 
@@ -521,6 +522,45 @@ export const WEAPON_MOVESETS = Object.freeze({
     roll: mkHit(1, { name: 'Uppercut Crescent', anim: { kind: 'clip', clip: 'risingSlash' }, windup: 0.085, active: 0.11, recovery: 0.20, chain: 0.24, damage: 32, poise: 22, reach: 0.62, lunge: 0.56, contact: 'sweep' }),
   }),
 
+  knightCrystal: Object.freeze({
+    light: [
+      mkHit(1, { name: 'Crystalline Edge Cut', anim: { kind: 'clip', clip: 'drawCut' }, windup: 0.095, active: 0.12, recovery: 0.21, chain: 0.25, damage: 31, poise: 23, reach: 0.63, lunge: 0.48, contact: 'sweep' }),
+      mkHit(2, { name: 'Prism Guard Backhand', anim: { kind: 'clip', clip: 'flatBackhand' }, windup: 0.095, active: 0.12, recovery: 0.21, chain: 0.25, damage: 34, poise: 25, reach: 0.65, lunge: 0.50, contact: 'sweep' }),
+      mkHit(3, { name: 'Faceted Rising Shear', anim: { kind: 'clip', clip: 'risingSlash', hop: 0.12 }, windup: 0.11, active: 0.13, recovery: 0.22, chain: 0.26, damage: 38, poise: 28, reach: 0.68, lunge: 0.54, contact: 'sweep' }),
+      mkHit(4, { name: 'Crystal Lance Finisher', special: 'wave', anim: { kind: 'clip', clip: 'straightThrust' }, windup: 0.16, active: 0.14, recovery: 0.32, chain: 0.36, damage: 50, poise: 38, reach: 0.80, lunge: 0.78, heavy: true, contact: 'thrust' }),
+    ],
+    heavy: { kind: 'heavy', name: 'Prism Breaker Lunge', special: 'wave', anim: { kind: 'clip', clip: 'lunge', turn: 0.18 }, windup: 0.175, active: 0.14, recovery: 0.34, chain: 0.37, damage: 55, poise: 42, reach: 0.82, lunge: 0.90, dash: 6.4, heavy: true, contact: 'thrust' },
+    cleave: { kind: 'heavy', name: 'Aegis Crystal Sunder', special: 'wave', anim: { kind: 'clip', clip: 'heavyCrush', hop: 0.20 }, windup: 0.20, active: 0.15, recovery: 0.38, chain: 0.40, damage: 52, damageMax: 98, poise: 40, poiseMax: 76, reach: 0.78, lunge: 0.60, travel: 3.6, travelMax: 6.6, dash: 6.6, heavy: true, contact: 'sweep' },
+    sprint: mkHit(1, { name: 'Crystal Vault Thrust', anim: { kind: 'clip', clip: 'lunge' }, windup: 0.085, active: 0.12, recovery: 0.20, chain: 0.25, damage: 35, poise: 27, reach: 0.74, lunge: 0.92, contact: 'thrust' }),
+    roll: mkHit(1, { name: 'Evade Prism Snap', anim: { kind: 'clip', clip: 'risingBackhand' }, windup: 0.082, active: 0.11, recovery: 0.19, chain: 0.23, damage: 30, poise: 21, reach: 0.61, lunge: 0.54, contact: 'sweep' }),
+  }),
+
+  katanaV1Base: Object.freeze({
+    light: [
+      mkHit(1, { name: 'Red Edge Iai Cut', anim: { kind: 'clip', clip: 'drawCut' }, windup: 0.088, active: 0.11, recovery: 0.19, chain: 0.23, damage: 30, poise: 20, reach: 0.68, lunge: 0.56, contact: 'sweep' }),
+      mkHit(2, { name: 'Scarlet Reverse Sweep', anim: { kind: 'clip', clip: 'flatBackhand' }, windup: 0.084, active: 0.11, recovery: 0.19, chain: 0.23, damage: 33, poise: 22, reach: 0.70, lunge: 0.52, contact: 'sweep' }),
+      mkHit(3, { name: 'Diagonal Gale Rise', anim: { kind: 'clip', clip: 'risingSlash' }, windup: 0.095, active: 0.12, recovery: 0.21, chain: 0.25, damage: 37, poise: 26, reach: 0.72, lunge: 0.58, contact: 'sweep' }),
+      mkHit(4, { name: 'Katana V1 Crimson Rend', special: 'wave', anim: { kind: 'clip', clip: 'fallingBackhand', hop: 0.14 }, windup: 0.15, active: 0.13, recovery: 0.30, chain: 0.34, damage: 49, poise: 36, reach: 0.78, lunge: 0.72, heavy: true, contact: 'sweep' }),
+    ],
+    heavy: { kind: 'heavy', name: 'Katana V1 Deep Draw', special: 'wave', anim: { kind: 'clip', clip: 'drawCut', turn: 0.20 }, windup: 0.17, active: 0.13, recovery: 0.32, chain: 0.36, damage: 56, poise: 40, reach: 0.80, lunge: 0.86, dash: 6.4, heavy: true, contact: 'sweep' },
+    cleave: { kind: 'heavy', name: 'Charged Ember Sever', special: 'wave', anim: { kind: 'clip', clip: 'heavyCrush', hop: 0.18 }, windup: 0.20, active: 0.15, recovery: 0.36, chain: 0.38, damage: 54, damageMax: 102, poise: 40, poiseMax: 74, reach: 0.84, lunge: 0.64, travel: 3.8, travelMax: 7.0, dash: 7.0, heavy: true, contact: 'sweep' },
+    sprint: mkHit(1, { name: 'Running Katana Flash', anim: { kind: 'clip', clip: 'saberFlick' }, windup: 0.08, active: 0.12, recovery: 0.19, chain: 0.24, damage: 34, poise: 24, reach: 0.74, lunge: 0.90, contact: 'sweep' }),
+    roll: mkHit(1, { name: 'Counter Rise Katana', anim: { kind: 'clip', clip: 'risingBackhand' }, windup: 0.08, active: 0.11, recovery: 0.18, chain: 0.22, damage: 31, poise: 21, reach: 0.64, lunge: 0.56, contact: 'sweep' }),
+  }),
+
+  samuraiV1Set: Object.freeze({
+    light: [
+      mkHit(1, { name: 'Samurai V1 Diagonal Iai', special: 'samuraiV1Slash', anim: { kind: 'clip', clip: 'drawCut' }, windup: 0.075, active: 0.10, recovery: 0.17, chain: 0.21, damage: 34, poise: 24, reach: 0.74, lunge: 0.62, contact: 'sweep' }),
+      mkHit(2, { name: 'Samurai V1 Reverse Horizon', special: 'samuraiV1Slash', anim: { kind: 'clip', clip: 'flatBackhand' }, windup: 0.072, active: 0.10, recovery: 0.17, chain: 0.21, damage: 38, poise: 26, reach: 0.76, lunge: 0.58, contact: 'sweep' }),
+      mkHit(3, { name: 'Samurai V1 Advancing Strike', special: 'samuraiV1Slash', anim: { kind: 'clip', clip: 'risingSlash', hop: 0.12 }, windup: 0.082, active: 0.12, recovery: 0.19, chain: 0.23, damage: 42, poise: 30, reach: 0.80, lunge: 0.68, contact: 'sweep' }),
+      mkHit(4, { name: 'Samurai V1 Finishing Sever', special: 'crimson_horizon', anim: { kind: 'clip', clip: 'fallingBackhand', hop: 0.16 }, windup: 0.14, active: 0.13, recovery: 0.28, chain: 0.32, damage: 56, poise: 42, reach: 0.86, lunge: 0.82, heavy: true, contact: 'sweep' }),
+    ],
+    heavy: { kind: 'heavy', name: 'Crimson Charged Strike', special: 'crimson_horizon', anim: { kind: 'clip', clip: 'drawCut', turn: 0.24 }, windup: 0.16, active: 0.13, recovery: 0.30, chain: 0.34, damage: 64, poise: 48, reach: 0.88, lunge: 0.96, dash: 7.2, heavy: true, contact: 'sweep' },
+    cleave: { kind: 'heavy', name: 'Blood Moon Charged Cut', special: 'blood_moon_severance', anim: { kind: 'clip', clip: 'heavyCrush', hop: 0.22 }, windup: 0.19, active: 0.15, recovery: 0.34, chain: 0.36, damage: 62, damageMax: 118, poise: 46, poiseMax: 84, reach: 0.92, lunge: 0.72, travel: 4.2, travelMax: 7.6, dash: 7.6, heavy: true, contact: 'sweep' },
+    sprint: mkHit(1, { name: 'Phantom Dash Slash', special: 'samuraiV1Slash', anim: { kind: 'clip', clip: 'lunge' }, windup: 0.072, active: 0.12, recovery: 0.18, chain: 0.22, damage: 40, poise: 28, reach: 0.82, lunge: 0.98, contact: 'thrust' }),
+    roll: mkHit(1, { name: 'Iai Counter Rising Cut', special: 'samuraiV1Slash', anim: { kind: 'clip', clip: 'risingSlash' }, windup: 0.070, active: 0.10, recovery: 0.17, chain: 0.20, damage: 36, poise: 24, reach: 0.72, lunge: 0.64, contact: 'sweep' }),
+  }),
+
   ...GRAND_MOVESETS,
 });
 
@@ -536,10 +576,13 @@ export const CATEGORY_MOVESETS = Object.freeze({
 });
 
 /** Resolve active moveset for weapon style/category (`null` keeps classic longsword moveset unchanged). */
-export function resolveWeaponMoveset(stats) {
+export function resolveWeaponMoveset(stats, player = null) {
   if (!stats) return null;
   const st = stats.style ?? stats.category;
   if (!st || st === 'sword') return null;
+  if (st === 'katanaV1Base' && player && isSamuraiV1Active(player)) {
+    return WEAPON_MOVESETS.samuraiV1Set;
+  }
   return WEAPON_MOVESETS[st] ?? CATEGORY_MOVESETS[st] ?? null;
 }
 

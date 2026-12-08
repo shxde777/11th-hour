@@ -10,6 +10,9 @@ import { ACTIVE_TECHNIQUES } from '../game/techniques.js';
 import { LEVELS, levelUrl } from '../levels/index.js';
 import { VISUAL_PROFILES, PROFILE_IDS, CAMERA_PRESETS, CAMERA_PRESET_IDS, REFLECTION_QUALITY_IDS } from '../render/visualProfile.js';
 import { ENCHANT_IDS, ENCHANT_DEFS } from '../entities/player/cinemaEnchantFx.js';
+import { SAMURAI_V1_ABILITIES } from '../entities/player/samuraiV1Vfx.js';
+import { SAMURAI_V1_COSTUME_ID, KATANA_V1_WEAPON_ID } from '../entities/player/gear/samuraiV1.js';
+import { LIGHTING_PRESETS, LIGHTING_PRESET_IDS } from '../render/lightingPresets.js';
 import { STORY_NPCS } from '../entities/npc/npcs.js';
 import { button, el } from './dom.js';
 import { SandboxEditorUi } from './sandboxEditor.js';
@@ -22,6 +25,14 @@ const WEATHER_MODES = Object.freeze([
   ['rain', 'RAIN'],
   ['storm', 'STORM'],
 ]);
+
+const WATER_WEATHER_PRESETS = Object.freeze({
+  auto: { rainEnabled: true, rainIntensity: 0.0, cloudsEnabled: true, cloudDensity: 0.36 },
+  clear: { rainEnabled: false, rainIntensity: 0.0, cloudsEnabled: true, cloudDensity: 0.10 },
+  drizzle: { rainEnabled: true, rainIntensity: 0.35, cloudsEnabled: true, cloudDensity: 0.45 },
+  rain: { rainEnabled: true, rainIntensity: 0.68, cloudsEnabled: true, cloudDensity: 0.68 },
+  storm: { rainEnabled: true, rainIntensity: 1.0, cloudsEnabled: true, cloudDensity: 0.90 },
+});
 
 const AI_MODES = Object.freeze([
   ['passive', 'PASSIVE'],
@@ -44,7 +55,7 @@ export class TestingPanel {
     this._weaponCat = 'all';
     this._lookCat = 'all';
     this._workspace = 'combat'; // 'combat' | 'studio'
-    this._buttons = { weather: [], ai: [], foeLevel: [], bosses: [], weapons: [], looks: [], techs: [], speed: [], profiles: [], charStyles: [], camPresets: [], reflections: [], enchants: [], spells: [], weaponCats: [], lookCats: [], workspaceTabs: [] };
+    this._buttons = { weather: [], ai: [], foeLevel: [], bosses: [], weapons: [], looks: [], techs: [], speed: [], profiles: [], charStyles: [], camPresets: [], reflections: [], waterToggles: [], waterDebugs: [], enchants: [], spells: [], weaponCats: [], lookCats: [], workspaceTabs: [], samuraiBtns: [], samuraiVfxToggles: [], windPresets: [], lightPresets: [] };
 
     this.toggleBtn = button(parent, 'ab-sbx-toggle ab-play', () => {
       this.toggle();
@@ -84,6 +95,9 @@ export class TestingPanel {
     this.bodyOrig = this.body;
     this.body = this._combatWrap;
     this._buildTelemetry();
+    this._buildSamuraiV1LabSection();
+    this._buildJapaneseWindLightSection();
+    this._buildWaterInspectorSection();
     if (game?.level?.isCinemaWorld || game?.visualProfile?.isExperimental) this._buildStudioSection();
     this._buildWeatherSection();
     this._buildMobSection();
@@ -313,12 +327,337 @@ export class TestingPanel {
     origBtn.dataset.studioAction = 'exitOriginal';
   }
 
+  _samuraiSys() {
+    return this.game?.player?.samuraiV1 ?? null;
+  }
+
+  _buildSamuraiV1LabSection() {
+    const sec = this._section('SAMURAI V1 × KATANA V1 & VFX LAB');
+    el('div', 'ab-sbx-sub', 'TRANSIENT SANDBOX EQUIP (CAMPAIGN ISOLATED)', sec);
+    const eqRow = el('div', 'ab-sbx-grid cols2', null, sec);
+    for (const [mode, label] of [
+      ['both', 'EQUIP FULL V1 SET'],
+      ['costume', 'SAMURAI V1 OUTFIT'],
+      ['weapon', 'KATANA V1 ONLY'],
+      ['reset', 'RESET TO DEFAULT'],
+    ]) {
+      const b = button(eqRow, 'ab-sbx-btn', () => {
+        this._dir()?.equipSamuraiV1Set?.(mode);
+        b.blur?.();
+        this.refresh();
+      });
+      b.textContent = label;
+      b.dataset.samuraiEquip = mode;
+      this._buttons.samuraiBtns.push([mode, b]);
+    }
+
+    el('div', 'ab-sbx-sub', '5 EXCLUSIVE ABILITIES (KEYS [1]-[5] WHEN ACTIVE)', sec);
+    const abRow = el('div', 'ab-sbx-grid cols2', null, sec);
+    for (const ab of SAMURAI_V1_ABILITIES) {
+      const b = button(abRow, 'ab-sbx-btn', () => {
+        const sys = this._samuraiSys();
+        if (sys && !sys.isSetActive()) this._dir()?.equipSamuraiV1Set?.('both');
+        this._samuraiSys()?.triggerAbility?.(ab.id, { testingPreview: true });
+        b.blur?.();
+        this.refresh();
+      });
+      b.textContent = `[${ab.slot}] ${ab.name.toUpperCase()}`;
+      b.title = ab.summary;
+      b.dataset.samuraiAbility = ab.id;
+    }
+    const rstCdBtn = button(abRow, 'ab-sbx-btn', () => {
+      this._samuraiSys()?.resetCooldowns?.();
+      rstCdBtn.blur?.();
+      this.refresh();
+    });
+    rstCdBtn.textContent = 'RESET COOLDOWNS';
+
+    el('div', 'ab-sbx-sub', 'ABILITY VFX INSPECTOR (LIVE TUNING)', sec);
+    const vfxWrap = el('div', 'ab-sbx-sec', null, sec);
+    this._vfxSliders = [];
+    const addVfxSlider = (label, key, min, max, step, fallback) => {
+      const row = el('div', 'ab-sbx-row', null, vfxWrap);
+      row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:6px;margin:2px 0;font-size:10px;';
+      const lbl = el('span', '', `${label}: ${fallback.toFixed(2)}`, row);
+      const inp = document.createElement('input');
+      inp.type = 'range';
+      inp.min = String(min);
+      inp.max = String(max);
+      inp.step = String(step);
+      inp.value = String(fallback);
+      inp.style.width = '112px';
+      inp.dataset.vfxSlider = key;
+      inp.addEventListener('input', () => {
+        const v = Number(inp.value);
+        lbl.textContent = `${label}: ${v.toFixed(2)}`;
+        const sys = this._samuraiSys();
+        if (sys?.vfxConfig) sys.vfxConfig[key] = v;
+      });
+      this._vfxSliders.push([key, label, inp, lbl]);
+      row.appendChild(inp);
+    };
+    addVfxSlider('VFX INTENS', 'intensity', 0.25, 2.5, 0.05, 1.0);
+    addVfxSlider('PARTICLES', 'particleDensity', 0.2, 2.5, 0.05, 1.0);
+    addVfxSlider('GLYPH SIZE', 'glyphSize', 0.4, 2.0, 0.05, 1.0);
+    addVfxSlider('TRAIL LEN', 'trailLength', 0.35, 1.0, 0.05, 1.0);
+    addVfxSlider('TRAIL LIFE', 'trailLifetime', 0.10, 0.80, 0.02, 0.34);
+    addVfxSlider('ANIM SPD', 'animSpeed', 0.4, 2.2, 0.05, 1.0);
+    addVfxSlider('BLOOM GAIN', 'bloomScale', 0.25, 2.2, 0.05, 1.0);
+
+    const vfxToggles = el('div', 'ab-sbx-grid cols3', null, sec);
+    for (const [key, label] of [
+      ['showRange', 'RANGE RING'],
+      ['cameraShake', 'CAM SHAKE'],
+      ['reducedFlash', 'LOW FLASH'],
+    ]) {
+      const b = button(vfxToggles, 'ab-sbx-btn', () => {
+        const cfg = this._samuraiSys()?.vfxConfig;
+        if (cfg) cfg[key] = !cfg[key];
+        b.blur?.();
+        this.refresh();
+      });
+      b.dataset.vfxToggle = key;
+      this._buttons.samuraiVfxToggles.push([key, b, label]);
+    }
+  }
+
+  _buildJapaneseWindLightSection() {
+    const sec = this._section('JAPANESE COURTYARD · WIND & LIGHT LAB');
+    const envRow = el('div', 'ab-sbx-grid cols2', null, sec);
+    this.jpEnvBtn = button(envRow, 'ab-sbx-btn', () => {
+      this._dir()?.toggleJapaneseEnv?.();
+      this.jpEnvBtn.blur?.();
+      this.refresh();
+    });
+    this.jpEnvBtn.textContent = 'JAPANESE COURTYARD: OFF';
+    this.jpEnvBtn.dataset.jpAction = 'toggleEnv';
+
+    const warpJpBtn = button(envRow, 'ab-sbx-btn', () => {
+      const d = this._dir();
+      if (d && !d.jpEnvActive) d.toggleJapaneseEnv?.(true);
+      this.game?.player?.debug?.teleport?.(0, 10.2);
+      this.game?.cameraRig?.snap?.(this.game.player.position);
+      warpJpBtn.blur?.();
+      this.refresh();
+    });
+    warpJpBtn.textContent = 'WARP: TORII COURTYARD';
+    warpJpBtn.dataset.jpAction = 'warp';
+
+    el('div', 'ab-sbx-sub', 'UNIFIED WIND & FABRIC PRESETS', sec);
+    const windRow = el('div', 'ab-sbx-grid', null, sec);
+    this._windMode = 'auto';
+    for (const [wid, label] of [
+      ['auto', 'AUTO'],
+      ['calm', 'CALM'],
+      ['breeze', 'BREEZE'],
+      ['strong', 'STRONG'],
+      ['gusts', 'GUSTS'],
+    ]) {
+      const b = button(windRow, 'ab-sbx-btn', () => {
+        this._windMode = wid;
+        this._dir()?.setWindPreset?.(wid);
+        b.blur?.();
+        this.refresh();
+      });
+      b.textContent = label;
+      b.dataset.windPreset = wid;
+      this._buttons.windPresets.push([wid, b]);
+    }
+
+    el('div', 'ab-sbx-sub', 'SHIFTING ATMOSPHERE & LIGHTING', sec);
+    const lightRow = el('div', 'ab-sbx-grid cols3', null, sec);
+    for (const lid of LIGHTING_PRESET_IDS) {
+      const def = LIGHTING_PRESETS[lid];
+      const b = button(lightRow, 'ab-sbx-btn', () => {
+        this._dir()?.setLightingPreset?.(lid, false);
+        b.blur?.();
+        this.refresh();
+      });
+      b.textContent = lid === 'shifting' ? 'SHIFT CYCLE' : (def?.label?.split(' ')?.[0] ?? lid).toUpperCase();
+      b.title = def?.label ?? 'Continuously shift atmosphere presets smoothly';
+      b.dataset.lightPreset = lid;
+      this._buttons.lightPresets.push([lid, b]);
+    }
+  }
+
+  _waterCtrl() {
+    return this.game?.world?.forest?.waterfall ?? this.game?.world?.forest?.water ?? null;
+  }
+
+  _buildWaterInspectorSection() {
+    const sec = this._section('ASCII WATER & WEATHER REFERENCE LAB');
+    el('div', 'ab-sbx-sub', 'QUALITY & RECONSTRUCTION PRESETS', sec);
+    const refRow = el('div', 'ab-sbx-grid cols2', null, sec);
+    const refBtn = button(refRow, 'ab-sbx-btn', () => {
+      this._waterCtrl()?.setPreset?.('reference', this.game);
+      refBtn.blur?.();
+      this.refresh();
+    });
+    refBtn.textContent = 'REFERENCE ACCURATE ASCII WATERFALL';
+    refBtn.dataset.waterPreset = 'reference';
+    this._buttons.reflections.push(['reference', refBtn]);
+
+    const rstWaterBtn = button(refRow, 'ab-sbx-btn', () => {
+      this._waterCtrl()?.resetDefaults?.(this.game);
+      rstWaterBtn.blur?.();
+      this.refresh();
+    });
+    rstWaterBtn.textContent = 'RESET WATER DEFAULTS';
+    rstWaterBtn.dataset.waterAction = 'resetWater';
+
+    const pRow = el('div', 'ab-sbx-grid', null, sec);
+    for (const pid of ['low', 'medium', 'high', 'ultra']) {
+      const b = button(pRow, 'ab-sbx-btn', () => {
+        const w = this._waterCtrl();
+        if (w?.setPreset) w.setPreset(pid, this.game);
+        else this.game?.setReflectionQuality?.(pid);
+        b.blur?.();
+        this.refresh();
+      });
+      b.textContent = pid.toUpperCase();
+      b.dataset.waterPreset = pid;
+      this._buttons.reflections.push([pid, b]);
+    }
+
+    el('div', 'ab-sbx-sub', 'FEATURE PASS TOGGLES', sec);
+    const tRow = el('div', 'ab-sbx-grid cols2', null, sec);
+    const toggleDefs = [
+      ['planarReflections', 'PLANAR REFL'],
+      ['dynamicRipples', 'GPU RIPPLES'],
+      ['refraction', 'REFRACTION'],
+      ['asciiParticles', "ASCII 'o' DROPS"],
+      ['mistEnabled', 'CLIFF MIST'],
+      ['rainEnabled', 'ASCII RAIN'],
+      ['cloudsEnabled', 'ASCII CLOUDS'],
+    ];
+    for (const [key, label] of toggleDefs) {
+      const b = button(tRow, 'ab-sbx-btn', () => {
+        const w = this._waterCtrl();
+        if (w?.config && w?.setParams) {
+          const nextOn = !w.config[key];
+          const patch = { [key]: nextOn };
+          if (key === 'rainEnabled' && nextOn && !(w.config.rainIntensity > 0.02)) {
+            patch.rainIntensity = 0.55;
+          }
+          w.setParams(patch, this.game);
+        }
+        b.blur?.();
+        this.refresh();
+      });
+      b.textContent = label;
+      b.dataset.waterToggle = key;
+      this._buttons.waterToggles.push([key, b, label]);
+    }
+
+    el('div', 'ab-sbx-sub', 'SHADER DEBUG OVERLAY', sec);
+    const dRow = el('div', 'ab-sbx-grid', null, sec);
+    for (const [did, label] of [[0, 'FULL'], [1, 'REFL'], [2, 'RIPPLE'], [3, 'DEPTH'], [4, 'NORM']]) {
+      const b = button(dRow, 'ab-sbx-btn', () => {
+        this._waterCtrl()?.setParams?.({ debugMode: did }, this.game);
+        b.blur?.();
+        this.refresh();
+      });
+      b.textContent = label;
+      b.dataset.waterDebug = String(did);
+      this._buttons.waterDebugs.push([did, b]);
+    }
+
+    el('div', 'ab-sbx-sub', 'WATERFALL, REFLECTION & WEATHER TUNING', sec);
+    const sWrap = el('div', 'ab-sbx-sec', null, sec);
+    this._waterSliders = [];
+    const addSlider = (label, key, min, max, step, fallback) => {
+      const row = el('div', 'ab-sbx-row', null, sWrap);
+      row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:6px;margin:2px 0;font-size:10px;';
+      const lbl = el('span', '', `${label}: ${fallback.toFixed(2)}`, row);
+      const inp = document.createElement('input');
+      inp.type = 'range';
+      inp.min = String(min);
+      inp.max = String(max);
+      inp.step = String(step);
+      inp.value = String(fallback);
+      inp.style.width = '112px';
+      inp.dataset.waterSlider = key;
+      inp.addEventListener('input', () => {
+        const v = Number(inp.value);
+        lbl.textContent = `${label}: ${v.toFixed(2)}`;
+        this._waterCtrl()?.setParams?.({ [key]: v }, this.game);
+      });
+      this._waterSliders.push([key, label, inp, lbl]);
+      row.appendChild(inp);
+    };
+    addSlider('FLOW SPD', 'flowSpeed', 0.25, 2.5, 0.05, 1.0);
+    addSlider("ASCII 'o' %", 'particleDensity', 0.1, 2.5, 0.05, 1.0);
+    addSlider('TURBULENCE', 'turbulence', 0.1, 2.5, 0.05, 1.0);
+    addSlider('GLYPH SIZE', 'glyphSizeScale', 0.5, 2.0, 0.05, 1.0);
+    addSlider('SUPPORT VOL', 'supportingOpacity', 0.0, 1.0, 0.04, 0.24);
+    addSlider('REFL STR', 'reflectionStrength', 0.0, 2.0, 0.05, 1.0);
+    addSlider('RIPPLE DAMP', 'rippleDamping', 0.92, 0.996, 0.002, 0.985);
+    addSlider('DISTORT', 'distortionStrength', 0.1, 2.2, 0.05, 1.0);
+    addSlider('FOAM DENS', 'foamDensity', 0.0, 2.0, 0.05, 1.0);
+    addSlider('WATER ASCII', 'asciiWaterAmount', 0.0, 1.0, 0.05, 1.0);
+    addSlider('MIST OPAC', 'mistOpacity', 0.0, 2.0, 0.05, 0.85);
+    addSlider('RAIN %', 'rainIntensity', 0.0, 1.0, 0.05, 0.55);
+    addSlider('CLOUD DENS', 'cloudDensity', 0.0, 1.0, 0.05, 0.62);
+    addSlider('MOON LIGHT', 'moonBrightness', 0.1, 2.0, 0.05, 1.15);
+
+    const wRow = el('div', 'ab-sbx-grid cols3', null, sec);
+    const warpBtn = button(wRow, 'ab-sbx-btn', () => {
+      const g = this.game;
+      const spot = this._waterCtrl()?.spot;
+      if (g?.player && spot) {
+        g.player.debug?.teleport?.(spot.pondX ?? 0, (spot.pondZ ?? -14.8) + 1.4);
+        g.cameraRig?.snap?.(g.player.position);
+      }
+      warpBtn.blur?.();
+    });
+    warpBtn.textContent = 'WARP: POOL';
+    warpBtn.dataset.waterAction = 'warpPool';
+
+    const closeBtn2 = button(wRow, 'ab-sbx-btn', () => {
+      const g = this.game;
+      const spot = this._waterCtrl()?.spot;
+      if (g?.player && spot) {
+        g.player.debug?.teleport?.(spot.cliffX ?? 0, (spot.spillZ ?? -17.9) + 1.2);
+        g.cameraRig?.snap?.(g.player.position);
+      }
+      closeBtn2.blur?.();
+    });
+    closeBtn2.textContent = "CLOSE 'o'";
+    closeBtn2.dataset.waterAction = 'warpFalls';
+
+    const riverBtn = button(wRow, 'ab-sbx-btn', () => {
+      const g = this.game;
+      const spot = this._waterCtrl()?.spot;
+      if (g?.player && spot) {
+        g.player.debug?.teleport?.((spot.pondX ?? 0) + 7.5, (spot.pondZ ?? -14.8) + 8.5);
+        g.cameraRig?.snap?.(g.player.position);
+      }
+      riverBtn.blur?.();
+    });
+    riverBtn.textContent = 'WARP: RIVER';
+    riverBtn.dataset.waterAction = 'warpRiver';
+  }
+
   _buildWeatherSection() {
     const sec = this._section('WEATHER & STORM');
     const row = el('div', 'ab-sbx-grid', null, sec);
     for (const [id, label] of WEATHER_MODES) {
       const b = button(row, 'ab-sbx-btn', () => {
-        this._weather()?.setMode?.(id, 0.8);
+        this._weatherUiMode = id;
+        const fastClear = id === 'clear' ? 0.08 : 0.75;
+        this._weather()?.setMode?.(id, fastClear);
+        const preset = WATER_WEATHER_PRESETS[id];
+        if (preset) {
+          this._waterCtrl()?.setParams?.(preset, this.game);
+          if (id === 'clear') {
+            const rs = this._waterCtrl()?.rainSys;
+            if (rs) {
+              rs.clear?.();
+              rs.intensity = 0;
+              if (rs.mesh) rs.mesh.visible = false;
+            }
+          }
+        }
         b.blur?.();
         this.refresh();
       });
@@ -339,6 +678,9 @@ export class TestingPanel {
       ['caster', '+ BONE MAGE', 1, 'caster'],
       ['dummy', '+ BONE DUMMY', 1, 'dummy'],
       ['pack', '+ PACK ×3', 3, 'skirmisher'],
+      ['crimson_revenant_v1', '+ CRIMSON REVENANT', 1, 'crimson_revenant_v1'],
+      ['crimson_guardian_v1', '+ CRIMSON GUARDIAN', 1, 'crimson_guardian_v1'],
+      ['corrupted_hollow_v1', '+ CORRUPTED HOLLOW', 1, 'corrupted_hollow_v1'],
     ];
     for (const [id, label, count, variant] of spawns) {
       const b = button(spawnRow, 'ab-sbx-btn', () => {
@@ -465,6 +807,7 @@ export class TestingPanel {
       return String(w.name).replace(/\s*\([^)]*\)/g, '');
     };
     const classifyWeapon = (w) => {
+      if (w.id === KATANA_V1_WEAPON_ID) return 'blade';
       if (!w.id.startsWith('grand.')) return 'classic';
       const cat = w.weapon?.category ?? 'sword';
       if (cat === 'mage' || cat === 'faith') return 'mage';
@@ -476,7 +819,8 @@ export class TestingPanel {
     };
     for (const w of weapons) {
       const b = button(wGrid, 'ab-sbx-btn', () => {
-        this.game?.pickGearSlot?.('weapon', w.id, { fromArmory: true });
+        if (this.game?.level?.isTesting) this.game?.pickGearSlot?.('weapon', w.id, { fromArmory: false });
+        else this.game?.pickGearSlot?.('weapon', w.id, { fromArmory: true });
         b.blur?.();
         this.refresh();
       });
@@ -530,7 +874,8 @@ export class TestingPanel {
       if (!look) continue;
       const order = look.order ?? 'Classic';
       const b = button(lGrid, 'ab-sbx-btn', () => {
-        this.game?.pickHeroLook?.(id, { fromArmory: true });
+        if (this.game?.level?.isTesting) this.game?.pickHeroLook?.(id, { fromArmory: false });
+        else this.game?.pickHeroLook?.(id, { fromArmory: true });
         b.blur?.();
         this.refresh();
       });
@@ -657,7 +1002,10 @@ export class TestingPanel {
     this.on = next;
     this.panel.classList.toggle('on', next);
     this.toggleBtn.classList.toggle('on', next);
-    if (next) this.refresh();
+    if (next) {
+      if (this._combatWrap) this._combatWrap.scrollTop = 0;
+      this.refresh();
+    }
     return next;
   }
 
@@ -678,7 +1026,7 @@ export class TestingPanel {
     for (const [wid, b] of this._buttons.workspaceTabs) b.classList.toggle('on', wid === this._workspace);
     const g = this.game;
     const w = this._weather();
-    const wMode = w?.mode ?? 'auto';
+    const wMode = w?.tune ? (w?.mode ?? 'auto') : (this._weatherUiMode ?? 'auto');
     for (const [id, b] of this._buttons.weather) b.classList.toggle('on', id === wMode);
 
     const d = this._dir();
@@ -743,8 +1091,25 @@ export class TestingPanel {
     for (const [id, b] of this._buttons.charStyles) b.classList.toggle('on', id === csId);
     const camId = g?.cameraPreset ?? 'tactical';
     for (const [id, b] of this._buttons.camPresets) b.classList.toggle('on', id === camId);
-    const reflId = g?.reflectionQuality ?? g?.pipeline?.reflectionQuality ?? 'high';
+    const wc = this._waterCtrl();
+    const reflId = wc?.config?.preset ?? g?.reflectionQuality ?? g?.pipeline?.reflectionQuality ?? 'high';
     for (const [id, b] of this._buttons.reflections) b.classList.toggle('on', id === reflId);
+    for (const [key, b, label] of this._buttons.waterToggles) {
+      const on = wc?.config ? !!wc.config[key] : true;
+      b.textContent = `${label}: ${on ? 'ON' : 'OFF'}`;
+      b.classList.toggle('on', on);
+    }
+    const dbg = wc?.config?.debugMode ?? 0;
+    for (const [did, b] of this._buttons.waterDebugs) b.classList.toggle('on', did === dbg);
+    if (wc?.config && this._waterSliders) {
+      for (const [key, label, inp, lbl] of this._waterSliders) {
+        const v = Number(wc.config[key]);
+        if (Number.isFinite(v)) {
+          inp.value = String(v);
+          lbl.textContent = `${label}: ${v.toFixed(2)}`;
+        }
+      }
+    }
     if (this.cinemaMatBtn) {
       const on = (g?.U?.uCinemaMat?.value ?? 0) > 0.5;
       this.cinemaMatBtn.textContent = `TREE/STONE MAT: ${on ? 'ON' : 'OFF'}`;
@@ -773,6 +1138,40 @@ export class TestingPanel {
     const eqEnchant = g?.weaponEnchant ?? 'auto';
     for (const [id, b] of this._buttons.enchants) b.classList.toggle('on', id === eqEnchant);
 
+    // Sync Samurai V1 Lab + VFX Inspector + Wind/Lighting/Japanese Env state
+    const sv = this._samuraiSys();
+    const setActive = !!sv?.isSetActive?.();
+    const lookSam = p?.look === SAMURAI_V1_COSTUME_ID;
+    const wpnKat = p?.loadout?.weapon === KATANA_V1_WEAPON_ID;
+    for (const [mode, b] of this._buttons.samuraiBtns) {
+      const on = (mode === 'both' && setActive) || (mode === 'costume' && lookSam) || (mode === 'weapon' && wpnKat);
+      b.classList.toggle('on', on);
+    }
+    if (sv?.vfxConfig) {
+      for (const [key, b, label] of this._buttons.samuraiVfxToggles) {
+        const on = !!sv.vfxConfig[key];
+        b.textContent = `${label}: ${on ? 'ON' : 'OFF'}`;
+        b.classList.toggle('on', on);
+      }
+      if (this._vfxSliders) {
+        for (const [key, label, inp, lbl] of this._vfxSliders) {
+          const val = Number(sv.vfxConfig[key]);
+          if (Number.isFinite(val)) {
+            inp.value = String(val);
+            lbl.textContent = `${label}: ${val.toFixed(2)}`;
+          }
+        }
+      }
+    }
+    if (this.jpEnvBtn) {
+      const jpOn = !!d?.jpEnvActive;
+      this.jpEnvBtn.textContent = `JAPANESE COURTYARD: ${jpOn ? 'ON' : 'OFF'}`;
+      this.jpEnvBtn.classList.toggle('on', jpOn);
+    }
+    for (const [wid, b] of this._buttons.windPresets) b.classList.toggle('on', wid === (this._windMode ?? 'auto'));
+    const curLight = d?.lighting?.mode ?? 'default';
+    for (const [lid, b] of this._buttons.lightPresets) b.classList.toggle('on', lid === curLight);
+
     this._syncReadout();
   }
 
@@ -780,8 +1179,12 @@ export class TestingPanel {
     const d = this._dir();
     const t = d?.activeTarget && (d.activeTarget.isTargetable?.() ?? !d._bossDead?.(d.activeTarget)) ? d.activeTarget : null;
     const w = this._weather();
-    const wetPct = Math.round(Math.max(0, Math.min(1, w?.wet ?? 0)) * 100);
-    const wLbl = `${w?.mode === 'auto' ? w?.spell ?? 'auto' : w?.mode ?? 'clear'} (${wetPct}%)`;
+    const wc = this._waterCtrl();
+    const waterWet = wc?.config?.rainEnabled ? (wc.config.rainIntensity ?? 0) : 0;
+    const effWet = w?.mode === 'clear' ? 0 : Math.max(w?.wet ?? 0, waterWet);
+    const wetPct = Math.round(Math.max(0, Math.min(1, effWet)) * 100);
+    const modeLabel = w?.tune ? (w.mode === 'auto' ? w.spell ?? 'auto' : w.mode ?? 'clear') : (this._weatherUiMode ?? (waterWet > 0 ? 'rain' : 'clear'));
+    const wLbl = `${modeLabel} (${wetPct}%)`;
     const tLabel = String(t?.variant ?? t?.bossId ?? t?.name ?? 'target').toUpperCase();
     if (this.statTarget) this.statTarget.textContent = t ? `${tLabel} ${Math.round(t.hp)}/${Math.round(t.maxHp)}` : 'NONE';
     if (this.statMobs) this.statMobs.textContent = `${d?.livingCount ?? 0} LIVE`;

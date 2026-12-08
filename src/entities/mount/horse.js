@@ -290,6 +290,7 @@ export class MountController {
         this.vy = 0;
         this.jumpsLeft = 2;
         this._spawnBurst(fin(p.position.x), 0.1, fin(p.position.z), 8, [0.55, 0.85, 1.15]);
+        g?.water?.emitMountLanding?.(fin(p.position.x), fin(p.position.z), 1.0);
         if (this._cinemaPhysicsOn()) {
           g?.world?.trail?.press?.(fin(p.position.x), fin(p.position.z), 1.85);
           g?.world?.gust?.(fin(p.position.x), fin(p.position.z), 0.65, 5.5);
@@ -488,6 +489,26 @@ export class MountController {
         leg.lower.rotation.x = hockBase + (isBack ? -fold * 0.72 : fold);
         if (leg.pastern) {
           leg.pastern.rotation.x = pastBase + Math.sin(ph - 0.6) * 0.28 * moveK;
+        }
+      }
+    }
+
+    // Interactive Hoof Ripples & Splashes in any active water basin (walk, trot, gallop, turns)
+    if (this.speed > 0.35 && this.y <= 0.08 && g?.water?.findBodyAt) {
+      const px = fin(p.position.x), pz = fin(p.position.z);
+      if (g.water.findBodyAt(px, pz, 1.02)) {
+        this._waterHoofT = (this._waterHoofT ?? 0) - dt;
+        if (this._waterHoofT <= 0) {
+          const wSpNorm = clamp(this.speed / MOUNT_TUNE.gallopSpeed, 0, 1);
+          this._waterHoofT = clamp(0.32 - wSpNorm * 0.23, 0.075, 0.32);
+          const stepIdx = (this._waterHoofIdx = ((this._waterHoofIdx ?? 0) + 1) & 3);
+          const isFront = stepIdx < 2;
+          const sideSign = (stepIdx & 1) ? 0.25 : -0.25;
+          const foreBack = isFront ? 0.58 : -0.62;
+          const cy = Math.cos(fin(p.yaw, 0)), sy = Math.sin(fin(p.yaw, 0));
+          const hx = px + sy * foreBack + cy * sideSign;
+          const hz = pz + cy * foreBack - sy * sideSign;
+          g.water.emitHoofContact(hx, hz, vx, vz, this.speed, this.speed >= 8.5);
         }
       }
     }

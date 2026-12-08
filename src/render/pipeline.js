@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../core/config.js';
-import { FS_VERT, HERO_PARTS, LAYER_CASTER, LAYER_CASTER_RIGID, LAYER_WATER, RIGID_VERT_GLSL, shadowPcfMode } from './shaderLib.js';
+import { FS_VERT, HERO_PARTS, LAYER_CASTER, LAYER_CASTER_RIGID, LAYER_WATER, LAYER_WATER_REFL, RIGID_VERT_GLSL, shadowPcfMode } from './shaderLib.js';
+import { PlanarReflectionSystem } from './water/planarReflection.js';
 import { rigidBones } from './rigidBatch.js';
 import {
   createGridAtlas,
@@ -36,7 +37,7 @@ const CUT_SLOTS = 2;
 //      depth                                                                -> compRT
 //   5. bloom + tone map + grade + vignette + feedback overlays             -> screen
 
-export { LAYER_CASTER, LAYER_CASTER_RIGID, LAYER_WATER };
+export { LAYER_CASTER, LAYER_CASTER_RIGID, LAYER_WATER, LAYER_WATER_REFL };
 
 /**
  * The letters follow the zoom (?zoomArt=a|b|c, read once at load; CONFIG.camera.zoomArt): b (the
@@ -182,9 +183,9 @@ export class Pipeline {
     this.brightRT = rt();
     this.blur = [rt(), rt(), rt(), rt()];
 
-    // --- Phase 1B Planar Water Reflections (lazy-sized only when a level registers waterPlaneY)
+    // --- Phase 1B -> Next-Gen Planar Water Reflections + Oblique Near-Plane Clipping & Refraction Copy
     this.waterPlaneY = null;
-    this.reflectionQuality = 'high'; // 'high' | 'low' | 'off'
+    this.reflectionQuality = 'high'; // 'off' | 'low' | 'medium' | 'high' | 'ultra'
     this.reflCam = new THREE.PerspectiveCamera();
     this.reflCam.layers.set(0);
     this.reflectionRT = rt({ depthBuffer: true });
@@ -194,22 +195,21 @@ export class Pipeline {
       magFilter: THREE.NearestFilter,
       depthTexture: new THREE.DepthTexture(1, 1),
     });
-    this._reflFwd = new THREE.Vector3();
-    this._reflTarget = new THREE.Vector3();
-    this._reflBias = new THREE.Matrix4().set(
-      0.5, 0, 0, 0.5,
-      0, 0.5, 0, 0.5,
-      0, 0, 0.5, 0.5,
-      0, 0, 0, 1,
-    );
+    this.planarRefl = new PlanarReflectionSystem(this);
+    this.colorCopyRT = this.planarRefl.colorCopyRT;
+    this._reflFwd = this.planarRefl._reflFwd;
+    this._reflTarget = this.planarRefl._reflTarget;
+    this._reflBias = this.planarRefl._reflBias;
     this._grassRef = undefined;
-    this._clipTagged = new WeakSet();
+    this._clipTagged = this.planarRefl._clipTagged;
     this.uWaterRefl = {
       tRefl: { value: this.reflectionRT.texture },
       tSceneDepth: { value: this.depthCopyRT.depthTexture },
+      tSceneColor: { value: this.colorCopyRT.texture },
       uReflMatrix: { value: new THREE.Matrix4() },
       uReflOn: { value: 0 },
       uDepthReady: { value: 0 },
+      uRefractReady: { value: 0 },
       uInvViewProj: { value: new THREE.Matrix4() },
       uNear: { value: 1 },
       uFar: { value: 200 },
@@ -286,6 +286,7 @@ export class Pipeline {
     // Persistent atlas caches across setSize() calls: stepping DPR up/down mid-fight (AUTO quality)
     // reuses already-rasterized & GPU-uploaded glyph atlases instead of stalling (ADR-317).
     this._wyrmAtlasCache = new Map();
+    this.fineSteps = 0;
     this._gridCache = new Map();
     this._heroAtlasCache = new Map();
     this._zoomOnlyStep0 = false;
@@ -449,6 +450,10 @@ export class Pipeline {
         uWyrmGlyph: { value: new THREE.Vector4(0.12, 0.42, 0.08, 1) },
         // atlas columns (wyrmGlyphs.js): mid set start, bright set start, stroke start, glyphs in the row
         uWyrmAtlas: { value: new THREE.Vector4(10, 20, 28, 32) },
+        tFineArt: { value: null },
+        uFineAtlas: { value: new THREE.Vector4(10, 20, 28, 32) },
+        uFine: { value: new THREE.Vector4(0, 6, 9, 0) },
+        uFineBox: { value: new THREE.Vector4(1, 1, -1, -1) },
         // the art letters' brightness at a zoom ladder step (?zoomArt): the frame size's own font's ink
         // over this font's (a smaller font fills more of its cell), so an object keeps its tone as its
         // letters shrink; 1 at step 0 (option a, the default zoom)
@@ -504,6 +509,7 @@ export class Pipeline {
         // LETTING GO (letGo.js): the dying wyrm's letters let go cell by cell and fall; shared with
         // its materials (uWyrmGrid: the art cell and the grid anchor; uWyrmLetGo.x: 0 = off)
         ...letGoUniforms(U),
+        uArtUnder: (U.uArtUnder ??= { value: new THREE.Vector2(0, 0) }),
         // a falling letter: x = how much it takes the ember colour as it falls, y = its brightness
         // floor (a dim charcoal letter still reads while it falls), z = how dark the body behind it
         // goes (its backing), w = brightness of the ember colour
@@ -621,9 +627,15 @@ export class Pipeline {
         uniform float uArtMax;
         uniform vec2 uArtDither;
         uniform vec2 uArtEdge;
+        uniform vec2 uArtUnder;
         uniform vec4 uWyrmTone;
         uniform vec4 uWyrmGlyph;
         uniform vec4 uWyrmAtlas;
+        uniform sampler2D tFineArt;
+        uniform vec4 uFineAtlas;
+        uniform vec4 uFine;
+        uniform vec4 uFineBox;
+        bool gFine;
         uniform float uArtInk;
         uniform float uWyrmOutline;
         uniform vec2 uWyrmAnchor;
@@ -779,6 +791,7 @@ export class Pipeline {
         // brightest letter, y gamma, z value below which a cell prints nothing, w own-pixel share;
         // glyph = x / y set steps, z their dither; lum = x black point, y curve, z dimmest letter)
         vec3 artLetters(vec3 c, vec3 cp, vec2 acell, vec2 local, float stroke, vec4 tone, vec4 glyph, vec3 lum) {
+          vec4 WA = gFine ? uFineAtlas : uWyrmAtlas;
           float v = 1.0 - exp(-max(luma(c) - lum.x, 0.0) * lum.y);
           float h = hash12(acell * 1.37 + 11.0);
           // heat haze: a share of the cells takes the fire's roll for its letter (it re-rolls on the
@@ -792,12 +805,12 @@ export class Pipeline {
           float rw = gRip.z, rt = gRip.w;
           if (rw > 0.004 && hash12(acell * 0.29 + 4.1) < rw * uRip.x) h = fract(h + 0.37 + floor(rw * 4.0) * 0.21);
           float d = (hash12(acell * 0.71 + 3.7) - 0.5) * glyph.z;
-          float s0 = v < glyph.x + d ? 1.0 : v < glyph.y + d ? uWyrmAtlas.x : uWyrmAtlas.y;
-          float s1 = v < glyph.x + d ? uWyrmAtlas.x : v < glyph.y + d ? uWyrmAtlas.y : uWyrmAtlas.z;
+          float s0 = v < glyph.x + d ? 1.0 : v < glyph.y + d ? WA.x : WA.y;
+          float s1 = v < glyph.x + d ? WA.x : v < glyph.y + d ? WA.y : WA.z;
           float idx = s0 + min(floor(h * (s1 - s0)), s1 - s0 - 1.0);
-          if (stroke >= 0.0) idx = uWyrmAtlas.z + stroke;
+          if (stroke >= 0.0) idx = WA.z + stroke;
           if (v < tone.z) idx = 0.0;
-          float m = texture2D(tArt, vec2((idx + local.x) / uWyrmAtlas.w, local.y)).a;
+          float m = gFine ? texture2D(tFineArt, vec2((idx + local.x) / WA.w, local.y)).a : texture2D(tArt, vec2((idx + local.x) / WA.w, local.y)).a;
           vec3 s = mix(c, cp, tone.w);
           float vp = 1.0 - exp(-max(luma(s) - lum.x, 0.0) * lum.y);
           float mx = max(max(s.r, s.g), s.b);
@@ -1338,6 +1351,7 @@ export class Pipeline {
         bool inBox(vec2 px, vec4 b) { return px.x >= b.x && px.x <= b.z && px.y >= b.y && px.y <= b.w; }
 
         void cellMain() {
+          gFine = false;
           vec2 px = gCutPx;
           // the hero first: his own pixel-font grid, drawn as ink-line art. The player on the grid
           // that follows his size (only the box round him is searched), then the human bosses on theirs
@@ -1365,17 +1379,19 @@ export class Pipeline {
           // the wyrm (and other FLAG.ART creatures, e.g. FoxSpirit or dragon-look bosses): skipped when
           // none are visible or outside their screen box
           if (uHasWyrm > 0.5 && inBox(px, uWyrmBox)) {
+            vec2 AC = uArtCell;
+            if (uFine.x > 0.5 && inBox(px, uFineBox)) { AC = uFine.yz; gFine = true; }
             // the impact ripple on the wyrm: the same, on its art grid (whole letters slide a pixel or
             // two along the cut; pa is where this pixel reads the wyrm's grid from)
             vec2 pa = px;
             if (uRipN > 0.5) {
-              vec2 ac0 = (floor((px - uWyrmAnchor) / uArtCell) + 0.5) * uArtCell + uWyrmAnchor;
-              rippleCell(ac0, linDepth(ac0 / uRes), uArtCell.x);
+              vec2 ac0 = (floor((px - uWyrmAnchor) / AC) + 0.5) * AC + uWyrmAnchor;
+              rippleCell(ac0, linDepth(ac0 / uRes), AC.x);
               pa = px - gRip.xy;
             }
             // the wyrm (other creatures): the art grid, anchored to the wyrm's screen position
-            vec2 acell = floor((pa - uWyrmAnchor) / uArtCell);
-            vec2 abase = acell * uArtCell + uWyrmAnchor;
+            vec2 acell = floor((pa - uWyrmAnchor) / AC);
+            vec2 abase = acell * AC + uWyrmAnchor;
             vec3 asum = vec3(0.0);
             float ahits = 0.0, dmin = 1e9, dmax = 0.0;
             vec4 votes = vec4(0.0); // wyrm stroke codes (alpha 0.51 .. 0.54, materials.js wyrmMain)
@@ -1383,7 +1399,7 @@ export class Pipeline {
             vec4 amask = vec4(0.0); // which samples hit the wyrm: x BL, y BR, z TL, w TR
             for (int i = 0; i < 4; i++) {
               vec2 o = vec2(i == 1 || i == 3 ? 0.75 : 0.25, i >= 2 ? 0.75 : 0.25);
-              vec2 suv = (abase + o * uArtCell) / uRes;
+              vec2 suv = (abase + o * AC) / uRes;
               vec4 sa = texture2D(tScene, suv);
               if (isArt(sa.a) && !isHero(sa.a)) {
                 if (i == 0) amask.x = 1.0; else if (i == 1) amask.y = 1.0; else if (i == 2) amask.z = 1.0; else amask.w = 1.0;
@@ -1439,13 +1455,13 @@ export class Pipeline {
                 if (uWyrmTaps < 1.5) {
                   for (int j = 0; j < 16; j++) {
                     vec2 o2 = (vec2(mod(float(j), 4.0), floor(float(j) / 4.0)) + 0.5) * 0.25;
-                    vec4 sb = texture2D(tScene, (abase + o2 * uArtCell) / uRes);
+                    vec4 sb = texture2D(tScene, (abase + o2 * AC) / uRes);
                     if (isArt(sb.a) && !isHero(sb.a)) { s2 += sb.rgb; n2 += 1.0; }
                   }
                 } else {
                   for (int j = 0; j < 9; j++) {
                     vec2 o2 = (vec2(mod(float(j), 3.0), floor(float(j) / 3.0)) + 0.5) / 3.0;
-                    vec4 sb = texture2D(tScene, (abase + o2 * uArtCell) / uRes);
+                    vec4 sb = texture2D(tScene, (abase + o2 * AC) / uRes);
                     if (isArt(sb.a) && !isHero(sb.a)) { s2 += sb.rgb; n2 += 1.0; }
                   }
                 }
@@ -1457,13 +1473,13 @@ export class Pipeline {
               // the ripple's front: a share of its cells print a stroke lying along it (the house
               // style's outline strokes), for the frame or two the front is on them
               if (gRipS >= 0.0 && stroke < 0.0) stroke = gRipS;
-              if (uFlame.z > 0.5) hazeCell(abase + 0.5 * uArtCell, acell);
+              if (uFlame.z > 0.5) hazeCell(abase + 0.5 * AC, acell);
               // (a thin dark gap round the hero where this cell covers him: his cyan figure stays apart
               // from the wyrm's letters, also over its glow)
               if (uCinemaMat > 0.5 && uHeroStyle > 0.5) {
                 // Phase 1B unified creature ASCII (Spectral Warhorse, Skeletons, Wyrm):
                 // uses crisp Monospace or Smooth ASCII anatomy instead of numeric wyrm blocks
-                vec2 cloc = (pa - abase) / uArtCell;
+                vec2 cloc = (pa - abase) / AC;
                 vec3 toneC = mix(ca, cp, 0.35);
                 float lumC = luma(toneC);
                 float vc = 1.0 - exp(-max(lumC - 0.008, 0.0) * 3.4);
@@ -1487,10 +1503,13 @@ export class Pipeline {
                 vec3 resC = mix(colC * 0.08, colC, mc);
                 gl_FragColor = vec4(resC * (1.0 - seenHalo(px)), 1.0);
               } else {
-                gl_FragColor = vec4(wyrmCell(ca, cp, acell, (pa - abase) / uArtCell, stroke) * (1.0 - seenHalo(px)), 1.0);
+                vec3 wc = wyrmCell(ca, cp, acell, (pa - abase) / AC, stroke);
+                if (uArtUnder.x > 0.0 && isArt(sp.a) && !isHero(sp.a)) wc = max(wc * (1.0 - uArtUnder.y), sp.rgb * uArtUnder.x);
+                gl_FragColor = vec4(wc * (1.0 - seenHalo(px)), 1.0);
               }
               return;
             }
+            gFine = false;
             gRip = vec4(0.0); // (the props never take it)
           }
           vec4 cPx = texture2D(tScene, px / uRes);
@@ -1845,6 +1864,16 @@ export class Pipeline {
         uBlackKeep: { value: new THREE.Vector2(0.5, 0.85) },
         uBlackCell: { value: this.artCell },
         tFlag: { value: this.sceneRT.texture },
+        // the kill frame (combat/killFrame.js, ?killfx=; ADR-kill-frame): the death blow's impact frames,
+        // 0 = off, 1 = paper (fighters and blood in ink), 2 = black (the blow white), 3 = red, 4 = black
+        uKill: { value: 0 },
+        uKillInk: { value: new THREE.Vector3(0.02, 0, 0) },
+        uKillPaper: { value: new THREE.Vector3(0.95, 0.93, 0.9) },
+        uKillRed: { value: new THREE.Vector3(1, 0.07, 0.05) },
+        uKillVig: { value: 0 },
+        uKillGain: { value: 1 },
+        uKillMix: { value: 1 },
+        uKillRim: { value: new THREE.Vector4(0, 0, 0, 0) },
         uCinemaVfx: U.uCinemaVfx ?? { value: 0 },
         uDistort: { value: [new THREE.Vector4(0.5, 0.5, 0, 0), new THREE.Vector4(0.5, 0.5, 0, 0)] },
         uDistortCol: { value: [new THREE.Vector4(0, 0, 0, 0.03), new THREE.Vector4(0, 0, 0, 0.03)] },
@@ -1871,6 +1900,14 @@ export class Pipeline {
         uniform vec2 uBlackKeep;
         uniform vec2 uBlackCell;
         uniform sampler2D tFlag;
+        uniform float uKill;
+        uniform vec3 uKillInk;
+        uniform vec3 uKillPaper;
+        uniform vec3 uKillRed;
+        uniform vec4 uKillRim;
+        uniform float uKillVig;
+        uniform float uKillGain;
+        uniform float uKillMix;
         uniform float uCinemaVfx;
         uniform vec4 uDistort[2];
         uniform vec4 uDistortCol[2];
@@ -1956,6 +1993,35 @@ export class Pipeline {
             float lit = smoothstep(uBlackKeep.x, uBlackKeep.y, bl);
             col = mix(col, vec3(bl) * vec3(0.96, 0.98, 1.0), k * uBlackK.y);
             col *= 1.0 - k * (1.0 - uBlackK.x) * (1.0 - lit);
+          }
+          if (uKill > 0.5) {
+            vec3 col0 = col;
+            vec2 tapK = uBlackCell * 0.6 / vec2(textureSize(tFlag, 0));
+            vec2 mk = blackActor(vUv);
+            mk = max(mk, blackActor(vUv + vec2(tapK.x, 0.0)));
+            mk = max(mk, blackActor(vUv - vec2(tapK.x, 0.0)));
+            mk = max(mk, blackActor(vUv + vec2(0.0, tapK.y)));
+            mk = max(mk, blackActor(vUv - vec2(0.0, tapK.y)));
+            float body = max(mk.x, mk.y);
+            float kl = dot(col, vec3(0.2126, 0.7152, 0.0722));
+            float hot = smoothstep(0.42, 0.62, kl);
+            float redness = clamp((col.r - max(col.g, col.b)) * 3.0, 0.0, 1.0);
+            float blood = redness * smoothstep(0.06, 0.16, kl);
+            if (uKill < 1.5) {
+              float inkK = max(max(body, hot), blood);
+              vec2 qk = (vUv - 0.5) * vec2(uAspect, 1.0);
+              col = mix(uKillPaper * (1.0 - uKillVig * smoothstep(0.12, 0.8, length(qk))), uKillInk, inkK);
+              col = mix(col, uKillRim.rgb, uKillRim.w * smoothstep(0.02, 0.3, inkK) * (1.0 - smoothstep(0.45, 0.85, inkK)));
+            }
+            else if (uKill < 2.5) col = vec3(hot * (1.0 - body * 0.85));
+            else if (uKill < 3.5) col = uKillRed * max(hot, redness * smoothstep(0.12, 0.3, kl)) * (1.0 - body * 0.7);
+            else if (uKill > 4.5) {
+              vec3 wk = vec3(hot) * (1.0 - body * 0.6);
+              vec3 rk = uKillRed * max(redness * smoothstep(0.08, 0.25, kl), body * 0.22);
+              col = max(wk, rk);
+            }
+            else col = vec3(0.0);
+            col = mix(col0, col * uKillGain, uKillMix);
           }
           vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0);
           float r = length(q);
@@ -2112,16 +2178,21 @@ export class Pipeline {
     const next = Number.isFinite(y) ? y : null;
     this.waterPlaneY = next;
     if (this.U?.uWaterLevel) this.U.uWaterLevel.value = next ?? -999;
-    this._grassRef = undefined;
-    this._clipTagged = new WeakSet();
+    if (this.planarRefl) {
+      this.planarRefl._grassRef = undefined;
+      this.planarRefl._clipTagged = new WeakSet();
+      this._clipTagged = this.planarRefl._clipTagged;
+    }
     if (next !== null) this._resizeWaterTargets();
     return this.waterPlaneY;
   }
 
-  /** Switch planar reflection quality ('high' 0.5x | 'low' 0.35x | 'off'). */
+  /** Switch planar reflection / water quality ('off' | 'low' | 'medium' | 'high' | 'ultra'). */
   setReflectionQuality(mode) {
-    const m = mode === 'low' || mode === 'off' ? mode : 'high';
+    const k = typeof mode === 'string' ? mode.trim().toLowerCase() : 'high';
+    const m = ['off', 'low', 'medium', 'high', 'ultra'].includes(k) ? k : 'high';
     this.reflectionQuality = m;
+    this.planarRefl?.setQuality?.(m);
     if (this.waterPlaneY !== null) this._resizeWaterTargets();
     return m;
   }
@@ -2129,15 +2200,7 @@ export class Pipeline {
   _resizeWaterTargets() {
     const W = Math.max(1, this.width | 0);
     const H = Math.max(1, this.height | 0);
-    const scale = this.reflectionQuality === 'low' ? 0.35 : 0.5;
-    const rw = Math.max(1, Math.round(W * scale));
-    const rh = Math.max(1, Math.round(H * scale));
-    if (this.reflectionQuality !== 'off' && (this.reflectionRT.width !== rw || this.reflectionRT.height !== rh)) {
-      this.reflectionRT.setSize(rw, rh);
-    }
-    if (this.depthCopyRT.width !== W || this.depthCopyRT.height !== H) {
-      this.depthCopyRT.setSize(W, H);
-    }
+    this.planarRefl?.resize?.(W, H);
     this.uWaterRefl.uRes.value.set(W, H);
   }
 
@@ -2446,6 +2509,7 @@ export class Pipeline {
       u.uWyrmBox.value.set(-1e9, -1e9, 1e9, 1e9);
       u.uHasHumanBoss.value = 1;
       u.uHasWyrm.value = 1;
+      u.uFine.value.x = 0;
     };
     if (!sets || sets.length === 0 || this.rigid._warned || !(W > 0 && H > 0) || !P || !V) {
       full();
@@ -2460,6 +2524,7 @@ export class Pipeline {
     let bMinX = Infinity, bMinY = Infinity, bMaxX = -Infinity, bMaxY = -Infinity;
     let wMinX = Infinity, wMinY = Infinity, wMaxX = -Infinity, wMaxY = -Infinity;
     let bFull = false, wFull = false;
+    let fMinX = Infinity, fMinY = Infinity, fMaxX = -Infinity, fMaxY = -Infinity, fOn = false;
     const scene = this.scene;
     for (let si = 0; si < sets.length; si++) {
       const set = sets[si];
@@ -2487,6 +2552,8 @@ export class Pipeline {
           else if (fl > 0.49 && fl < 0.55) wyrm = true;
         }
       }
+      const extra = set.root.userData?.artBox ?? null;
+      if (extra) wyrm = true;
       if (!human && !wyrm) continue;
       if ((human && bFull) && (wyrm && wFull)) continue;
       const srcs = set.sources;
@@ -2495,10 +2562,12 @@ export class Pipeline {
         if (wyrm) wFull = true;
         continue;
       }
+      const fine = wyrm && !!set.root.userData?.artFine && this.fineSteps > 0;
       const extraR = wyrm ? 0.35 : 0.2;
-      for (let bi = 0; bi < srcs.length; bi++) {
-        const src = srcs[bi];
-        if (!src || src.visible === false) continue;
+      const nSrc = srcs.length + (extra ? extra.length : 0);
+      for (let bi = 0; bi < nSrc; bi++) {
+        const src = bi < srcs.length ? srcs[bi] : extra[bi - srcs.length];
+        if (!src || (src.visible === false && !src.userData?.boxHidden)) continue;
         const m = src.matrixWorld?.elements;
         if (!m) continue;
         const sp = this._localSphere(src.geometry);
@@ -2540,6 +2609,11 @@ export class Pipeline {
           if (px0 < wMinX) wMinX = px0; if (px1 > wMaxX) wMaxX = px1;
           if (py0 < wMinY) wMinY = py0; if (py1 > wMaxY) wMaxY = py1;
         }
+        if (fine) {
+          fOn = true;
+          if (px0 < fMinX) fMinX = px0; if (px1 > fMaxX) fMaxX = px1;
+          if (py0 < fMinY) fMinY = py0; if (py1 > fMaxY) fMaxY = py1;
+        }
       }
     }
     // account for impact-ripple pixel shove (uRipN > 0) so pushed letters never clip
@@ -2565,6 +2639,7 @@ export class Pipeline {
       u.uBossBox.value.set(1, 1, -1, -1);
       u.uHasHumanBoss.value = 0;
     }
+    this._updateFineArt(fOn, fMinX, fMinY, fMaxX, fMaxY);
     if (wFull) {
       u.uWyrmBox.value.set(-1e9, -1e9, 1e9, 1e9);
       u.uHasWyrm.value = 1;
@@ -2576,6 +2651,46 @@ export class Pipeline {
       u.uWyrmBox.value.set(1, 1, -1, -1);
       u.uHasWyrm.value = 0;
     }
+  }
+
+  /** A creature printed in finer letters (e.g. the Hauler's Tripo robot). 0 = off. */
+  setFineArt(steps) {
+    this.fineSteps = Math.max(0, steps | 0);
+    if (!this.fineSteps) this.asciiMat.uniforms.uFine.value.x = 0;
+  }
+
+  _updateFineArt(on, x0, y0, x1, y1) {
+    const u = this.asciiMat.uniforms;
+    if (!on || !(this.fineSteps > 0) || !(x1 >= x0) || !Number.isFinite(x0 + y0 + x1 + y1)) {
+      u.uFine.value.x = 0;
+      return;
+    }
+    const key = `${this.height}|${this.artCell.x}x${this.artCell.y}|${this.fineSteps}`;
+    if (this._fineKey !== key) {
+      this._fineKey = key;
+      const L = wyrmArtLadder(this.height);
+      let cur = L.findIndex((f) => f.cell[0] === this.artCell.x && f.cell[1] === this.artCell.y);
+      if (cur < 0) cur = 0;
+      const f = L[Math.min(L.length - 1, cur + this.fineSteps)];
+      const wk = `${f.font}x${f.s}`;
+      let atlas = this._wyrmAtlasCache.get(wk);
+      if (!atlas) {
+        atlas = createWyrmArtAtlas(f.font, f.s);
+        this._wyrmAtlasCache.set(wk, atlas);
+        this.renderer.initTexture?.(atlas.texture);
+      }
+      this._fine = f.cell[1] < this.artCell.y ? { cell: f.cell, atlas } : null;
+    }
+    const F = this._fine;
+    if (!F) {
+      u.uFine.value.x = 0;
+      return;
+    }
+    u.tFineArt.value = F.atlas.texture;
+    u.uFineAtlas.value.set(F.atlas.sets[0], F.atlas.sets[1], F.atlas.sets[2], F.atlas.total);
+    u.uFine.value.set(1, F.cell[0], F.cell[1], 0);
+    const pad = 3 * Math.max(F.cell[0], F.cell[1]) + 8;
+    u.uFineBox.value.set(x0 - pad, y0 - pad, x1 + pad, y1 + pad);
   }
 
   /**
@@ -3045,143 +3160,23 @@ export class Pipeline {
     return C.render(scene, k, draw, cam);
   }
 
-  _tagClipMat(mat) {
-    if (!mat || !mat.fragmentShader || this._clipTagged.has(mat)) return;
-    this._clipTagged.add(mat);
-    if (mat.fragmentShader.includes('USE_CLIP_PLANE') && mat.defines?.USE_CLIP_PLANE === undefined) {
-      mat.defines = { ...(mat.defines ?? {}), USE_CLIP_PLANE: 1 };
-      mat.needsUpdate = true;
-    }
-  }
-
   _enableClipOnObject(obj) {
-    if (!obj) return;
-    const m = obj.material;
-    if (m) {
-      if (Array.isArray(m)) {
-        for (let i = 0; i < m.length; i++) this._tagClipMat(m[i]);
-      } else {
-        this._tagClipMat(m);
-      }
-    }
-    const ch = obj.children;
-    if (ch) {
-      for (let i = 0; i < ch.length; i++) this._enableClipOnObject(ch[i]);
-    }
+    this.planarRefl?._enableClipOnObject?.(obj);
   }
 
   /**
-   * Step 1.5 (Phase 1B): Render mirrored virtual camera across horizontal `waterPlaneY` into half-res
-   * `reflectionRT` with world-space `uClipPlane` culling and preserved upright grass billboarding.
+   * Step 1.5: Render mirrored virtual camera across horizontal `waterPlaneY` into scaled
+   * `reflectionRT` with true Eric Lengyel oblique near-plane clipping and strict recursion prevention.
    */
   _renderReflection() {
-    const wy = this.waterPlaneY;
-    if (wy === null || this.reflectionQuality === 'off' || this.armoryMode) {
-      this.uWaterRefl.uReflOn.value = 0;
-      return;
-    }
-    this._enableClipOnObject(this.scene);
-    this._resizeWaterTargets();
-    const r = this.renderer, scene = this.scene, cam = this.camera, rcam = this.reflCam, U = this.U;
-    const e = cam.matrixWorld.elements;
-    const fwd = this._reflFwd.set(-e[8], -e[9], -e[10]).normalize();
-    const tgt = this._reflTarget.set(
-      cam.position.x + fwd.x * 12,
-      2 * wy - (cam.position.y + fwd.y * 12),
-      cam.position.z + fwd.z * 12,
-    );
-    rcam.position.set(cam.position.x, 2 * wy - cam.position.y, cam.position.z);
-    rcam.up.set(e[4], -e[5], e[6]).normalize();
-    rcam.fov = cam.fov;
-    rcam.aspect = cam.aspect;
-    rcam.near = cam.near;
-    rcam.far = cam.far;
-    rcam.lookAt(tgt);
-    rcam.updateMatrixWorld();
-    rcam.projectionMatrix.copy(cam.projectionMatrix);
-    rcam.projectionMatrixInverse.copy(cam.projectionMatrixInverse);
-    this.uWaterRefl.uReflMatrix.value
-      .copy(this._reflBias)
-      .multiply(rcam.projectionMatrix)
-      .multiply(rcam.matrixWorldInverse);
-    this.uWaterRefl.uInvViewProj.value.multiplyMatrices(cam.matrixWorld, cam.projectionMatrixInverse);
-    this.uWaterRefl.uNear.value = cam.near;
-    this.uWaterRefl.uFar.value = cam.far;
-    this.uWaterRefl.uRes.value.set(this.width, this.height);
-
-    if (this._grassRef === undefined) this._grassRef = scene.getObjectByName?.('grass') ?? null;
-    const gGeo = this._grassRef?.geometry;
-    const savedGrassCount = gGeo?.isInstancedBufferGeometry ? gGeo.instanceCount : null;
-    const savedClip = U.uClipPlane.value.clone();
-    const savedCamPos = U.uCamPos.value.clone();
-    const savedPS = U.uPlayerScreen.value.clone();
-    const savedCull = U.uCullDist.value;
-    const prevClear = r.autoClear;
-    try {
-      U.uClipPlane.value.set(0, 1, 0, -wy + 0.015);
-      U.uCamPos.value.copy(rcam.position);
-      U.uPlayerScreen.value.z = -1e9;
-      U.uCullDist.value = this.reflectionQuality === 'low' ? Math.min(savedCull, 36) : Math.min(savedCull, 48);
-      if (savedGrassCount !== null && Number.isFinite(savedGrassCount)) {
-        const ratio = this.reflectionQuality === 'low' ? 0.22 : 0.42;
-        gGeo.instanceCount = Math.max(0, Math.round(savedGrassCount * ratio));
-      }
-      r.autoClear = true;
-      r.setRenderTarget(this.reflectionRT);
-      r.setClearColor(U.uFogColor.value, 0);
-      r.clear();
-      r.render(scene, rcam);
-      this.uWaterRefl.uReflOn.value = 1;
-    } catch (err) {
-      this.uWaterRefl.uReflOn.value = 0;
-      console.warn('[reflection] skipped', err);
-    } finally {
-      U.uClipPlane.value.copy(savedClip);
-      U.uCamPos.value.copy(savedCamPos);
-      U.uPlayerScreen.value.copy(savedPS);
-      U.uCullDist.value = savedCull;
-      if (savedGrassCount !== null && gGeo) gGeo.instanceCount = savedGrassCount;
-      r.autoClear = prevClear;
-    }
+    return this.planarRefl?.renderReflection?.(this.waterPlaneY) ?? false;
   }
 
   /**
-   * Copy opaque scene depth into `depthCopyRT` via `gl.blitFramebuffer(GL_DEPTH_BUFFER_BIT)` so `LAYER_WATER`
-   * can sample shoreline water depth inside `sceneRT` with zero WebGL2 framebuffer feedback loop.
+   * Copy opaque scene depth AND color into separate read-only targets before `LAYER_WATER` renders.
    */
   _copySceneDepth() {
-    const r = this.renderer;
-    const gl = typeof r.getContext === 'function' ? r.getContext() : null;
-    const props = r.properties;
-    if (!gl || typeof gl.blitFramebuffer !== 'function' || !props || !r.state?.bindFramebuffer) {
-      this.uWaterRefl.uDepthReady.value = 0;
-      return;
-    }
-    try {
-      const dstFb = props.get(this.depthCopyRT).__webglFramebuffer;
-      if (!dstFb) {
-        r.setRenderTarget(this.depthCopyRT);
-        r.clearDepth?.();
-      }
-      const src = props.get(this.sceneRT).__webglFramebuffer;
-      const dst = props.get(this.depthCopyRT).__webglFramebuffer;
-      if (!src || !dst) {
-        this.uWaterRefl.uDepthReady.value = 0;
-        r.setRenderTarget(this.sceneRT);
-        return;
-      }
-      const st = r.state;
-      st.bindFramebuffer(gl.READ_FRAMEBUFFER, src);
-      st.bindFramebuffer(gl.DRAW_FRAMEBUFFER, dst);
-      gl.blitFramebuffer(0, 0, this.width, this.height, 0, 0, this.width, this.height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
-      st.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
-      st.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
-      r.setRenderTarget(this.sceneRT);
-      this.uWaterRefl.uDepthReady.value = 1;
-    } catch {
-      this.uWaterRefl.uDepthReady.value = 0;
-      r.setRenderTarget(this.sceneRT);
-    }
+    this.planarRefl?.copySceneDepthAndColor?.();
   }
 
   /** Release GPU render targets and cached glyph atlases cleanly on teardown/restart. */
@@ -3191,8 +3186,7 @@ export class Pipeline {
     this.shadowCache?.dispose?.();
     this.sceneRT?.dispose?.();
     this.seenRT?.dispose?.();
-    this.reflectionRT?.dispose?.();
-    this.depthCopyRT?.dispose?.();
+    this.planarRefl?.dispose?.();
     this.compRT?.dispose?.();
     this.brightRT?.dispose?.();
     if (Array.isArray(this.blur)) for (const b of this.blur) b?.dispose?.();

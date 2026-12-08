@@ -650,7 +650,7 @@ export function buildHero(U, loadout = DEFAULT_LOADOUT, { self = false } = {}) {
   // each equipped item hangs its meshes on the skeleton (gear/README.md: the item contract) and
   // may hand back the handles the animator needs
   const skeleton = { root, body, pelvis, spine, chest, head, arms, legs, pauldron, sword };
-  const handles = { coat: [], streamers: [], keep: [], gem: null, flask: null, offHand: null, follows: [] };
+  const handles = { coat: [], streamers: [], keep: [], gem: null, flask: null, offHand: null, follows: [], skins: [] };
   const equipped = {};
   const cinemaFidelity = !!(self && (U?.uCinemaHero?.value ?? 0) > 0.5);
   for (const { slot, item } of worn) {
@@ -664,6 +664,7 @@ export function buildHero(U, loadout = DEFAULT_LOADOUT, { self = false } = {}) {
     if (h?.flask) handles.flask = h.flask;
     if (h?.offHand) handles.offHand = h.offHand;
     if (h?.follows) handles.follows.push(...h.follows);
+    if (h?.skins) handles.skins.push(...h.skins);
   }
   const weaponItem = worn.find(({ slot }) => slot === 'weapon')?.item ?? null;
   const weaponDims = weaponItem?.dims ?? DIM;
@@ -693,6 +694,7 @@ export function buildHero(U, loadout = DEFAULT_LOADOUT, { self = false } = {}) {
     // sword hand, and (optional) the sword fingers; open and fingers hang on arms.L.wrist. The
     // animator shows one of them (`twoHand` and the grip gap, `hs`; gear/README.md)
     offHand: handles.offHand,
+    skins: handles.skins,
     weaponDims,
     weaponItem,
     loadout: equipped,

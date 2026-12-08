@@ -213,6 +213,8 @@ export class SandboxSession {
       interactablesOut: this.interactables,
       diagnosticUnlit: this.unlitDiagnostic,
       highlight: this.mode === 'build',
+      custom: spec.custom ?? null,
+      pipeline: this.game?.pipeline ?? null,
     });
     if (!handle) return null;
 

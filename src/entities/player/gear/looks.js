@@ -2,6 +2,9 @@ import { DEFAULT_LOADOUT } from './index.js';
 import { MOON_LOADOUT, MOON_SHADED_LOADOUT, MOON_TINT } from './moon.js';
 import { SWALLOW_LOADOUT, SWALLOW_SHADED_LOADOUT, SWALLOW_TINT } from './swallow.js';
 import { WARDEN_LOADOUT, WARDEN_SHADED_LOADOUT, WARDEN_TINT } from './warden.js';
+import { REF11_SLASH } from './ref11.js';
+import { TRIPO_FIX, TRIPO_LOADOUT, TRIPO_PARTS_INK, TRIPO_TINT } from './tripo.js';
+import { SAMURAI_V1_LOOKS } from './samuraiV1.js';
 
 // The hero's OUTFIT OPTIONS (ADR-089; kept for later use: the owner, 2026-11-14, "keep the new skins
 // for now to be used in the future", with today's look as the default): each look is a
@@ -22,6 +25,8 @@ export const HERO_LOOKS = Object.freeze({
   'swallow-shade': Object.freeze({ id: 'swallow-shade', name: 'Swallow (shaded)', loadout: SWALLOW_SHADED_LOADOUT, tint: SWALLOW_TINT, of: 'swallow' }),
   warden: Object.freeze({ id: 'warden', name: 'Moon Warden', loadout: WARDEN_LOADOUT, tint: WARDEN_TINT }),
   'warden-shade': Object.freeze({ id: 'warden-shade', name: 'Warden (shaded)', loadout: WARDEN_SHADED_LOADOUT, tint: WARDEN_TINT, of: 'warden' }),
+  tripo: Object.freeze({ id: 'tripo', name: 'Tripo segmented', loadout: TRIPO_LOADOUT, tint: TRIPO_TINT, parts: TRIPO_PARTS_INK, hooded: true, slash: REF11_SLASH, bladeLit: 0.3, presence: TRIPO_FIX ? ['sway', 'wisp'] : undefined }),
+  ...SAMURAI_V1_LOOKS,
 });
 export const DEFAULT_LOOK = 'shroud';
 export const GAME_LOOK = DEFAULT_LOOK;

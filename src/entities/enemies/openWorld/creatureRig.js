@@ -159,6 +159,18 @@ function buildWeaponGeometry(kind, M, weaponGroup, spec) {
     return;
   }
 
+  if (kind === 'katana') {
+    const hilt = cleanPart(limbGeometry({ length: 0.24, r0: 0.015, r1: 0.014, radial: 6, rings: 1 }).translate(0, 0, -0.12), 0);
+    const tsuba = cleanPart(ring(0.042, 0.042, 0.008, 12).translate(0, 0, 0.11), 1);
+    const blade = mergeGeometries([
+      cleanPart(place(boxGeometry(0.016, 0.022, 0.94), 0, 0.018, 0.62, -0.04, 0, 0), 0),
+      cleanPart(place(kiteGeometry(0.014, 0.020, 0.24), 0, 0.048, 1.15, -0.09, 0, 0), 1),
+    ]);
+    addMesh(weaponGroup, mergeGeometries([hilt, tsuba]), M.shade);
+    addMesh(weaponGroup, blade, M.accent);
+    return;
+  }
+
   if (kind === 'greatsword' || kind === 'sword' || spec.archetype === 'automaton') {
     const bLen = kind === 'sword' ? 0.84 : 1.28;
     const bWid = kind === 'sword' ? 0.032 : 0.054;
@@ -236,6 +248,23 @@ function buildHumanoidCreature(root, body, M, spec) {
     addMesh(torso, mergeGeometries(bark), M.main);
     addMesh(torso, cleanPart(ellipsoidGeometry(0.32, 0.18, 0.22, { widthSegs: 8, heightSegs: 6 }).translate(0, 0.54, 0), 0), M.armor);
     addMesh(torso, cleanPart(ellipsoidGeometry(0.11, 0.14, 0.08, { widthSegs: 8, heightSegs: 6 }).translate(0, 0.28, 0.16), 0), M.accent);
+  } else if (arch === 'spectralSamurai' || arch === 'spectralGuardian') {
+    // Spectral Japanese robed samurai silhouette with wide layered sleeves, pleated hakama & crimson crown halo
+    addMesh(pelvis, cleanPart(tatterStrip(0.36, 0.72, 3, { curve: 0.12, flare: 0.18, seed: 41 }).translate(0, 0.04, 0.08), 0), M.main);
+    addMesh(pelvis, cleanPart(tatterStrip(0.36, 0.74, 3, { curve: -0.14, flare: 0.20, seed: 47 }).translate(0, 0.02, -0.08), 1), M.main);
+    addMesh(pelvis, cleanPart(tatterStrip(0.28, 0.68, 3, { curve: 0.08, flare: 0.22, seed: 53 }).rotateY(Math.PI * 0.5).translate(-0.14, 0.04, 0), 0), M.shade);
+    addMesh(pelvis, cleanPart(tatterStrip(0.28, 0.68, 3, { curve: -0.08, flare: 0.22, seed: 59 }).rotateY(-Math.PI * 0.5).translate(0.14, 0.04, 0), 1), M.shade);
+    addMesh(torso, cleanPart(place(boxGeometry(0.34, 0.48, 0.24), 0, 0.24, 0), 0), M.main);
+    addMesh(torso, cleanPart(place(boxGeometry(0.18, 0.36, 0.26), 0, 0.26, 0.02), 1), M.shade);
+    if (arch === 'spectralGuardian' || spec.hasHalo) {
+      addMesh(torso, cleanPart(ring(0.26, 0.26, 0.018, 20).rotateX(Math.PI * 0.44).translate(0, 0.78, -0.04), 0), M.accent);
+      addMesh(torso, cleanPart(ellipsoidGeometry(0.065, 0.065, 0.065, { widthSegs: 8, heightSegs: 6 }).translate(0.24, 0.26, 0.20), 0), M.accent);
+    }
+  } else if (arch === 'corruptedHollow') {
+    // Gaunt dark corrupted skeletal humanoid silhouette from Reference Video 02
+    addMesh(pelvis, cleanPart(place(boxGeometry(0.20, 0.10, 0.14), 0, 0.02, 0), 0), M.shade);
+    addMesh(torso, cleanPart(place(boxGeometry(0.24, 0.42, 0.16), 0, 0.24, 0.02, 0.18, 0, 0), 0), M.main);
+    addMesh(torso, cleanPart(tatterStrip(0.20, 0.46, 3, { curve: -0.18, flare: 0.24, seed: 61 }).translate(0, 0.38, -0.10), 1), M.tatter);
   } else {
     addMesh(pelvis, cleanPart(place(boxGeometry(0.24, 0.13, 0.16), 0, 0.02, 0), 0), M.shade);
     addMesh(pelvis, cleanPart(tatterStrip(0.20, 0.48, 3, { curve: 0.08, flare: 0.12, seed: 7 }).translate(0, 0.02, 0.09), 0), M.tatter);

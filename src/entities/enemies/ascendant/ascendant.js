@@ -20,6 +20,7 @@ import { LINKS } from './links.js';
 import { KiMoves } from './ki.js';
 import { TerrainMoves } from './terrain.js';
 import { clashOn, clashRegenK } from '../../../combat/clashDance.js';
+import { ascModelOn, TRIPO_LOADOUT, AscTripo } from './tripo.js';
 
 // Tian Lei, the Last Ascendant: the boss of the Skybreak Ring (`?level=ring`; MOVES.md). A duelist
 // (duelist/duelist.js: the body, the contract, the guard, posture, the duel's moments; brain.js: the
@@ -96,7 +97,7 @@ export const ASC_KIT = Object.freeze({
   },
   streakMove: (form) => STREAKS[clamp(form, 1, STREAKS.length) - 1],
   maxPhase: TUNING.forms,
-  loadout: GEAR.ASC_LOADOUT ?? {},
+  loadout: ascModelOn() ? TRIPO_LOADOUT : GEAR.ASC_LOADOUT ?? {},
   poses: POSES,
   // (the engine's blade before his own limbs take over: the fist on the weapon joint, gear.js FIST)
   blade: Object.freeze({ guard: GEAR.FIST?.guard ?? -0.05, tip: GEAR.FIST?.tip ?? 0.1 }),
@@ -187,6 +188,7 @@ export class Ascendant extends Duelist {
   /** His colours (look.js: the body agent's). */
   _tint(M) {
     LOOK.tintAscendant?.(M);
+    if (this.rig?.root?.userData?.tripoSkin || ascModelOn()) LOOK.tintTripo?.(M);
   }
   _makeFx() {
     return new AscFx(this);
@@ -228,6 +230,8 @@ export class Ascendant extends Duelist {
       return true;
     };
     Object.defineProperty(this.debug, 'form', { get: () => d.phase });
+    this.tripo = AscTripo.attach(this);
+    if (this.tripo) LOOK.dressOf?.(this.rig.root, 'tripo');
   }
 
   // ---------------------------------------------------------------- contract
@@ -529,6 +533,7 @@ export class Ascendant extends Duelist {
   weigh(name, def, w, dist) {
     // (the snap blows come with his reworked motion: ADR-225, `?ascMotion=a`)
     if (def.snap && lookOf('ascMotion', '0') === '0') return 0;
+    if (def.tripo && !this.tripo) return 0;
     if (this._beamBars(def)) return 0;
     // (while Storm Cage's orbs close in, or Heaven's Lantern's orb is out, that is his attack: nothing
     // else starts on top of it)
@@ -742,6 +747,7 @@ export class Ascendant extends Duelist {
       }
     }
     if (this.mode === 'broken') fx.stunStars(this._hs[0]);
+    this.tripo?.frame();
   }
 
   // ---------------------------------------------------------------- combo links

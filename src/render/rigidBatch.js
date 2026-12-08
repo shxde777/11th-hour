@@ -133,6 +133,8 @@ class RigidBones {
       if (root.visible === false) continue; // three skips the whole actor
       let cast = false, moved = false;
       set.vacatedN = 0;
+      // (a root that says `userData.batchUnseen` keeps its bones, its box and its shadow but draws no batch)
+      const unseen = !!root.userData?.batchUnseen;
       for (let b = 0; b < B.length; b++) {
         const batch = B[b], slots = batch.slots, sources = batch.sources;
         let world = false, shown = false;
@@ -170,7 +172,7 @@ class RigidBones {
             for (let k = 0; k < 16; k++) d[at + k] = 0;
           }
         }
-        batch.mesh.visible = shown;
+        batch.mesh.visible = shown && !unseen;
         batch.mesh.layers.mask = world ? 1 : 0;
       }
       const shadow = set.shadow;

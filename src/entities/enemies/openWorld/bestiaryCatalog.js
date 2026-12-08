@@ -749,6 +749,94 @@ export const BESTIARY_SPECS = Object.freeze({
       { name: 'Bell-Clapper Judgement', tell: TELL.RED, windup: 0.92, active: 0.20, recover: 0.78, damage: 44, poise: 46, range: 4.2, pose: 'slam' },
     ],
   },
+
+  // ==================== 3 REFERENCE SPECTRAL & CORRUPTED VARIANTS ====================
+  crimson_revenant_v1: {
+    id: 'crimson_revenant_v1',
+    name: 'Crimson Revenant V1',
+    tier: 'spectral',
+    archetype: 'spectralSamurai',
+    bossRef: 'Samurai V1 Spectral Variant',
+    hp: 380,
+    posture: 85,
+    speed: 3.9,
+    scale: 1.15,
+    radius: 0.48,
+    weaponKind: 'katana',
+    baseExp: 65,
+    baseEchoes: 55,
+    palette: {
+      main: [0.68, 0.08, 0.10],
+      shade: [0.16, 0.04, 0.06],
+      armor: [0.85, 0.14, 0.16],
+      tatter: [0.42, 0.05, 0.08],
+      accent: [1.85, 0.24, 0.20],
+      edge: [2.05, 0.48, 0.34],
+    },
+    moves: [
+      { name: 'Spectral Iaijutsu Cut', tell: TELL.NORMAL, windup: 0.48, active: 0.14, recover: 0.44, damage: 18, poise: 18, range: 2.9, pose: 'slash' },
+      { name: 'Scarlet Flash Thrust', tell: TELL.BLUE, windup: 0.56, active: 0.16, recover: 0.50, damage: 22, poise: 24, range: 3.8, dashSpeed: 9.2, flare: true, pose: 'lunge' },
+      { name: 'Horizon Crimson Sever', tell: TELL.RED, windup: 0.78, active: 0.18, recover: 0.64, damage: 30, poise: 32, range: 3.4, pose: 'slash' },
+    ],
+  },
+
+  crimson_guardian_v1: {
+    id: 'crimson_guardian_v1',
+    name: 'Crimson Guardian V1',
+    tier: 'spectral',
+    archetype: 'spectralGuardian',
+    bossRef: 'Crowned Crimson Overseer Variant',
+    hp: 640,
+    posture: 135,
+    speed: 3.1,
+    scale: 1.24,
+    radius: 0.56,
+    hasHalo: true,
+    weaponKind: 'katana',
+    baseExp: 95,
+    baseEchoes: 82,
+    palette: {
+      main: [0.76, 0.10, 0.12],
+      shade: [0.18, 0.04, 0.07],
+      armor: [0.92, 0.18, 0.16],
+      tatter: [0.48, 0.06, 0.09],
+      accent: [2.05, 0.28, 0.22],
+      edge: [2.25, 0.56, 0.38],
+    },
+    moves: [
+      { name: 'Crimson Robe Sweep', tell: TELL.NORMAL, windup: 0.56, active: 0.16, recover: 0.52, damage: 24, poise: 26, range: 3.3, pose: 'slash' },
+      { name: 'Halo Flame Cleave', tell: TELL.BLUE, windup: 0.68, active: 0.18, recover: 0.56, damage: 28, poise: 34, range: 3.8, flare: true, pose: 'slam' },
+      { name: 'Blood Moon Burst', tell: TELL.RED, windup: 0.88, active: 0.20, recover: 0.74, damage: 38, poise: 42, range: 4.0, shockwave: 3.6, pose: 'slam' },
+    ],
+  },
+
+  corrupted_hollow_v1: {
+    id: 'corrupted_hollow_v1',
+    name: 'Corrupted Hollow V1',
+    tier: 'spectral',
+    archetype: 'corruptedHollow',
+    bossRef: 'Skeletal Shadow Figure Variant',
+    hp: 240,
+    posture: 52,
+    speed: 3.45,
+    scale: 1.06,
+    radius: 0.45,
+    weaponKind: 'claws',
+    baseExp: 44,
+    baseEchoes: 36,
+    palette: {
+      main: [0.18, 0.17, 0.20],
+      shade: [0.09, 0.09, 0.12],
+      armor: [0.24, 0.22, 0.28],
+      tatter: [0.12, 0.10, 0.14],
+      accent: [1.35, 0.24, 0.22],
+      edge: [0.68, 0.65, 0.74],
+    },
+    moves: [
+      { name: 'Jagged Claw Slash', tell: TELL.NORMAL, windup: 0.52, active: 0.15, recover: 0.46, damage: 14, poise: 14, range: 2.5, pose: 'slash' },
+      { name: 'Frenzied Leap Rake', tell: TELL.BLUE, windup: 0.62, active: 0.16, recover: 0.54, damage: 18, poise: 20, range: 3.4, dashSpeed: 8.0, flare: true, pose: 'lunge' },
+    ],
+  },
 });
 
 export const BESTIARY_IDS = Object.freeze(Object.keys(BESTIARY_SPECS));
@@ -756,6 +844,7 @@ export const NORMAL_MONSTER_IDS = Object.freeze(BESTIARY_IDS.filter((id) => BEST
 export const ELITE_MONSTER_IDS = Object.freeze(BESTIARY_IDS.filter((id) => BESTIARY_SPECS[id].tier === 'elite'));
 export const MINIBOSS_IDS = Object.freeze(BESTIARY_IDS.filter((id) => BESTIARY_SPECS[id].tier === 'miniboss'));
 export const DUELIST_IDS = Object.freeze(BESTIARY_IDS.filter((id) => BESTIARY_SPECS[id].tier === 'duelist'));
+export const SPECTRAL_ENEMY_IDS = Object.freeze(BESTIARY_IDS.filter((id) => BESTIARY_SPECS[id].tier === 'spectral'));
 
 export function getBestiarySpec(id) {
   return BESTIARY_SPECS[id] ?? BESTIARY_SPECS.legionnaire;

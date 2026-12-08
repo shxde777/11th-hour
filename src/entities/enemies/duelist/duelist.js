@@ -7,6 +7,7 @@ import { TELL, TELL_STYLE, RESULT, POSTURE, DEFENSE, tellDefaults, dodgeOnly } f
 import { blackBody } from '../../../combat/blackout.js';
 import { buildHero, setHeroGlyphScale, installLean, LEAN, HERO_SCALE, DIM } from '../../player/model.js';
 import { REACH } from '../../player/combat.js';
+import { deathblowBareHit } from '../../player/deathblow.js';
 import { HeroAnimator } from '../../player/anim.js';
 import { perPhase } from './realise.js';
 import { DuelBrain } from './brain.js';
@@ -20,6 +21,8 @@ import { CONTACT as STRIKE, ContactBody, contactOn, contactReach, contactStep, f
 import { reachOn } from '../../../combat/reach.js';
 import { clashNext, clashMult, clashRegenK } from '../../../combat/clashDance.js';
 import { bossMotionOn, BOSS_MOTION, bossAnimOpts } from './bossMotion.js';
+import { slamStart } from './slam.js';
+import { weightDef, PARRY_WEIGHT } from '../../../combat/parryWeight.js';
 
 // A duelist: a human boss on the hero's skeleton and animator (the Ash Disciple; the Starless Lord).
 // It fills a level's boss slot (game.dragon === game.boss) and offers the Dragon contract's surface
@@ -303,7 +306,8 @@ export class Duelist {
     const P = this.T.parts;
     const part = P[o.part] !== undefined ? o.part : 'body';
     const broken = this.broken;
-    const dmg = o.exact ? Math.max(1, Math.round(raw)) : Math.max(1, Math.round(raw * P[part] * (broken ? this.T.posture.breakCritMult : 1)));
+    let dmg = o.exact ? Math.max(1, Math.round(raw)) : Math.max(1, Math.round(raw * P[part] * (broken ? this.T.posture.breakCritMult : 1)));
+    if (o.spare) dmg = Math.min(dmg, Math.max(0, Math.ceil(this.hp) - 1));
     const crit = !!o.crit || broken;
     this._applyDamage(dmg);
     this.flash = Math.max(this.flash, calmBossFlash(Math.min(heavy || crit ? 1 : 0.8, fin(o.flash, 1))));
@@ -354,7 +358,7 @@ export class Duelist {
     if (pt && Number.isFinite(pt.x + pt.y + pt.z)) {
       // (his spray starts on him where he is drawn after the shove: the cut moved with him)
       const hx = pt.x + fin(this.position.x - px0, 0), hz = pt.z + fin(this.position.z - pz0, 0);
-      this.fx.hitSpark(hx, pt.y, hz, sx, sz, heavy || crit);
+      if (!deathblowBareHit(this.game?.player)) this.fx.hitSpark(hx, pt.y, hz, sx, sz, heavy || crit);
       hurt = this._lastHurtPt.set(hx, pt.y, hz);
     }
     // the body answers where it was hit (react.js; a sword's cut only, never his own returned bolt).
@@ -426,6 +430,7 @@ export class Duelist {
         if (this.brain.startReact('flinch') && this.brain.react) this.brain.react.travel = -Math.max(0, fin(o.shove, 0));
       }
     } else this.brain.onStruck(heavy);
+    if (o.slam > 0) slamStart(this, o.slam, dx / l, dz / l);
     return dmg;
   }
 
@@ -482,7 +487,8 @@ export class Duelist {
     }
     // (no burst of his own: the hero's parry draws the one clash, on the crossing of the two blades)
     this.flash = Math.max(this.flash, 0.5);
-    this.jolt = Math.max(this.jolt, tell === TELL.BLUE ? 0.75 : 0.55); // the turned blow jars him
+    const wk = weightDef(this.game.player?.deflect?.w)?.boss ?? 1;
+    this.jolt = Math.max(this.jolt, Math.min(PARRY_WEIGHT.joltMax, (tell === TELL.BLUE ? 0.75 : 0.55) * wk));
     this.addPosture((POSTURE.parry[tell] ?? POSTURE.parry.normal) * (this.game.player?.deflect?.perfect ? POSTURE.perfect : 1) * this._clashMult());
     if (this.mode !== 'act' || !a) return; // the parry broke his posture (broken) or the move is gone
     if (a) a.parried = (a.parried ?? 0) + 1;
@@ -499,7 +505,7 @@ export class Duelist {
       if (this.mode === 'act') this.brain.startReact('reeling');
       return;
     }
-    if (last) this.brain.startReact('recoil');
+    if (last && this.brain.startReact('recoil') && wk !== 1 && this.brain.react) this.brain.react.travel *= wk;
   }
 
   /**

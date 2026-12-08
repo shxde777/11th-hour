@@ -1,10 +1,15 @@
 import * as THREE from 'three';
 import { SkeletonMob, SKELETON_VARIANTS } from '../entities/enemies/skeleton/skeleton.js';
+import { OpenWorldEnemy } from '../entities/enemies/openWorld/openWorldEnemy.js';
+import { BESTIARY_SPECS } from '../entities/enemies/openWorld/bestiaryCatalog.js';
 import { NpcSanctuary } from '../entities/npc/npcs.js';
 import { LEVELS } from './index.js';
 import { OPEN_ARMOR_STANDS } from '../world/openWorldLayout.js';
 import { SandboxSession } from '../world/sandbox/sandboxSession.js';
 import { WorldCreatorSession } from '../world/creator/worldCreator.js';
+import { DynamicLightingController } from '../render/lightingPresets.js';
+import { toggleJapaneseCourtyardEnv } from '../world/japaneseTestSet.js';
+import { SAMURAI_V1_COSTUME_ID, KATANA_V1_WEAPON_ID, SAMURAI_V1_LOADOUT } from '../entities/player/gear/samuraiV1.js';
 
 const fin = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
@@ -65,6 +70,9 @@ export class TestingDirector {
     this.totalDamage = 0;
     this.lastHitDamage = 0;
     this.dpsSamples = [];
+    this.lighting = new DynamicLightingController();
+    this.jpEnvActive = false;
+    this._jpEnvInstanceIds = [];
   }
 
   get livingCount() {
@@ -112,11 +120,13 @@ export class TestingDirector {
 
   /**
    * Summon 1 or more Skeleton mobs (`skirmisher`, `warrior`, `dummy`, `champion`, `caster`)
+   * OR Bestiary / Spectral enemies (`crimson_revenant_v1`, `crimson_guardian_v1`, `corrupted_hollow_v1`, etc.)
    * near the player so they are ready to spar immediately.
    */
   summon({ variant = 'skirmisher', count = 1, aiMode = this.aiMode, level = this.foeLevel, nearPlayer = true } = {}) {
     const g = this.game;
-    const norm = SKELETON_VARIANTS[variant] ? variant : 'skirmisher';
+    const isBestiary = !SKELETON_VARIANTS[variant] && !!BESTIARY_SPECS[variant];
+    const norm = isBestiary ? variant : (SKELETON_VARIANTS[variant] ? variant : 'skirmisher');
     this._lastVariant = norm;
     const mode = norm === 'dummy' ? 'passive' : (aiMode || this.aiMode);
     const foeLv = Math.max(1, Math.min(50, Math.round(fin(level, this.foeLevel))));
@@ -135,16 +145,28 @@ export class TestingDirector {
       const sz = anchorZ + rz * spread + (count > 1 ? Math.abs(i - 1) * -0.9 : 0);
       const faceYaw = p ? Math.atan2(p.x - sx, p.z - sz) : 0;
 
-      const mob = new SkeletonMob(g, {
-        variant: norm,
-        aiMode: mode,
-        level: foeLv,
-        x: sx,
-        z: sz,
-        yaw: faceYaw,
-        seed: this._seed,
-        U: g?.U,
-      });
+      const mob = isBestiary
+        ? new OpenWorldEnemy(g, {
+            variant: norm,
+            aiMode: mode,
+            level: foeLv,
+            x: sx,
+            z: sz,
+            yaw: faceYaw,
+            seed: this._seed,
+            U: g?.U,
+          })
+        : new SkeletonMob(g, {
+            variant: norm,
+            aiMode: mode,
+            level: foeLv,
+            x: sx,
+            z: sz,
+            yaw: faceYaw,
+            seed: this._seed,
+            U: g?.U,
+          });
+      if (isBestiary) mob.setAiMode = (m) => { mob.aiMode = m; };
       g?.world?.resolve?.(mob.position, mob.radius, g.CONFIG?.world?.dragonBound ?? 22, true);
       mob._syncSpheres();
       this._attachMob(mob);
@@ -448,6 +470,67 @@ export class TestingDirector {
     return this.creator;
   }
 
+  toggleJapaneseEnv(enable) {
+    return toggleJapaneseCourtyardEnv(this, enable);
+  }
+
+  setLightingPreset(mode, instant = false) {
+    return this.lighting?.setMode?.(mode, instant) ?? 'default';
+  }
+
+  setWindPreset(preset) {
+    return this.game?.world?.life?.wind?.setOverride?.(preset) ?? 'auto';
+  }
+
+  /** Transiently equip or reset Samurai V1 × Katana V1 in Testing without polluting Campaign saves. */
+  equipSamuraiV1Set(mode = 'both') {
+    const g = this.game;
+    const p = g?.player;
+    if (!p) return false;
+    if (mode === 'both') {
+      p.look = SAMURAI_V1_COSTUME_ID;
+      p.setLoadout({ ...SAMURAI_V1_LOADOUT });
+      if (g) {
+        g.heroLook = SAMURAI_V1_COSTUME_ID;
+        g.heroLoadout = p.loadout;
+        g.swordLook = 'katanaV1';
+      }
+      return true;
+    }
+    if (mode === 'costume') {
+      const keepW = p.loadout?.weapon ?? 'wanderer.sword';
+      p.look = SAMURAI_V1_COSTUME_ID;
+      p.setLoadout({ ...SAMURAI_V1_LOADOUT, weapon: keepW });
+      if (g) {
+        g.heroLook = SAMURAI_V1_COSTUME_ID;
+        g.heroLoadout = p.loadout;
+      }
+      return true;
+    }
+    if (mode === 'weapon') {
+      p.equip('weapon', KATANA_V1_WEAPON_ID);
+      if (g) {
+        g.heroLoadout = p.loadout;
+        g.swordLook = 'katanaV1';
+      }
+      return true;
+    }
+    if (mode === 'reset') {
+      p.look = 'shroud';
+      p.setLoadout({
+        head: null, shoulders: null, cape: null, chest: 'wanderer.coat',
+        gloves: 'wanderer.gloves', legs: null, boots: 'wanderer.boots', weapon: 'wanderer.sword',
+      });
+      if (g) {
+        g.heroLook = 'shroud';
+        g.heroLoadout = p.loadout;
+        g.swordLook = 'today';
+      }
+      return true;
+    }
+    return false;
+  }
+
   interactPrompt(pos) {
     const npcP = this.npcs?.interactPrompt?.(pos);
     if (npcP) return npcP;
@@ -490,6 +573,7 @@ export class TestingDirector {
     this.npcs?.update?.(dt, this.game?.player?.position ?? null);
     this.sandbox?.update?.(dt);
     this.creator?.update?.(dt);
+    this.lighting?.update?.(dt, this.game);
     // Delayed auto-respawn queue for rapid practice
     for (let i = this._pendingRespawn.length - 1; i >= 0; i--) {
       this._pendingRespawn[i].t -= dt;

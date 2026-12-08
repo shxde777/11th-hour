@@ -255,7 +255,35 @@ export class OpenWorldEnemy {
     this._projectiles.length = 0;
     this._seals.length = 0;
     this._rings.length = 0;
-    this._spawnHitSparks(this.position.x, 1.3, this.position.z, this.isMiniBoss ? 30 : 20, false);
+    if (this.spec.tier === 'spectral') {
+      const add = this.game?.fx?.add;
+      if (add?.spawn) {
+        for (let i = 0; i < 36; i++) {
+          const a = this._rnd() * Math.PI * 2;
+          const sp = 0.6 + this._rnd() * 2.4;
+          add.spawn({
+            x: this.position.x + (this._rnd() - 0.5) * 0.7,
+            y: 0.4 + this._rnd() * 1.3,
+            z: this.position.z + (this._rnd() - 0.5) * 0.7,
+            vx: Math.cos(a) * sp,
+            vy: 0.9 + this._rnd() * 2.2,
+            vz: Math.sin(a) * sp,
+            life: 0.55 + this._rnd() * 0.45,
+            size: 0.18 + this._rnd() * 0.16,
+            sizeEnd: 0.04,
+            glyph: ['o', 'o', 'O', '0', '°'][i % 5],
+            color: [1.85, 0.18, 0.18],
+            colorEnd: [0.35, 0.02, 0.04],
+            alpha: 0.95,
+            alphaEnd: 0,
+            gravity: -1.2,
+            drag: 1.8,
+          });
+        }
+      }
+    } else {
+      this._spawnHitSparks(this.position.x, 1.3, this.position.z, this.isMiniBoss ? 30 : 20, false);
+    }
     this.game?.events?.emit?.('dragon:death', {
       killer: 'player',
       kind: this.tier,

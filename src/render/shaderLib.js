@@ -42,6 +42,7 @@ export function shadowSingleMode(search = globalThis.location?.search ?? '') {
 export const LAYER_CASTER = 1;
 export const LAYER_CASTER_RIGID = 2;
 export const LAYER_WATER = 3;
+export const LAYER_WATER_REFL = 4;
 export const WATER_RIPPLE_SLOTS = 12;
 
 // The bone texture of the rigid batches (rigidBatch.js): RIGID_TEX wide and RIGID_TEX rows tall
@@ -227,6 +228,53 @@ export const TRAIL_SEG = 8;
 export const WIND_SLOTS = 4;
 export const WIND_FRONTS_LEN = WIND_SLOTS * 2 + 4;
 
+// a RING front (the clash gust, world/life/windRing.js ringAt: keep the two in step): A = (centre x, z, radius,
+// strength), B = (tail, lead, phase, grass gain >= 1); its air runs out from the centre. Returns its profile x
+// strength at xz (0 off it), its way out in rdir and how much of it is the leading edge in redge
+const WIND_RING_FN = /* glsl */ `
+float windRing(vec4 A, vec4 B, vec2 xz, out vec2 rdir, out float redge) {
+  vec2 r = xz - A.xy;
+  float dist = length(r);
+  float re = A.z + 0.3 * sin(r.x * 0.4 + B.z) + 0.3 * sin(r.y * 0.45 + B.z * 1.3);
+  float rd = re - dist;
+  rdir = vec2(0.0);
+  redge = 0.0;
+  if (rd < -B.y || rd > B.x * 5.0 || dist < 1e-3) return 0.0;
+  float rf = rd < 0.0 ? smoothstep(-B.y, 0.0, rd) : exp(-rd / B.x);
+  float rm = A.w * (0.78 + 0.22 * sin(r.x * 0.55 + B.z) * sin(r.y * 0.6 - B.z)) * smoothstep(0.0, 1.2, dist);
+  rdir = r / dist;
+  redge = rm * smoothstep(-B.y, 0.0, rd) * (1.0 - smoothstep(0.0, 2.5, rd));
+  return rf * rm;
+}
+`;
+
+/**
+ * Fragment GLSL for the PRINTED grass (world/dragonGrass.js, in the ground's shader, which has no wind of its
+ * own): `ringLay(xz)` how the clash gust's rings lay the tufts there, as the hero's wake does (trailBend's
+ * shape: the push xz in blade heights, w how laid 0..1). All zero while no ring is out.
+ */
+export const RING_LAY_GLSL = /* glsl */ `
+uniform vec4 uWindFronts[${WIND_FRONTS_LEN}];
+${WIND_RING_FN}
+vec4 ringLay(vec2 xz) {
+  vec4 o = vec4(0.0);
+  float gk = uWindFronts[${WIND_SLOTS * 2 + 2}].z;
+  for (int i = 0; i < ${WIND_SLOTS}; i++) {
+    vec4 B = uWindFronts[i * 2 + 1];
+    if (B.w < 1.0) continue;
+    vec4 A = uWindFronts[i * 2];
+    if (A.w <= 0.0) continue;
+    vec2 rdir;
+    float redge;
+    float f = windRing(A, B, xz, rdir, redge);
+    float lay = min(f * f * B.w * gk / max(A.w, 1e-3), 0.9);
+    if (lay > o.w) o = vec4(rdir * lay, 1.0, lay);
+  }
+  o.w = smoothstep(0.08, 0.5, o.w);
+  return o;
+}
+`;
+
 /**
  * Vertex GLSL of the living world's wind (the grass and the swaying objects; needs COMMON_GLSL's
  * uTime). `windOn()` is false while uWind is all zero (the piece off): readers then keep their old
@@ -239,6 +287,7 @@ export const WIND_GLSL = /* glsl */ `
 uniform vec4 uWind;
 uniform vec4 uWindFronts[${WIND_FRONTS_LEN}];
 bool windOn() { return abs(uWind.x) + abs(uWind.y) > 0.5; }
+${WIND_RING_FN}
 vec2 windDirAt(vec2 xz) {
   vec4 S = uWindFronts[WIND_SLOTS * 2];
   if (S.z <= 0.0) return uWind.xy;
@@ -246,14 +295,29 @@ vec2 windDirAt(vec2 xz) {
   float l = length(d);
   return l > 0.5 ? d / l : vec2(0.0);
 }
+float wRingK = 0.0;
+vec2 wRingD = vec2(0.0);
 float windFronts(vec2 xz, out vec2 fdir, out float edge) {
   float k = 0.0;
   fdir = vec2(0.0);
   edge = 0.0;
+  wRingK = 0.0;
+  wRingD = vec2(0.0);
   for (int i = 0; i < WIND_SLOTS; i++) {
     vec4 A = uWindFronts[i * 2];
     if (A.w <= 0.0) continue;
     vec4 B = uWindFronts[i * 2 + 1];
+    if (B.w >= 1.0) {
+      vec2 rdir;
+      float redge;
+      float f = windRing(A, B, xz, rdir, redge);
+      k += f;
+      fdir += rdir * f;
+      edge += redge;
+      wRingK += f;
+      wRingD += rdir * (f * B.w);
+      continue;
+    }
     float s = dot(xz, A.xy);
     float c = A.x * xz.y - A.y * xz.x;
     // the edge is not a ruler line: it bows and lags along its length, and its strength comes in patches

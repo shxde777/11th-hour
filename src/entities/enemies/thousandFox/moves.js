@@ -7,6 +7,7 @@ import { makeHeldKeys } from '../duelist/heldTells.js';
 import { lookOf } from '../duelist/lookSwitch.js';
 import { X as ASC, CLIPS as ASC_CLIPS } from '../ascendant/moves.js';
 import { limbMoves, limbsOn } from './limbs.js';
+import { foxTripo } from './tripo.js';
 
 // Wen Yao's moves and reaction clips, as data (ADR-147; COMBAT.md → "The Thousand-Body Fox"). He fights
 // BARE-HANDED (the owner, 2026-11-22: "a fist fighter, no sword"): his blows are built with Tian Lei's
@@ -390,6 +391,38 @@ export const MOVES = {
     beats: [transitionBeat()],
   },
 };
+const TP = TUNING.tripo;
+const tripoW = (w) => (foxTripo() ? w : [0, 0, 0]);
+const TRIPO_MOVES = {
+  tripoJab: {
+    label: 'Paw Through the Gate', phase: 1, cooldown: TP.jab.cooldown, band: TP.jab.band, recovery: TP.jab.recovery,
+    get weight() { return tripoW(TP.jab.weight); },
+    beats: [{ ...punch('jab', N, TP.jab.windup, TP.jab.damage, { cock: 0.7 }), close: 1.4, track: 0.85 }],
+    tripo: { clip: 'box1', keys: [[0, 0, 0.0], [0, 0.7, 0.34], [0, 1, 0.58], [0, 1.6, 0.9], ['rec', 1, 1.75]] },
+  },
+  tripoWeave: {
+    label: 'Under the Willow', phase: 1, cooldown: TP.weave.cooldown, band: TP.weave.band, recovery: TP.weave.recovery,
+    get weight() { return tripoW(TP.weave.weight); },
+    beats: [
+      { ...punch('hook', N, TP.weave.windup[0], TP.weave.damage[0], { left: true, cock: 0.72 }), close: 1.2, track: 0.85 },
+      { ...punch('cross', N, TP.weave.windup[1], TP.weave.damage[1], { cock: 0.6 }), close: 0.6, track: 0.7 },
+    ],
+    tripo: { clip: 'box2', keys: [[0, 0, 0.35], [0, 0.72, 1.2], [0, 1, 1.5], [1, 1, 2.27], [1, 1.6, 2.5], ['rec', 1, 2.79]] },
+  },
+  tripoHigh: {
+    label: 'Fox Tail High', phase: 1, cooldown: TP.high.cooldown, band: TP.high.band, recovery: TP.high.recovery,
+    get weight() { return tripoW(TP.high.weight); },
+    beats: [{ ...kick('round', B, TP.high.windup, TP.high.damage, { cock: 0.66 }), flare: true, close: 1.2, track: 0.75 }],
+    tripo: { clip: 'round', yaw: 0.59, keys: [[0, 0, 0.95], [0, 0.66, 1.42], [0, 1, 1.67], [0, 1.6, 2.0], ['rec', 1, 2.6]] },
+  },
+  tripoSpin: {
+    label: 'The Turning Leaf', phase: 1, cooldown: TP.spin.cooldown, band: TP.spin.band, recovery: TP.spin.recovery,
+    get weight() { return tripoW(TP.spin.weight); },
+    beats: [{ ...kick('round', R, TP.spin.windup, TP.spin.damage, { cock: 0.56 }), zone: { kind: 'sector', r: 2.1, ang: 1.25 }, close: 1.0, track: 0.6 }],
+    tripo: { clip: 'kick2', yaw: -0.35, keys: [[0, 0, 0.0], [0, 0.56, 0.42], [0, 1, 0.86], [0, 1.6, 1.08], ['rec', 1, 1.38]] },
+  },
+};
+Object.assign(MOVES, TRIPO_MOVES);
 export const MOVE_NAMES = Object.keys(MOVES);
 /** The scripted move that begins each later phase. */
 export const TRANSITIONS = Object.freeze({ 2: 'thousandBodies', 3: 'foxMantle' });

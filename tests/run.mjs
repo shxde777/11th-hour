@@ -117,6 +117,7 @@ const TASKS = [
   ['dggrass', ['tests/integration/dgGrass.mjs', '.'], {}, 15],
   ['dpfloor', ['tests/integration/dpfloor.mjs', '.', 'all'], {}, 15],
   ['records', ['tests/integration/records.mjs', '.', 'all'], {}, 1],
+  ['waterSystem', ['tests/integration/waterSystem.mjs', '.'], {}, 3],
   // every boss against the combat standard's floors (ADR-combat-standard)
   ['standard', ['tests/integration/standard.mjs', '.'], {}, 3],
   ['autoq', ['tests/integration/autoq.mjs', '.', 'all'], {}, 1],

@@ -105,6 +105,7 @@ export const FH = {
   wingLo: { l: [0.4, -0.3, -0.14], lp: [0.3, -0.45, -0.85], ld: [110, -35], pn: [0, -1, 0], lk: 0 }, // low, out to his left
   tail: { l: [0.22, -0.38, -0.22], lp: [0.75, -0.3, -0.6], ld: [170, -58], pn: [-1, 0, 0], lk: 0 }, // behind the hip, the fingers back and down
   high: { l: [0.2, 0.3, -0.1], lp: [0.85, -0.3, 0.4], ld: [-10, 75], pn: [0.2, 0, 1], lk: 0 }, // RARE (the low sweep only): beside the head, never over the crown
+  rest: { l: [0.07, -0.5, 0.06], lp: [0.36, -0.2, -0.9], ld: [14, -50], pn: [-0.35, -0.6, -0.72], lk: 0 },
 };
 
 import { WEAPON_SWING_CLIPS } from './weaponClips.js';
@@ -120,6 +121,21 @@ export const SWINGS = {
     keys: [
       { u: 0.6, by: -0.04, bz: -0.09, bx: -0.06, hip: -0.44, sy: -0.5, sx: -0.1 },
       { u: 1.0, h: [-0.06, 0.2, 0.0], a: [-152, 40], by: -0.08, bz: -0.07, bx: -0.05, hip: -0.36, sy: -0.44, sx: -0.04, sz: 0.05, fh: 'aim' },
+      { u: 1.25, h: [0.02, 0.14, 0.24], a: [-102, 32] },
+      { u: 1.5, h: [0.14, -0.05, 0.46], a: [-30, 12], by: -0.21, bz: 0.09, bx: 0.01, hip: 0.18, sy: 0.0, sx: 0.3, sz: 0.0, l: [0.26, -0.06, 0.06], lp: [0.45, -0.85, -0.3], ld: [70, 15], pn: [-0.3, -1, 0], lk: 0 },
+      { u: 1.75, h: [0.25, -0.22, 0.41], a: [30, -16] },
+      { u: 2.0, h: [0.31, -0.33, 0.3], a: [72, -34], by: -0.28, bz: 0.13, bx: 0.05, hip: 0.38, sy: 0.4, sx: 0.42, sz: -0.07, fh: 'highWing', l: [0.32, 0.01, -0.22] },
+      { u: 2.15, by: -0.3, bz: 0.15, bx: 0.06, hip: 0.48, sy: 0.54, sx: 0.47 },
+      { u: 2.4, h: [0.34, -0.36, 0.16], a: [126, -24], by: -0.25, bz: 0.1, bx: 0.04, hip: 0.43, sy: 0.47, sx: 0.38, sz: -0.06, fh: 'highWing' },
+    ],
+  },
+  flipCut: {
+    line: 'right',
+    lF: [0.15, 0.48], rF: [-0.17, -0.46], fy: [0.15, -0.75], drag: 0.14,
+    keys: [
+      { u: 0.6, by: -0.12, bz: -0.08, bx: -0.06, hip: -0.44, sy: -0.5, sx: 0.0 },
+      { u: 0.8, h: [-0.47, 0.12, 0.02], a: [-100, 80] },
+      { u: 1.0, h: [-0.08, 0.2, 0.02], a: [-150, 42], by: -0.08, bz: -0.07, bx: -0.05, hip: -0.36, sy: -0.44, sx: -0.04, sz: 0.05, fh: 'aim' },
       { u: 1.25, h: [0.02, 0.14, 0.24], a: [-102, 32] },
       { u: 1.5, h: [0.14, -0.05, 0.46], a: [-30, 12], by: -0.21, bz: 0.09, bx: 0.01, hip: 0.18, sy: 0.0, sx: 0.3, sz: 0.0, l: [0.26, -0.06, 0.06], lp: [0.45, -0.85, -0.3], ld: [70, 15], pn: [-0.3, -1, 0], lk: 0 },
       { u: 1.75, h: [0.25, -0.22, 0.41], a: [30, -16] },
@@ -530,4 +546,61 @@ export const SWINGS = {
       { u: 2.4, h: [0.38, 0.05, 0.08], a: [130, 40], by: -0.16, hip: 0.39, sy: 0.45, sx: 0.14, fh: 'tail' },
     ],
   },
+  dbIaiDraw: {
+    line: 'flat',
+    home: 0.85,
+    ownHand: true,
+    keys: [
+      { u: 0.4, h: [0.34, -0.4, 0.06], rp: [0.15, -0.45, 0.88], a: [168, -2], f: [1, 0, 0], two: 1, offAt: 0, lp: [0.45, -0.1, -0.9], lk: 0, hs: 0, by: -0.2, hip: 0.24, sy: 0.18, sx: 0.25 },
+      { u: 1.0, h: [0.35, -0.42, 0.04], rp: [0.15, -0.45, 0.88], a: [168, -2], f: [1, 0, 0], two: 1, offAt: 0, lp: [0.45, -0.1, -0.9], lk: 0, hs: 0, by: -0.3, bz: -0.04, hip: 0.3, sy: 0.22, sx: 0.35, hx: 0.0, hy: 0.0 },
+      { u: 1.4, h: [0.06, -0.24, 0.5], a: [8, -4], two: 0, offAt: 0, lk: 0, l: [0.03, -0.39, -0.12], ld: [160, -30], pn: [1, 0, 0], hs: 0, by: -0.3, hip: 0.05, sy: 0.05, sx: 0.22 },
+      { u: 1.8, h: [-0.4, -0.08, 0.36], a: [-70, 10], fh: 'chest', by: -0.28, bz: 0.04, hip: -0.3, sy: -0.32, sx: 0.12 },
+      { u: 2.0, h: [-0.53, -0.04, 0.08], a: [-114, 26], f: [0, 1, 0], fh: 'chest', by: -0.26, bz: 0.04, hip: -0.36, sy: -0.4, sx: 0.04 },
+      { u: 2.15, h: [-0.53, -0.05, 0.06], a: [-118, 28], by: -0.25 },
+      { u: 2.85, h: [-0.53, -0.05, 0.06], a: [-118, 28], f: [0, 1, 0], fh: 'chest', by: -0.24, bz: 0.04, hip: -0.36, sy: -0.4, sx: 0.04 },
+    ],
+  },
 };
+
+SWINGS.heavyThrustGrip = {
+  ...SWINGS.heavyThrust,
+  keys: [...SWINGS.heavyThrust.keys, { u: 0.65, h: [-0.02, -0.36, 0.22], a: [6, 4], two: 1, lp: [0.7, -0.6, 0.3], hs: 0 }],
+};
+
+SWINGS.fallingBackhandRest = {
+  ...SWINGS.fallingBackhand,
+  ownHand: true,
+  keys: SWINGS.fallingBackhand.keys.map(({ l, ...k }) => (k.u >= 2 ? { ...k, fh: 'rest' } : l ? { ...k, l } : k)),
+};
+
+const armEnd = (() => {
+  try {
+    if (typeof location === 'undefined') return false;
+    const q = new URLSearchParams(location.search), v = q.get('armEnd');
+    return v === 'a' || (v == null && q.get('heroLook') === 'tripo');
+  } catch {
+    return false;
+  }
+})();
+if (armEnd) {
+  const K = SWINGS.flatBackhand.keys;
+  let straight = true;
+  try {
+    straight = new URLSearchParams(location.search).get('armStraight') !== '0';
+  } catch {}
+  if (straight) {
+    K[6] = { ...K[6], h: [-0.52, 0.0, 0.18], a: [-74, 5] };
+    K[8] = { ...K[8], h: [-0.55, 0.03, -0.07], a: [-97, 4] };
+    SWINGS.flatBackhand.open = [1.6, 1.9];
+    SWINGS.flatBackhand.home = 0.8;
+  } else {
+    K[6] = { ...K[6], h: [-0.42, -0.02, 0.2], a: [-78, 8] };
+    K[8] = { ...K[8], h: [-0.5, 0.02, -0.06], a: [-102, 6] };
+  }
+  let chamberOn = true;
+  try {
+    chamberOn = new URLSearchParams(location.search).get('armChamber') !== '0';
+  } catch {}
+  const R = SWINGS.risingSlash.keys;
+  if (chamberOn) R[1] = { ...R[1], h: [-0.12, -0.5, -0.16] };
+}

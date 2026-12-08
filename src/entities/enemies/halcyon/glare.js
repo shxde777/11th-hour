@@ -72,7 +72,8 @@ export class Glare {
   eyePoint(out) {
     const h = this.d.rig?.head;
     if (h?.matrixWorld) {
-      out.set(0, 0.128, 0.11).applyMatrix4(h.matrixWorld);
+      const E = h.userData?.halEye;
+      out.set(0, E ? E[1] : 0.128, E ? E[2] + 0.02 : 0.11).applyMatrix4(h.matrixWorld);
       if (Number.isFinite(out.x + out.y + out.z)) return out;
     }
     const p = this.d.position;

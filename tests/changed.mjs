@@ -76,7 +76,13 @@ export const RULES = [
   [dir('src/world/sandbox'), ['records']],
   [dir('src/world/creator'), ['records']],
   [/^src\/render\/(visualProfile|glyphStudio)\.js$/, ['records', 'world']],
+  [dir('src/render/water'), ['records', 'waterSystem']],
+  [dir('src/render/weather'), ['records', 'waterSystem']],
+  [file('src/world/assets/waterAssets.js'), ['records', 'waterSystem']],
+  [file('tests/integration/waterSystem.mjs'), ['waterSystem']],
+  [dir('src/entities/mount'), ['records', 'waterSystem']],
   [file('src/ui/glyphStudioModal.js'), ['records']],
+  [file('src/ui/testingPanel.js'), ['records']],
   [/^src\/ui\/(worldMapPanel|bonfirePanel|npcDialog|armorStandPanel|brandLogo|asciiBackdrop|sandboxEditor|worldCreatorUi)\.js$/, ['records']],
   [file('src/entities/player/cinemaEnchantFx.js'), ['records']],
 

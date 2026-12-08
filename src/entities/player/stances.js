@@ -399,6 +399,26 @@ export function applyWeaponCategoryStance(p, P, A, style) {
     p[P.twoHand] = fighting ? 0.68 : 0.45;
     return;
   }
+  if (style === 'katanaV1Base' || style === 'katana') {
+    // Calm, disciplined Japanese katana stance (two-handed chudan poise in fight, serene low carry at ease)
+    p[P.pelvY] = fighting ? -0.18 : -0.12;
+    p[P.spY] = fighting ? 0.14 : 0.08;
+    p[P.spX] = -0.02 + 0.018 * m.br;
+    if (fighting) {
+      set3(p, P.rH, -0.10, -0.08 + 0.01 * m.br, 0.30);
+      set3(p, P.rP, -0.45, -0.58, -0.35);
+      dir(p, P.swD, 14 + 1.1 * m.tipA, 20 + 0.9 * m.tipB);
+      set3(p, P.lH, 0.08, -0.14 + 0.01 * m.brL, 0.28);
+      set3(p, P.lP, 0.45, -0.60, -0.35);
+      p[P.twoHand] = 0.88;
+    } else {
+      set3(p, P.rH, -0.17, -0.38 + 0.008 * m.br, 0.16);
+      set3(p, P.rP, -0.42, -0.50, -0.68);
+      dir(p, P.swD, -12 + 0.8 * m.tipA, -28 + 0.8 * m.tipB);
+      p[P.twoHand] = 0;
+    }
+    return;
+  }
   if (style === 'bow') {
     // Celestial Ranger Bow Stance: left arm extended carrying the winged bow, right draw hand resting along arrow nock
     p[P.pelvY] = -0.26;

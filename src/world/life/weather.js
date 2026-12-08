@@ -154,7 +154,7 @@ export class Weather {
     this._to.set(s.v);
     this._cur = s;
     this._u = 0;
-    this._fade = Math.max(1, Number.isFinite(fade) ? fade : this._range(s.fade, this._dr));
+    this._fade = Math.max(0.05, Number.isFinite(fade) ? fade : this._range(s.fade, this._dr));
     this._hold = this._range(s.hold, this._dr);
     this.spell = s.name;
     s.seen = this.life.t;
@@ -202,6 +202,23 @@ export class Weather {
     if (this.spells?.[m]) {
       this._mode = m;
       this._go(this.spells[m], fade);
+      if (Number.isFinite(fade)) this._fade = Math.max(0.15, fade);
+      if (m === 'clear') {
+        this.flash = this.bolt = 0;
+        this._bolt.want = 0;
+        this._bolt.again = -1;
+        this.val[P.wet] = this.val[P.snow] = this.val[P.grey] = this.val[P.bolts] = 0;
+        this.wet = 0;
+        this._acc.rain = this._acc.splash = 0;
+        for (const d of this._devils) d.on = false;
+        if (fade <= 0.35) {
+          this.val.set(this._to);
+          this._u = 1;
+          this.name = 'clear';
+          this.mist = clamp01(this.val[P.mist]);
+        }
+        this._emptyBatch();
+      }
       return true;
     }
     const presets = {
@@ -220,6 +237,12 @@ export class Weather {
     const v = new Float64Array(PARAMS.length);
     for (const p of PARAMS) v[P[p]] = Number.isFinite(spec[p]) ? spec[p] : FACTORS.has(p) ? 1 : 0;
     this._go({ name: m, hold: [9999, 9999], fade: [fade, fade], v }, fade);
+    if (Number.isFinite(fade)) this._fade = Math.max(0.15, fade);
+    if (m === 'clear') {
+      this.flash = this.bolt = 0;
+      for (const d of this._devils) d.on = false;
+      this._emptyBatch();
+    }
     return true;
   }
 

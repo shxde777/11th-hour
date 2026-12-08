@@ -11,8 +11,10 @@ import {
   buildDeadTree, buildStandingStone, buildBoulder, buildFlagstone,
   buildBonfire, buildStump, buildRubble, geosHeight,
 } from './forest.js';
-import { buildTestingWaterfall } from './testingWaterfall.js';
+import { buildTestingWaterfall, WATERFALL_SPOT } from './testingWaterfall.js';
 import { buildArmorStandPavilion } from './openWorldStructures.js';
+import { buildGeologyByType } from './nature/geology.js';
+import { buildVegetationByType } from './nature/vegetation.js';
 
 /**
  * Isolated Testing Grounds arena (`?level=testing`).
@@ -160,6 +162,66 @@ export function createTestingArena(U, colliders) {
   // North Cliff Waterfall & Moonlit Reflective Pond (exclusive to Testing Grounds)
   const waterfall = buildTestingWaterfall(rng, U, colliders, { stoneGeos, slabGeos, bare });
 
+  // Natural Riverbank Geology, Mossy Outcrops, Soil Clearings, Ferns, Bushes, Roots & Reeds
+  const wfS = WATERFALL_SPOT;
+  const rockPlacements = [
+    ['layered_sedimentary', wfS.pondX - 8.4, wfS.pondZ - 3.6, 1.15, 0.35, 0.68],
+    ['layered_sedimentary', wfS.pondX + 8.6, wfS.pondZ - 3.2, 1.10, -0.45, 0.65],
+    ['moss_rock', wfS.pondX - 7.8, wfS.pondZ + 2.2, 1.15, 0.8, 0.85],
+    ['moss_rock', wfS.pondX + 8.2, wfS.pondZ + 1.8, 1.05, -0.7, 0.82],
+    ['riverbank_rock', wfS.pondX - 5.2, wfS.pondZ + 5.6, 1.2, 0.25, 0.55],
+    ['riverbank_rock', wfS.pondX + 2.4, wfS.pondZ + 6.4, 1.1, -0.55, 0.55],
+    ['small_stones', wfS.pondX - 2.6, wfS.pondZ + 6.2, 1.2, 0.1, 0.35],
+    ['small_stones', wfS.pondX + 6.8, wfS.pondZ - 0.8, 1.15, 0.9, 0.45],
+    ['small_stones', wfS.pondX + 10.5, wfS.pondZ + 4.8, 1.3, 1.4, 0.40],
+  ];
+  for (const [gType, gx, gz, gScale, gYaw, mossVal] of rockPlacements) {
+    const res = buildGeologyByType(gType, rng, gx, gz, { scale: gScale, yaw: gYaw, mossOverride: mossVal });
+    for (const st of res.stones ?? []) {
+      st.translate(gx, 0, gz);
+      stoneGeos.push(st);
+    }
+    bare.push({ x: gx, z: gz, r: 1.55 * gScale });
+  }
+
+  // Shoreline ferns, bushes, reeds, moss carpets & twisted roots around pond & creek banks
+  const floraSpots = [
+    ['ferns', wfS.pondX - 6.8, wfS.pondZ - 2.4, 1.25],
+    ['ferns', wfS.pondX + 7.2, wfS.pondZ - 2.0, 1.30],
+    ['ferns', wfS.pondX - 5.8, wfS.pondZ + 4.8, 1.15],
+    ['ferns', wfS.pondX + 5.2, wfS.pondZ + 5.6, 1.20],
+    ['broad_bush', wfS.pondX - 9.4, wfS.pondZ - 0.8, 1.25],
+    ['broad_bush', wfS.pondX + 9.8, wfS.pondZ - 0.5, 1.20],
+    ['reeds', wfS.pondX - 7.0, wfS.pondZ + 3.4, 1.15],
+    ['reeds', wfS.pondX + 6.4, wfS.pondZ + 3.8, 1.15],
+    ['reeds', wfS.pondX + 9.2, wfS.pondZ + 5.4, 1.20],
+    ['ground_moss', wfS.pondX - 4.4, wfS.pondZ + 6.4, 1.45],
+    ['ground_moss', wfS.pondX + 3.8, wfS.pondZ + 6.8, 1.40],
+    ['twisted_roots', wfS.pondX - 8.2, wfS.pondZ + 4.2, 1.25],
+    ['twisted_roots', wfS.pondX + 8.8, wfS.pondZ - 4.4, 1.20],
+  ];
+  for (const [vType, vx, vz, vScale] of floraSpots) {
+    const veg = buildVegetationByType(vType, rng, vx, vz, { scale: vScale });
+    for (const p of veg.woods ?? []) {
+      p.translate(vx, 0, vz);
+      treeGeos.push(p);
+    }
+    for (const g of veg.glow ?? []) {
+      g.translate(vx, 0, vz);
+      propGeos.push(g);
+    }
+  }
+  // Exposed rocky soil patches separating grass clumps along the pond approach & creek
+  for (const [bx, bz, br] of [
+    [wfS.pondX - 3.6, wfS.pondZ + 6.5, 2.2],
+    [wfS.pondX + 0.8, wfS.pondZ + 7.2, 2.5],
+    [wfS.pondX + 8.6, wfS.pondZ + 3.4, 2.3],
+    [-4.8, 18.2, 2.1],
+    [5.2, 17.5, 2.2],
+  ]) {
+    bare.push({ x: bx, z: bz, r: br });
+  }
+
   // Gothic Armory Pavilion (`OPEN_ARMOR_STANDS[1]`: -11.5, 19.5) for live costume & blade inspection
   buildArmorStandPavilion(rng, -11.5, 19.5, 0.56, { stoneGeos, woodGeos: stoneGeos, glowGeos: propGeos, slabGeos, bare, colliders });
 
@@ -234,11 +296,23 @@ export function createTestingArena(U, colliders) {
     },
   };
 
+  const testingGrass = {
+    density: (x, z) => {
+      // Natural patchy meadow: thins cleanly near soil clearings & rocky waterfall banks instead of uniform blanket
+      const patch = 0.5 + 0.5 * (Math.sin(x * 0.44 + Math.cos(z * 0.37)) * 0.6 + Math.cos(z * 0.52 - x * 0.28) * 0.4);
+      const bankDist = Math.hypot((x - wfS.pondX) / (wfS.pondRx + 3.4), (z - wfS.pondZ) / (wfS.pondRz + 3.4));
+      const bankThin = bankDist < 1.35 ? (0.35 + 0.65 * Math.max(0, (bankDist - 0.85) / 0.5)) : 1.0;
+      return (0.42 + 0.58 * patch * patch) * bankThin;
+    },
+    height: 1.0,
+  };
+
   return {
     group,
     treeSpots,
     bare,
     slabs,
+    grass: testingGrass,
     nest: { x: C.x, z: C.z },
     bonfire: { x: bf.x, z: bf.z },
     material: treeMat,

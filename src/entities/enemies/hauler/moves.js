@@ -8,10 +8,12 @@
 // boss's move names as `at` (tuning.js), the snap is the next ~0.15 s.
 
 import { lookOf } from '../duelist/lookSwitch.js';
+import { TRIPO_ACTS } from './tripoMoves.js';
 
 const k = (...keys) => keys;
 
 export const ACTS = {
+  ...TRIPO_ACTS,
   // a right haymaker: the torso winds back, the right arm cocked, then the whole body turns through it
   haymaker: {
     dur: 1.15,

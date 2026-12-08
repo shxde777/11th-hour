@@ -1,6 +1,7 @@
 import { WIND_TUNE, WIND_DEFAULT, WIND_LULL, WIND_BURST, WIND_HUSH } from './windTuning.js';
 import { WIND_SLOTS } from '../../render/shaderLib.js';
 import { LetterBatch } from './letterBatch.js';
+import { ringFront, ringAt, ringStep, ringWrite, RD } from './windRing.js';
 
 // THE WIND (piece 'wind'): one shared wind per level, the air every other layer reads.
 //
@@ -11,6 +12,8 @@ import { LetterBatch } from './letterBatch.js';
 //                         speed (m/s), width (m), dirX, dirZ (default: the prevailing wind) }
 //                         (added: `from`, m upwind of the camera's focus where it is born; default the
 //                         level's `fronts.from`. Returns the slot, or -1)
+//                         (added: `ring: true` with x, z: a RING front running out from that point,
+//                          windRing.js; the clash gust's, ADR-clash-gust)
 //   wind.burst(x, z, strength, radius)   a radial push from a point (life.gust → here)
 //   wind.dirX, .dirZ      the prevailing direction now (unit)
 //   wind.speed            the prevailing speed now, m/s
@@ -48,6 +51,7 @@ export class Wind {
     this.speed = 0;
     this.level = 0;
     this.gust = 0;
+    this._override = null;
     this._o = { x: 0, z: 0, k: 0 };
     this._t = 0;
     this._ox = 0; // the field's travel (the grass's patches ride it downwind)
@@ -59,6 +63,7 @@ export class Wind {
     this._k = 1; // life.k x the weather's windK: every amplitude scales by it
     this.fronts = Array.from({ length: WIND_SLOTS }, () => ({
       on: false, nx: 1, nz: 0, pos: 0, end: 0, speed: 0, strength: 0, tail: 8, lead: 2, phase: 0, env: 0, air: 0, quiet: false, ease: 0.8, born: false,
+      ring: false, cx: 0, cz: 0, vmin: 0, slow: 1, grass: 1,
     }));
     this.bursts = Array.from({ length: 4 }, () => ({ on: false, x: 0, z: 0, s: 0, r: 1, age: 0 }));
     // the wisps (wind.js _wisps): clumps of tiny faint letters riding the air, drawn in an own batch
@@ -112,6 +117,16 @@ export class Wind {
     let k = 0, al = 0;
     for (const F of this.fronts) {
       if (!F.on) continue;
+      if (F.ring) {
+        // (a ring front, windRing.js: its air runs out from where it was born)
+        const f = ringAt(F, x, z, this._k);
+        if (f <= 0) continue;
+        // (it moves the air and alarms what perches, but adds nothing to `k`: the air's sound stays as it was)
+        out.x += RD.x * f * F.air;
+        out.z += RD.z * f * F.air;
+        al += f;
+        continue;
+      }
       const f = this._frontK(F, x, z);
       if (f <= 0) continue;
       out.x += F.nx * f * F.air;
@@ -154,6 +169,7 @@ export class Wind {
   /** Send a gust front across the level. Returns its slot, or -1 (the piece off, a still level, no slot). */
   front(o = {}) {
     if (!this._on() || !o) return -1;
+    if (o.ring === true) return ringFront(this, o);
     // a front born at a point (the fight's: a roar from the boss) starts there; the still grove lets only those pass
     const ox = Number(o.x), oz = Number(o.z), born = Number.isFinite(ox) && Number.isFinite(oz);
     if (this.still && !born) return -1;
@@ -188,6 +204,7 @@ export class Wind {
       }
     }
     const n = Math.hypot(nx, nz);
+    F.ring = false;
     F.nx = nx / n;
     F.nz = nz / n;
     const num = (v, a, b) => (Number.isFinite(Number(v)) ? Number(v) : L.range(a, b));
@@ -249,7 +266,9 @@ export class Wind {
     this._t += dt;
     const t = this._t;
     // the prevailing direction wanders
-    const a = (T.dir + T.wander * (0.7 * Math.sin(t * 0.031 + 0.4) + 0.3 * Math.sin(t * 0.077 + 1.3))) * DEG;
+    const ov = this._override;
+    const baseDir = Number.isFinite(ov?.dirDeg) ? ov.dirDeg : T.dir;
+    const a = (baseDir + (ov ? 6 : T.wander) * (0.7 * Math.sin(t * 0.031 + 0.4) + 0.3 * Math.sin(t * 0.077 + 1.3))) * DEG;
     this.dirX = Math.cos(a);
     this.dirZ = Math.sin(a);
     // the speed breathes
@@ -261,26 +280,33 @@ export class Wind {
     const lw = this._lull > 0 ? 1 : 0;
     this._lullK += (lw - this._lullK) * (1 - Math.exp(-dt / WIND_LULL.ease));
     const wk = L.weather?.windK;
-    const k = (this._k = L.k * (Number.isFinite(wk) ? Math.max(0, wk) : 1));
+    const ovSpeedMult = Number.isFinite(ov?.speedMult) ? ov.speedMult : 1;
+    const k = (this._k = L.k * (Number.isFinite(wk) ? Math.max(0, wk) : 1) * ovSpeedMult);
     // the world holding its breath (life.hush: a great blow winds up, the victory's lull) stills the air
     const hush = Math.max(0, Math.min(1, Number.isFinite(L.hush) ? L.hush : 0));
-    this.speed = this.still ? 0 : T.speed * (B.floor + (1 - B.floor) * raw) * k * (1 - this._lullK) * (1 - WIND_HUSH.speed * hush);
+    const baseSp = Number.isFinite(ov?.speed) ? ov.speed : T.speed;
+    this.speed = this.still && !ov ? 0 : baseSp * (B.floor + (1 - B.floor) * raw) * k * (1 - this._lullK) * (1 - WIND_HUSH.speed * hush);
     this._ox += this.dirX * this.speed * dt;
     this._oz += this.dirZ * this.speed * dt;
     // fronts: born on a schedule (fewer while the boss is up), carried across, eased in and out
     const FT = T.fronts;
-    if (FT && !this.still) {
-      this._next -= dt * L.calm * (1 - this._lullK) * (1 - hush);
+    if (FT && (!this.still || ov)) {
+      const rateMult = Number.isFinite(ov?.gustRate) ? ov.gustRate : 1;
+      this._next -= dt * L.calm * (1 - this._lullK) * (1 - hush) * rateMult;
       // (none is born while the world holds its breath: a due one waits for the breath to be let go)
       if (this._next <= 0 && hush < 0.05) {
-        this._next = L.range(FT.every[0], FT.every[1]);
-        this.front();
+        this._next = L.range(FT.every[0], FT.every[1]) / Math.max(0.2, rateMult);
+        this.front(Number.isFinite(ov?.gustStrength) ? { strength: ov.gustStrength } : {});
       }
     }
     const f = L.focus;
     let gust = 0;
     for (const F of this.fronts) {
       if (!F.on) continue;
+      if (F.ring) {
+        ringStep(F, dt);
+        continue;
+      }
       F.pos += F.speed * dt;
       const left = F.end - F.pos;
       // (an ambient front dies down while the world holds its breath; the fight's own goes on)
@@ -322,7 +348,8 @@ export class Wind {
     for (let i = 0; i < WIND_SLOTS; i++) {
       const F = this.fronts[i], a = A[i * 2], b = A[i * 2 + 1];
       if (!a || !b) continue;
-      if (F?.on && F.env > 0.001) {
+      if (F?.on && F.ring) ringWrite(F, a, b, this._k);
+      else if (F?.on && F.env > 0.001) {
         a.set(F.nx, F.nz, F.pos, F.strength * F.env * this._k);
         b.set(F.tail, F.lead, F.phase, 0);
       } else {
@@ -346,7 +373,7 @@ export class Wind {
     for (const v of U?.uWindFronts?.value ?? []) v.set(0, 0, 0, 0);
     this._wrote = false;
     this.speed = this.level = this.gust = 0;
-    for (const F of this.fronts) F.on = false;
+    for (const F of this.fronts) F.on = F.ring = false;
     for (const b of this.bursts) b.on = false;
     this._wispsGo();
     const fire = this.life.game?.fx?.fire;
@@ -485,7 +512,7 @@ export class Wind {
     if (this._wAcc > 1) this._wAcc = 1;
     // a front: more, born in its band where it passes the view
     for (const F of this.fronts) {
-      if (!F.on || F.env < 0.05) continue;
+      if (!F.on || F.ring || F.env < 0.05) continue;
       const sF = fx * F.nx + fz * F.nz;
       if (Math.abs(F.pos - sF) > 30) continue;
       this._wgAcc += dt * W.gust * rk * Math.min(1.5, F.strength) * F.env;
@@ -575,6 +602,8 @@ export class Wind {
   clear(why) {
     // a reset or the Lab hiding the world: what is in the air goes (the prevailing wind stays)
     for (const b of this.bursts) b.on = false;
+    // (a ring is a blow's air: it goes with the blow)
+    for (const F of this.fronts) if (F.ring) F.on = F.ring = false;
     if (why === 'hide') {
       for (const F of this.fronts) F.on = false;
       this._wispsGo();
@@ -588,6 +617,34 @@ export class Wind {
 
   takes() {
     return false;
+  }
+
+  get gx() { return this.dirX * this.speed; }
+  get gz() { return this.dirZ * this.speed; }
+  get strength() { return this.speed; }
+
+  /** Apply a wind preset ('auto' | 'calm' | 'breeze' | 'strong' | 'gusts') or custom speed/dir override. */
+  setOverride(opts = null) {
+    if (!opts || opts.preset === 'auto') {
+      this._override = null;
+      return 'auto';
+    }
+    const presets = {
+      calm: { preset: 'calm', speed: 0.35, speedMult: 1.0, gustRate: 0.15, gustStrength: 0.25 },
+      breeze: { preset: 'breeze', speed: 1.85, speedMult: 1.0, gustRate: 1.0, gustStrength: 0.85 },
+      strong: { preset: 'strong', speed: 3.65, speedMult: 1.0, gustRate: 1.8, gustStrength: 1.35 },
+      gusts: { preset: 'gusts', speed: 5.15, speedMult: 1.0, gustRate: 3.2, gustStrength: 1.95 },
+    };
+    const p = typeof opts === 'string' ? (presets[opts] ?? null) : (presets[opts.preset] ?? {});
+    this._override = { ...p, ...(typeof opts === 'object' ? opts : null) };
+    if (opts.preset === 'gusts' || (opts.gustStrength ?? 0) > 1.0) {
+      this.front({ strength: this._override.gustStrength ?? 1.75 });
+    }
+    return this._override.preset ?? 'custom';
+  }
+
+  clearOverride() {
+    this._override = null;
   }
 }
 

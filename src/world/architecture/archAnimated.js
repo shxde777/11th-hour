@@ -9,6 +9,7 @@ export class OpenWorldAnimator {
   constructor(physics) {
     this.physics = physics;
     this.items = []; // { id, kind, group, baseX, baseY, baseZ, extra... }
+    this.customUpdaters = [];
     this.lifts = new Map(); // liftId -> { id, group, gearGroups, deck, lowY, highY, currentY, targetUp }
     this.chests = new Map(); // chestId -> { group, opened, lidAngle }
     this.waystones = new Map(); // id -> { groups, attuned }
@@ -150,7 +151,29 @@ export class OpenWorldAnimator {
         it.group.position.y = it.baseY + Math.sin(t * 1.4 + (it.phase ?? 0)) * 0.08;
         it.group.rotation.z = Math.sin(t * 1.1 + (it.phase ?? 0)) * 0.035;
         it.group.rotation.x = Math.cos(t * 0.95 + (it.phase ?? 0)) * 0.025;
+      } else if (it.kind === 'clothBanner') {
+        const w = player?.game?.world?.life?.wind ?? null;
+        const wx = Number.isFinite(w?.gx) ? w.gx : 0.7;
+        const wz = Number.isFinite(w?.gz) ? w.gz : 0.3;
+        const wStr = Number.isFinite(w?.strength) ? w.strength : 0.45;
+        const wGust = Number.isFinite(w?.gust) ? w.gust : 0;
+        const windAmp = Math.max(0.08, Math.min(0.62, (wStr + wGust * 0.65) * (it.amp ?? 0.24)));
+        const cy = Math.cos(it.baseYaw), sy = Math.sin(it.baseYaw);
+        const localSide = wx * cy - wz * sy;
+        const localFwd = wx * sy + wz * cy;
+        const flutter = Math.sin(t * (3.6 + wStr * 4.5) + (it.phase ?? 0)) * windAmp
+          + Math.sin(t * 8.2 + (it.phase ?? 0) * 1.7) * (windAmp * 0.28);
+        it.group.rotation.x = Math.max(-0.55, Math.min(0.55, 0.06 + localFwd * windAmp * 0.75 + flutter * 0.65));
+        it.group.rotation.z = Math.max(-0.42, Math.min(0.42, -localSide * windAmp * 0.55 + Math.cos(t * 4.2 + (it.phase ?? 0)) * windAmp * 0.35));
+        it.group.rotation.y = it.baseYaw + Math.sin(t * 2.4 + (it.phase ?? 0)) * windAmp * 0.18;
       }
+    }
+
+    // 4. Custom Spawned Asset Animations (Sandbox/Creator Waterfalls, Mist, Falling 'o' Droplets)
+    for (let i = 0; i < this.customUpdaters.length; i++) {
+      try {
+        this.customUpdaters[i]?.(dt, t);
+      } catch { /* keep frame clean */ }
     }
   }
 }

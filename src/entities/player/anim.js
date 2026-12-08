@@ -17,6 +17,9 @@ import { rollRunTune } from './rollRun.js';
 import { Joins, joinsTune } from './joins.js'; // ?joins= (ADR-hero-joins)
 import { plantsFeet, plantFeet } from './feetPlant.js'; // ?feetPlant= (ADR-hero-feet-plant)
 import { VerletChain } from '../../physics/verletChain.js';
+import { weightDef } from '../../combat/parryWeight.js';
+import { TripoClip, TripoGrip } from './tripoClip.js';
+import { tripoGuard, tripoCharge, tripoChargeFlat } from './tripoPose.js';
 
 // Procedural animation for the Wanderer, keyed to the owner's concept sheets ("Movement" / "Combat
 // key poses"). Every frame a target POSE (a flat Float32Array) is built for the current clip as a
@@ -65,6 +68,17 @@ const TURN_K = 650; // stiffness (1/s²) of the critically damped spring the dra
 const ANGLES = [P.pitch, P.yaw, P.roll];
 const ANK = DIM.ankle;
 const LEG_IDX = [P.rF, P.rF + 1, P.rF + 2, P.lF, P.lF + 1, P.lF + 2, P.rK, P.rK + 1, P.rK + 2, P.lK, P.lK + 1, P.lK + 2, P.footFlat, P.rFy, P.lFy, P.rFf, P.lFf];
+const ARM_IDX = [];
+for (let i = 13; i <= 30; i++) ARM_IDX.push(i);
+ARM_IDX.push(45, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61);
+const SCR_LG = new Float32Array(62);
+const moveGuardOn = (() => {
+  try {
+    return typeof location !== 'undefined' && new URLSearchParams(location.search).get('moveGuard') !== '0';
+  } catch {
+    return true;
+  }
+})();
 const fin = (v, d = 0) => (Number.isFinite(v) ? v : d);
 const IDLE_LOOP = 2.4; // s (concept sheet: idle 2.4 s loop)
 const FIGHT_STATES = new Set(['bossIntro', 'boss']); // flow states in which the hero stands in his fight stance (stand())
@@ -680,6 +694,15 @@ export function loco(p, A) {
     for (let i = 0; i < 3; i++) p[P.lD + i] *= k;
     p[P.hs] = lerp(p[P.hs], 0, clamp(w * 2, 0, 1));
   }
+  if (hero && moveGuardOn && fw > 0.001 && stanceMode() === 'lock') {
+    const mw = A.moveW;
+    SCR_LG.set(p);
+    A.moveW = 0;
+    stand(SCR_LG, A);
+    A.moveW = mw;
+    const k = fw * fw * (3 - 2 * fw);
+    for (const i of ARM_IDX) p[i] += (SCR_LG[i] - p[i]) * k;
+  }
   turnTwist(p, A);
 }
 /** Blend only the legs toward the walking gait (block / charge can move). */
@@ -868,11 +891,13 @@ function swingClip(name) {
       tracks, dir, hand: tracks.find((T) => T.ch === P.rH) ?? null, ch: [...new Set(ch)],
       autoR: has('h') && !has('rp'), autoL: has('l') && !has('lp'), autoHy: !has('hy'), autoHx: !has('hx'), keyedF: has('f'),
       two: keys.some((k) => k.two > 0), // (a two-handed clip keeps its free hand: offHand.js)
+      ownHand: def.ownHand === true,
       flat: Array.isArray(def.flat) ? def.flat : SW_UP,
       camLift: Number.isFinite(def.camLift) ? def.camLift * SW_DEG : 0, // (camLift(): degrees in swings.js)
       rF: def.rF ?? null, lF: def.lF ?? null, step: def.step ?? null, drag: def.drag ?? 0.22, home: def.home ?? SW_HOME, rearHome: def.rearHome ?? null,
       lead: Array.isArray(def.lead) ? def.lead : SW_LEAD, fy: Array.isArray(def.fy) ? def.fy : null,
       fold: Number.isFinite(def.fold) ? def.fold : 1, // × the bite's chest fold and head nod (attackPose)
+      open: Array.isArray(def.open) ? def.open : null,
       hipCoil: keys.find((k) => k.hip != null && k.u >= 0.9 && k.u <= 1.0)?.hip ?? null, // the hips' turn at the coil
     };
     // (with lungeFeet the feet are its own too: it starts them from where they stood, A.entry, and
@@ -1030,6 +1055,7 @@ function swingPose(p, A, k, t, W, Ac, R) {
   // sink and turn scaled, its lead stretched; production's without one)
   const Fl = feelLook();
   const u = warpPhase(swingPhase(t, W, Ac, R), Fl);
+  if (p === A.target) A.swingOpen = C.open ? smoothstep(C.open[0], C.open[1], u) : 0;
   const F = A.from;
   // the body runs AHEAD of the hand: the hips by lead[0] s, the chest by lead[1] (the kinetic chain:
   // hips, then chest, then arm, then blade). It ramps in through the windup (later when the entry's
@@ -1053,6 +1079,15 @@ function swingPose(p, A, k, t, W, Ac, R) {
   // own mid crouch)
   const lvK = atkLevelK(A.player?.atk?.def);
   if (lvK !== 1) p[P.bodyY] = ATK_LEVEL_AT + (p[P.bodyY] - ATK_LEVEL_AT) * lvK;
+  if (A.tcGather > 0.001) {
+    const TC = tripoCharge(A.rig);
+    if (TC) p[P.bodyY] = lerp(p[P.bodyY], p[P.bodyY] * TC.gather, A.tcGather);
+    if (TC?.wind != null) {
+      const g = lerp(1, TC.wind, A.tcGather);
+      for (const ch of [P.pelvY, P.pelvZ, P.spY, P.spZ]) p[ch] *= g;
+      p[P.spX] = lerp(TC.bow?.[0] ?? 0.1, p[P.spX], g);
+    }
+  }
   const H = C.hand;
   if (H && u < H.U[1]) {
     // the sword hand's way to the coil comes round in FRONT of his chest: a straight line from one
@@ -1227,7 +1262,8 @@ function attackPose(p, A) {
   // its way home included (HeroAnimator._sideHand; it lingers there a moment after: _sideLinger)
   if (k.kind === 'clip' && A.freeHand) {
     const L = offHandLook();
-    if (L && !swingClip(k.clip)?.two) sideHand(p, 0, p, L);
+    const C = swingClip(k.clip);
+    if (L && !C?.two && !C?.ownHand) sideHand(p, 0, p, L);
   }
 }
 
@@ -1665,39 +1701,69 @@ function dashFeet(p, A, W) {
 // leans forward. It leans out to his right now and the hands sit lower and further forward: the
 // steel passes ≥ 0.26 m from the head's axis, a hand's width clear of the hood.)
 const CHARGE_SW = [-82, 80, 74]; // the blade: azimuth, elevation at no charge … full (degrees)
+const CHARGE_FLAT_T = [0, 0.25];
+function turnFlat(p, fx, fy, fz, t) {
+  if (t >= 1) return;
+  const i = P.swD, j = P.swF;
+  const bl = Math.hypot(p[i], p[i + 1], p[i + 2]) || 1, dx = p[i] / bl, dy = p[i + 1] / bl, dz = p[i + 2] / bl;
+  let d = fx * dx + fy * dy + fz * dz;
+  let ax = fx - d * dx, ay = fy - d * dy, az = fz - d * dz;
+  d = p[j] * dx + p[j + 1] * dy + p[j + 2] * dz;
+  let bx = p[j] - d * dx, by = p[j + 1] - d * dy, bz = p[j + 2] - d * dz;
+  const la = Math.hypot(ax, ay, az), lb = Math.hypot(bx, by, bz);
+  if (!(la > 1e-6 && lb > 1e-6)) return;
+  (ax /= la), (ay /= la), (az /= la), (bx /= lb), (by /= lb), (bz /= lb);
+  const cx = dy * az - dz * ay, cy = dz * ax - dx * az, cz = dx * ay - dy * ax;
+  const th = Math.atan2(cx * bx + cy * by + cz * bz, ax * bx + ay * by + az * bz) * Math.max(0, t);
+  const c = Math.cos(th), s = Math.sin(th);
+  v3(p, j, ax * c + cx * s, ay * c + cy * s, az * c + cz * s);
+}
 function chargePose(p, A) {
   const k = clamp(A.chargeK, 0, 1), s = smoothstep(0, 0.25, A.t), w = s * k;
+  const TC = tripoCharge(A.rig), coil = TC?.coil ?? 1;
   stance(p, A, 0);
-  v3(p, P.rF, -0.18, ANK, -0.47);
-  v3(p, P.lF, 0.17, ANK, 0.44);
-  v3(p, P.rK, -0.5, 0, 1);
-  v3(p, P.lK, 0.45, 0, 1);
-  p[P.bodyY] = lerp(-0.12, -0.2, s) - 0.05 * w;
-  p[P.bodyZ] = -0.03 * s; // the weight back over the rear leg
-  p[P.pelvY] = -0.28 * s - 0.08 * w;
-  p[P.spY] = -0.4 * s - 0.14 * w;
-  p[P.spX] = lerp(0.1, 0.2, s) + 0.05 * w; // (0.26 + 0.07: the bow carried his head forward into the steel)
+  const F = TC?.feet, keepFeet = F === 'keep';
+  if (keepFeet) {
+    const E = A.entry;
+    v3(p, P.rF, E[0], ANK, E[2]);
+    v3(p, P.lF, E[3], ANK, E[5]);
+    p[P.rFy] = E[6];
+    p[P.lFy] = E[7];
+  } else {
+    v3(p, P.rF, F ? F[0] : -0.18, ANK, F ? F[1] : -0.47);
+    v3(p, P.lF, F ? F[2] : 0.17, ANK, F ? F[3] : 0.44);
+    v3(p, P.rK, TC?.knees ? TC.knees[0] : -0.5, 0, 1);
+    v3(p, P.lK, TC?.knees ? TC.knees[1] : 0.45, 0, 1);
+  }
+  if (TC?.toes) {
+    p[P.rFy] = TC.toes[0];
+    p[P.lFy] = TC.toes[1];
+  }
+  p[P.bodyY] = lerp(TC?.from ?? -0.12, TC ? TC.drop[0] : -0.2, s) + (TC ? TC.drop[1] : -0.05) * w;
+  p[P.bodyZ] = (TC?.back ?? -0.03) * s; // the weight back over the rear leg
+  const T = TC?.turn;
+  p[P.pelvY] = T ? T[0] * s + T[1] * w : (-0.28 * s - 0.08 * w) * coil;
+  p[P.spY] = T ? T[2] * s + T[3] * w : (-0.4 * s - 0.14 * w) * coil;
+  const B = TC?.bow;
+  p[P.spX] = B ? lerp(B[2] ?? 0.1, B[0], s) + B[1] * w : lerp(0.1, 0.2, s) + 0.05 * w;
   p[P.spZ] = 0;
   p[P.hdY] = -(p[P.pelvY] + p[P.spY]) * 0.85; // eyes stay on the target
   p[P.hdX] = -0.1 * s;
-  // (the hands and the blade are there at once: the clip's cross-fade carries them up from the
-  // light swing's coil, where the blade already stands behind the right shoulder; easing them in
-  // from the ready stance as well swung the steel up through the sword arm)
-  // The grip is held OUT from him, a forearm's length before the right shoulder, the sword elbow
-  // lifted out to the side: both forearms come in across the upright grip, so the wrists sit square
-  // to the steel. (Session 26, owner: "while charging the right hand makes an unnatural angle": the
-  // hands were 0.11 m before the shoulder. The sword elbow was folded to 18°, the forearm stood up
-  // under the hilt in one line with the blade, and the off hand was inside his chest.)
-  v3(p, P.rH, -0.1, -0.11 + 0.02 * k, 0.31);
-  // (the elbow lifts out once the blade is up: lifted at once, the upper arm stood in the way of the
-  // steel coming up from a light swing's coil)
+  const H = TC?.hand;
+  if (H) v3(p, P.rH, H[0], H[1] + H[3] * k, H[2]);
+  else v3(p, P.rH, -0.1, -0.11 + 0.02 * k, 0.31);
   const lift = smoothstep(0.12, 0.36, A.t);
-  v3(p, P.rP, lerp(-0.85, -0.92, lift), lerp(-0.5, -0.06, lift), lerp(-0.15, -0.3, lift));
-  const az = CHARGE_SW[0] * SW_DEG, el = lerp(CHARGE_SW[1], CHARGE_SW[2], k) * SW_DEG;
+  if (TC) v3(p, P.rP, lerp(-0.85, TC.elbow[0], lift), lerp(-0.5, TC.elbow[1], lift), lerp(-0.15, TC.elbow[2], lift));
+  else v3(p, P.rP, lerp(-0.85, -0.92, lift), lerp(-0.5, -0.06, lift), lerp(-0.15, -0.3, lift));
+  const SW = TC?.blade ?? CHARGE_SW;
+  const az = SW[0] * SW_DEG, el = lerp(SW[1], SW[2], k) * SW_DEG;
   v3(p, P.swD, Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az));
-  v3(p, P.swF, 0.8, 0.3, -0.5);
+  const Fl = TC?.flat ?? tripoChargeFlat(A.rig);
+  v3(p, P.swF, Fl ? Fl[0] : 0.8, Fl ? Fl[1] : 0.3, Fl ? Fl[2] : -0.5);
+  if (Fl && !TC?.flat) turnFlat(p, 0.8, 0.3, -0.5, smoothstep(CHARGE_FLAT_T[0], CHARGE_FLAT_T[1], A.t));
   p[P.twoHand] = smoothstep(0.1, 0.7, s);
-  v3(p, P.lP, 0.8, -0.45, 0.35);
+  const O = TC?.offElbow;
+  v3(p, P.lP, O ? O[0] : 0.8, O ? O[1] : -0.45, O ? O[2] : 0.35);
   p[P.hs] = 0; // an open hand to the grip
   if (k >= 0.999) {
     const q = Math.sin(A.time * 47) * 0.012;
@@ -1772,6 +1838,14 @@ function blockPose(p, A) {
     const hip = lerp(GUARD_HIP, REF_READY.hip, f * f * (3 - 2 * f));
     p[P.spY] += p[P.pelvY] - hip; // the chest keeps the guard's turn
     p[P.pelvY] = hip;
+  }
+  const TGF = ref ? tripoGuard(A.rig) : null;
+  if (TGF?.feet) {
+    BF = TGF.feet;
+    toeR = TGF.toes[0];
+    toeL = TGF.toes[1];
+    v3(p, P.rK, TGF.knees[0], 0, 1);
+    v3(p, P.lK, TGF.knees[1], 0, 1);
   }
   const E = A.entry, fw = smoothstep(0.16, 0.4, A.t);
   v3(p, P.rF, lerp(E[0], BF[0], fw), ANK, lerp(E[2], BF[1], fw));
@@ -2594,6 +2668,14 @@ function deflectPose(p, A) {
   p[P.spX] -= 0.12 * push * s;
   p[P.bodyZ] -= 0.05 * push;
   p[P.hdX] -= 0.08 * push;
+  parrySink(p, A, f);
+}
+
+function parrySink(p, A, f) {
+  const WD = A.freeHand === true ? weightDef(A.player?.deflect?.w) : null;
+  if (!WD || !(WD.sink > 0) || !(f > 0)) return;
+  p[P.bodyY] -= WD.sink * f;
+  p[P.spX] += WD.sink * 0.8 * f;
 }
 
 /** ?parryMove=a|b (parryMove.js, the numbers `K`; b is the default): the deflect as a KNOCK. The contact is deflectPose's on the
@@ -2687,6 +2769,7 @@ function deflectKnock(p, A, K) {
     else p[P.rF + 2] += st;
     p[P.bodyY] -= 0.03 * k;
   }
+  parrySink(p, A, f);
 }
 
 /** Blades locked (player.js startBladeLock): both hands on the grip, driven forward at chest height,
@@ -3221,6 +3304,7 @@ const WRIST_CLEAR_COS = Math.cos(70 * (Math.PI / 180)); // … and, there, the l
 const ELBOW_RATE = 14; // rad/s: the most an elbow swings round its shoulder → hand line (~13° a frame)
 const _eA = new THREE.Vector3(), _eW = new THREE.Vector3(), _eP = new THREE.Vector3(), _eC = new THREE.Vector3();
 const TWO_HAND_GRIP = DIM.offGrip; // m down the grip from the sword hand to the off hand (two-handed)
+const _gO = new THREE.Vector3(), _gO2 = new THREE.Vector3();
 // THE GRIP (a sword-wielding boss's animator only: `gripMax`, ADR-226): the most the blade turns off the
 // sword forearm's line before the forearm itself is turned toward the steel round the elbow (the hand
 // moves, the blade's direction does not; the elbow stays where the arm put it, folded no tighter than
@@ -3299,6 +3383,7 @@ const _cR = new THREE.Vector3(), _cV = new THREE.Vector3(), _cC = new THREE.Quat
 const _cS = new THREE.Quaternion(), _cT = new THREE.Quaternion();
 const PAULDRON_FOLLOW = 0.35; // how much of the sword arm's swing the shoulder armour follows
 const _fD = new THREE.Vector3(), _fR = new THREE.Vector3(), _fQ = new THREE.Quaternion(); // (an outfit's `follows`)
+const _fE = new THREE.Euler();
 // the charge's updraft (× A.updraft 0..1): extra outward flare of the coat panels and the
 // torn strips (rad), and an upward pull on the hair tips (m of tip displacement)
 const UPDRAFT_COAT = 0.3, UPDRAFT_STRIP = 0.35, UPDRAFT_HAIR = 0.12;
@@ -3763,6 +3848,7 @@ export class HeroAnimator {
     this._hair(0);
     this._streamers(0);
     this.rig.root.updateMatrixWorld(true);
+    for (const s of this.rig.skins ?? []) s.update();
   }
 
   /** The body jumped (Ghostep / teleport): forget the last positions so cloth and hair don't
@@ -3845,6 +3931,8 @@ export class HeroAnimator {
       this.leadK = damp(fin(this.leadK, 1), held ? 0 : 1, SW_LEAD_FADE, dt);
       this.coilHold = damp(fin(this.coilHold, 0), held ? 1 : 0, COIL_HOLD.rate, dt);
     }
+    const tcG = this.key === 'attack' && pl.atk?.pending && tripoCharge(this.rig) ? 1 : 0;
+    this.tcGather = tcG ? 1 : damp(fin(this.tcGather), 0, 20, dt);
     // a blocked blow drives the guard in over 2-3 frames (an impact, not a one-frame pop)
     const rc = clamp(fin(pl.recoil), 0, 1);
     this.recoil = rc > this.recoil ? Math.min(rc, this.recoil + dt * 24) : rc;
@@ -3999,6 +4087,9 @@ export class HeroAnimator {
     }
     gripNudge(this.cur, this.player?.guardNudge); // (CONTACT: a guard nudged onto the blow it meets)
     this.apply(this.cur);
+    if (this._tcRig !== this.rig) (this._tcRig = this.rig), (this.tripoClip = TripoClip.for(this.rig)), (this.tripoGrip = TripoGrip.for(this.rig));
+    this.tripoClip?.step(this, dt);
+    this.tripoGrip?.step(this, dt);
     if (visual) {
       const vdt = this._visDt > 0 ? Math.min(0.1, dt + this._visDt) : dt;
       this._visDt = 0;
@@ -4009,6 +4100,10 @@ export class HeroAnimator {
       this._visDt = (this._visDt || 0) + dt;
     }
     if (updateWorld) this.rig.root.updateMatrixWorld(true);
+    if (this.rig.skins?.length) {
+      if (!updateWorld) this.rig.root.updateMatrixWorld(true);
+      for (const s of this.rig.skins) s.update();
+    }
   }
 
   /** The look of the attack starting now: its `anim` or one of its `variants` (combat.js), at
@@ -4703,7 +4798,22 @@ export class HeroAnimator {
       _bz.set(p[P.swD], p[P.swD + 1], p[P.swD + 2]);
       if (_bz.lengthSq() < 1e-6) _bz.set(0, 0, 1);
       _bz.normalize();
-      _G.copy(r.sword.position).addScaledVector(_bz, fin(p[P.offAt]) - TWO_HAND_GRIP); // body space
+      const OH = r.offHand;
+      _G.copy(r.sword.position).addScaledVector(_bz, fin(p[P.offAt]) - (OH?.gripAt ?? TWO_HAND_GRIP)); // body space
+      if (this.gripShift) _G.add(this.gripShift);
+      const GR = OH?.gripReach;
+      if (GR) {
+        r.body.worldToLocal(r.arms.L.fore.getWorldPosition(_gO)).sub(_G);
+        _gO.addScaledVector(_bz, -_gO.dot(_bz));
+        const gl = _gO.length();
+        if (gl > GR.r) {
+          const t = GR.turn + Math.asin(Math.max(-1, Math.min(1, (-GR.r * Math.sin(GR.turn)) / gl)));
+          _gO.multiplyScalar(1 / gl);
+          _gO2.crossVectors(_bz, _gO);
+          _G.addScaledVector(_gO, GR.r * Math.cos(t)).addScaledVector(_gO2, GR.r * Math.sin(t));
+        }
+        _G.addScaledVector(_bz, GR.z);
+      }
       r.body.localToWorld(_G);
       r.chest.worldToLocal(_G);
       _T.copy(_TL).lerp(_G, two);
@@ -4712,6 +4822,11 @@ export class HeroAnimator {
     // (before _wristLimit, which reuses _G) how far the free hand is from its place on the grip
     // (chest local, model metres: the measure of the tests' offGap)
     this.gripGap = two > 0.001 ? _end.distanceTo(_G) : 1;
+    if (r.offHand?.gripReach) {
+      const M = (r.offHand.gripMiss ??= new THREE.Vector3());
+      if (two > 0.001) r.chest.localToWorld(M.copy(_end)).sub(r.chest.localToWorld(_gO.copy(_G)));
+      else M.set(0, 0, 0);
+    }
     if (this.freeHand) this._wristL(r, p, two, lk);
     else if (this.freeWrist) this._bossWrist(r, p, two);
     // the pauldron rides on the shoulder, following part of the sword arm's swing
@@ -4728,6 +4843,24 @@ export class HeroAnimator {
     }
     this._leg(r.legs.R, p, P.rF, P.rK, P.rFy, P.rFf);
     this._leg(r.legs.L, p, P.lF, P.lK, P.lFy, P.lFf);
+    for (const F of r.follows ?? []) {
+      if (!F.legs || !F.joint) continue;
+      let fMin = Infinity, fSum = 0, sSum = 0;
+      for (const s of F.legs) {
+        const th = r.legs[s]?.thigh;
+        if (!th) continue;
+        _fD.set(0, -1, 0).applyQuaternion(th.quaternion);
+        const fw = Math.atan2(_fD.z, Math.max(1e-4, -_fD.y));
+        fMin = Math.min(fMin, fw);
+        fSum += fw;
+        sSum += Math.atan2(_fD.x, Math.max(1e-4, -_fD.y));
+      }
+      if (fMin === Infinity) continue;
+      const n = F.legs.length;
+      const fw = fMin < 0 ? fMin * F.back : (fSum / n) * F.fwd;
+      _fE.set(-fw, 0, (sSum / n) * F.side, 'XZY');
+      F.joint.quaternion.setFromEuler(_fE);
+    }
 
     // sword: blade along +Z = swD, flat normal (+Y) = swF, both in body axes
     _bz.set(p[P.swD], p[P.swD + 1], p[P.swD + 2]);
@@ -5296,7 +5429,7 @@ export class HeroAnimator {
    *  the loco clip's own value (A.reachT: the run's straight trailing arm, ADR-229) cross-faded like a
    *  pose channel from where the last clip left it. */
   _swordOpen() {
-    const tgt = this.key === 'loco' ? clamp(fin(this.reachT), 0, 1) : 0;
+    const tgt = this.key === 'loco' ? clamp(fin(this.reachT), 0, 1) : this.key === 'attack' ? clamp(fin(this.swingOpen), 0, 1) : 0;
     if (!(this.blendT < this.blendDur)) return tgt;
     const u = clamp(this.blendT / this.blendDur, 0, 1);
     return lerp(clamp(fin(this.reachFrom), 0, 1), tgt, this.easeOut ? smoothstep(0, ENTRY_EASE, u) : u * u * (3 - 2 * u));
@@ -6094,14 +6227,16 @@ export class HeroAnimator {
     // clothD): time, billow and folds by his speed, none as he tumbles or lies)
     const S0 = r.streamers[0];
     const p4 = this._cinemaPhysicsOn();
-    const p4Gust = p4 ? this._sampleCinemaWind(_p4Wind) : 0;
-    const p4WindSp = p4 ? Math.hypot(_p4Wind.x, _p4Wind.z) : 0;
+    const liveWind = !p4 && this.player?.game?.world?.life?.on?.('wind');
+    const windOn = p4 || liveWind;
+    const p4Gust = windOn ? this._sampleCinemaWind(_p4Wind) : 0;
+    const p4WindSp = windOn ? Math.hypot(_p4Wind.x, _p4Wind.z) : 0;
     if (S0?.clothU && S0.clothAir) {
       const spRun = Math.hypot(this.clothVel.x, this.clothVel.z) / 4;
-      const run = p4 ? Math.min(1.35, Math.max(spRun, p4WindSp / 3.4)) : Math.min(1, spRun);
+      const run = windOn ? Math.min(1.45, Math.max(spRun, p4WindSp / 3.2)) : Math.min(1, spRun);
       const on = lying ? 0 : 1 - Math.min(1, Math.max(0, tumble));
       const CA = S0.clothAir;
-      S0.clothU.value.set(this.time % 1000, lerp(CA.billow[0], CA.billow[1], Math.min(1, run)) * on * (1 + p4Gust * 0.25), lerp(CA.folds[0], CA.folds[1], Math.min(1, run)) * on, 0);
+      S0.clothU.value.set(this.time % 1000, lerp(CA.billow[0], CA.billow[1], Math.min(1, run)) * on * (1 + p4Gust * 0.35), lerp(CA.folds[0], CA.folds[1], Math.min(1, run)) * on, 0);
     }
     // (lightStep.js `?comboCloak=`: through a light chain and half a second after it, the cloak's sheets are held to the
     // calm cloth's bound too: his travel moves them whole, the twist of his chest on each cut no more than CLOTH.rel, so
@@ -6240,7 +6375,7 @@ export class HeroAnimator {
         const sr = rp ? so + lerp(rp[0], rp[1], Math.min(1, sp / 8)) * (0.5 + 0.5 * Math.sin(this.time * rp[2] * (1 + Math.min(1, sp / 8)) + i * 1.3 - s * rp[3])) : so;
         // (`windPush` [x, z]: the wind on a heavy cloak's hem, more on the lower segment; presence.js sets it)
         const wp = S.windPush, wpk = wp ? (s ? 1 : 0.4) * bwAll : 0;
-        const wcK = p4 ? (S.capeBend ? (s ? 0.22 : 0.12) : (s ? 0.34 : 0.18)) * (S.arm ? 0.65 : 1) : 0;
+        const wcK = windOn ? (S.capeBend ? (s ? 0.24 : 0.13) : (s ? 0.36 : 0.19)) * (S.arm ? 0.72 : 1) : 0;
         _v.set(
           ox * sr - vel.x * lag - oz * wob + (wp ? wp[0] * wpk : 0) + _p4Wind.x * wcK,
           -1 - vel.y * lag * 0.5 + Math.abs(wob) * 0.5 + _p4Wind.y * wcK * 0.6,

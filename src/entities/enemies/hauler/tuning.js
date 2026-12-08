@@ -10,7 +10,12 @@
 // Every move is open in every phase (the owner, 2026-12-01: "dont make a phase only have a certain
 // transformation"): `weight` is per phase; the later phases lean to the forms and chain moves without a pause.
 
+import { lookOf } from '../duelist/lookSwitch.js';
+
 export const FLASH = 0.35;
+
+export const TRIPO_GAIT = { walk: 2.45, runFrom: 1.5 };
+export const TRIPO_FX = { stepPower: 0.3, stepR: 0.7, stepPuff: 5, stepShake: 0.06, shakeNear: 9, swapR: 1.8, swapPuff: 18, steam: 18, sparks: 8 };
 
 export const TUNING = {
   name: 'THE HAULER, IRON OF MANY SHAPES',
@@ -69,6 +74,29 @@ export const TUNING = {
       // (black, ADR-combat-standard: every fight one black blow; it was red at 1.05: the knee held up 0.4 s longer, a charge)
       hits: [{ at: 1.45, tell: 'black', part: 'ring', r: 4.2, damage: 32, knockback: 5, knockdown: true }],
     },
+    tJab: {
+      label: 'Lunge Jab', kind: 'melee', act: 'tJab', tripo: true, range: [0, 4.4], weight: [1.6, 1.5, 1.3], cd: 1.4, track: 0.25,
+      hits: [{ at: 0.88, tell: 'normal', part: 'fistL', r: 1.5, damage: 14, knockback: 1.5 }],
+    },
+    tOverhand: {
+      label: 'Overhand', kind: 'melee', act: 'tOverhand', tripo: true, range: [0, 4.2], weight: [1.3, 1.4, 1.4], cd: 2, track: 0.3,
+      hits: [{ at: 0.95, tell: 'blue', part: 'fistL', r: 1.7, damage: 24, knockback: 2.5 }],
+    },
+    tString: {
+      label: 'Iron String', kind: 'melee', act: 'tString', tripo: true, range: [0, 4.2], weight: [1.1, 1.5, 1.8], cd: 3, track: 0.25,
+      hits: [
+        { at: 0.9, tell: 'normal', part: 'fistL', r: 1.6, damage: 16, knockback: 1.6 },
+        { at: 2.0, tell: 'blue', flare: true, part: 'fistR', r: 1.9, damage: 28, knockback: 3.5 },
+      ],
+    },
+    tWheel: {
+      label: 'Wheel Kick', kind: 'melee', act: 'tWheel', tripo: true, range: [0, 4], weight: [1.2, 1.4, 1.5], cd: 2.5, track: 0.35,
+      hits: [{ at: 1.0, tell: 'normal', part: 'footR', r: 1.9, damage: 22, knockback: 4 }],
+    },
+    tAxe: {
+      label: 'Axe Kick', kind: 'melee', act: 'tAxe', tripo: true, range: [0, 4.2], weight: [1, 1.3, 1.5], cd: 4, track: 0.45,
+      hits: [{ at: 1.55, tell: 'red', part: 'heelR', r: 2.2, damage: 30, knockback: 4, knockdown: true, ground: { kind: 'slam', power: 1.1, r: 1.8 } }],
+    },
     // the robot's arsenal
     cannon: {
       label: 'Arm Cannon', kind: 'cannon', act: 'aim', range: [6, 30], weight: [2.2, 2.2, 2], cd: 2.5,
@@ -121,10 +149,37 @@ export const TUNING = {
       foldIn: 0.36, foldOut: 0.5, climb: 55, top: 24, hang: 0.2, fall: 62, len: 4.4,
       radius: 3.4, power: 2.4, damage: 34, knockback: 7, k: 1.8,
     },
-    drift: {
+      drift: {
       label: 'Drift King', kind: 'drift', strike: true, range: [4, 30], weight: [1.2, 1.6, 2], cd: 10,
       foldIn: 0.4, foldOut: 0.5, r: 6.5, speed: 18, arc: 1.0, slip: 0.45, cut: 22, past: 3, brake: 26,
       width: 1.5, damage: 30, knockback: 6, after: 0.15,
     },
   },
 };
+
+export const HAULER_SIZES = { a: 1.4, b: 1.8 };
+export const HAULER_SIZE = HAULER_SIZES[lookOf('haulerSize', 'b', 'b')] ?? 1;
+export const HAULER_FINE = Math.max(0, Math.min(3, Math.round(Number(lookOf('haulerFine', '2', '2'))) || 0));
+
+export function sizeTuning(T, fx, k, gait = TRIPO_GAIT) {
+  if (!(k > 0) || k === 1) return;
+  const sk = Math.sqrt(k);
+  T.scale *= k;
+  T.bodyR *= k;
+  T.execRange *= k;
+  for (const def of Object.values(T.moves)) {
+    if (def.kind !== 'melee') continue;
+    def.range = [def.range[0], def.range[1] * k];
+    for (const h of def.hits ?? []) {
+      h.r *= k;
+      if (h.ground) h.ground = { ...h.ground, r: h.ground.r * k };
+    }
+  }
+  gait.walk *= k;
+  gait.runFrom *= k;
+  fx.stepR *= k;
+  fx.swapR *= k;
+  fx.stepShake *= sk;
+  fx.shakeNear *= k;
+}
+sizeTuning(TUNING, TRIPO_FX, HAULER_SIZE);

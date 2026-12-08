@@ -16,6 +16,8 @@ import { HalFx } from './fx.js';
 import { Glare } from './glare.js';
 import { Flight } from './flight.js';
 import { Terrain } from './terrain.js';
+import { halTripoNow, halClipsOn, HAL_TRIPO_LOADOUT, skinHalcyon } from './tripo.js';
+import { HalTripoClip } from './tripoClip.js';
 
 // Halcyon, the Last Saviour: the boss of Halcyon Plaza (`?level=city`; ADR-160). An evil flying strongman
 // from a future that has not happened yet, in a caped armoured suit, on the shared duelist engine
@@ -52,12 +54,20 @@ export const HALCYON_KIT = Object.freeze({
   transitions: TRANSITIONS,
   counterMove: () => 'riposte',
   streakMove: () => 'streakFlurry',
-  loadout: HAL_LOADOUT,
+  get loadout() {
+    return halTripoNow() ? HAL_TRIPO_LOADOUT : HAL_LOADOUT;
+  },
   poses: HAL_POSES,
   blade: HAL_FIST,
   scale: TUNING.scale,
   REACT, OPEN,
-  dress: (d, dt) => dressHalcyon(d, dt),
+  dress: (d, dt) => {
+    dressHalcyon(d, dt);
+    if (d.rig?.root?.userData?.halSkin) {
+      (d._tripoClip ??= HalTripoClip.for(d))?.step(d, dt);
+      skinHalcyon(d);
+    }
+  },
   // his ink-line letters follow his size on screen as the hero's do (ARCHITECTURE "The bosses'
   // letters"; `?halLetters=0` the fixed cell; read live, ADR-166)
   get letters() {
@@ -226,6 +236,7 @@ export class Halcyon extends Duelist {
   weigh(name, def, w) {
     // (the snap blows come with his reworked motion: ADR-225, `?halMotion=a`)
     if (def.snap && !halMotionOn()) return 0;
+    if (def.halClip && !halClipsOn()) return 0;
     if (def.once || def.beats.some((b) => b.halCurb || b.halArm)) w = this.terrain.weigh(def, w);
     if (!(w > 0)) return 0;
     const pl = this.game.player;

@@ -1584,6 +1584,45 @@ body.wc-open .ab-sbx-toggle, body.wc-open .ab-sbx.on, body.wc-open .ab-tr { disp
   background: rgba(12, 16, 24, 0.85); border: 1px solid var(--ab-line);
 }
 .ab-coop-step { font-size: 9.5px; line-height: 1.4; color: var(--ab-dim); }
+
+/* ---------- Fullscreen 3D Engine Maker Studio ---------- */
+.ab-e3d-root {
+  position: fixed; inset: 0; z-index: 62; display: none; flex-direction: column;
+  gap: 6px; padding: 8px; background: rgba(4, 7, 12, 0.96); pointer-events: auto;
+  font-family: var(--ab-mono); color: #eaf1fc;
+}
+.ab-e3d-root.on { display: flex; }
+body.e3d-open .ab-sbx-toggle, body.e3d-open .ab-sbx.on, body.e3d-open .ab-tr { display: none !important; }
+.ab-e3d-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px;
+  background: rgba(10, 14, 22, 0.96); border: 1px solid rgba(125, 211, 252, 0.38);
+}
+.ab-e3d-title { font-size: 10px; letter-spacing: 0.16em; color: #7dd3fc; font-weight: 700; margin-right: 4px; }
+.ab-e3d-name { width: 170px !important; }
+.ab-e3d-main { display: grid; grid-template-columns: 270px minmax(0, 1fr) 295px; gap: 8px; flex: 1; min-height: 0; }
+@media (max-width: 980px) { .ab-e3d-main { grid-template-columns: 1fr; overflow-y: auto; } }
+.ab-e3d-side {
+  display: flex; flex-direction: column; gap: 6px; padding: 8px; overflow-y: auto; min-height: 0;
+  background: rgba(8, 12, 20, 0.94); border: 1px solid var(--ab-line); scrollbar-width: thin;
+}
+.ab-e3d-center { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.ab-e3d-cambar {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 4px 8px;
+  background: rgba(8, 12, 20, 0.92); border: 1px solid var(--ab-line);
+}
+.ab-e3d-viewport {
+  position: relative; flex: 1; min-height: 240px; border: 1px solid rgba(125, 211, 252, 0.35);
+  background: #070b12; overflow: hidden;
+}
+.ab-e3d-canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
+.ab-e3d-fallback {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  padding: 16px; text-align: center; font-size: 11px; color: #9ec5df; pointer-events: none;
+}
+.ab-e3d-bot {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 10px;
+  background: rgba(8, 12, 20, 0.94); border: 1px solid var(--ab-line); font-size: 9px; color: #cfd6e6;
+}
 `;
 
 export function injectHudStyle() {

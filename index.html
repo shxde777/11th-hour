@@ -243,7 +243,7 @@ html { background: #04060a; }
     } catch (e2) {}
   }
 })();
-// Intro music on Loading Screen + Home Page Screen only (stops on entering gameplay unless enabled in Settings)
+// Intro music on Loading Screen, Home Page, and Testing World (unless disabled or muted in Settings)
 (function () {
   try {
     var TRACKS = [
@@ -251,12 +251,19 @@ html { background: #04060a; }
       './assets/audio/music/intro-echoes-of-eternity.mp3',
       './assets/audio/music/intro-when-gods-fall-silent.mp3'
     ];
+    var TRACK_NAMES = [
+      'Before Time Falls',
+      'Echoes of Eternity',
+      'When Gods Fall Silent'
+    ];
     var s = {};
     try { s = JSON.parse(localStorage.getItem('gcd.settings.v1') || '{}') || {}; } catch (e) {}
     var isLabOrRush = /[?&](rush|lab)\b/i.test(String(location.search || ''));
     var active = !isLabOrRush && s.menuMusic !== false && !s.muted;
     var curVol = Math.min(1, Math.max(0, Number(s.musicVol !== undefined ? s.musicVol : 1) || 0) * 0.5);
-    var idx = 0, el = null, unlocked = false, blocked = false;
+    var savedIdx = Number(s.introTrack);
+    var idx = isFinite(savedIdx) ? ((Math.round(savedIdx) % TRACKS.length) + TRACKS.length) % TRACKS.length : 0;
+    var el = null, unlocked = false, blocked = false;
     function ensureAudio() {
       if (el || typeof Audio !== 'function') return el;
       el = new Audio(TRACKS[idx]);
@@ -302,6 +309,29 @@ html { background: #04060a; }
     window.__gcdIntroCtrl = {
       get active() { return active; },
       get trackIndex() { return idx; },
+      get trackName() { return TRACK_NAMES[idx] || TRACK_NAMES[0]; },
+      setTrack: function (nextIdx, playNow) {
+        var n = Number(nextIdx);
+        if (!isFinite(n)) return idx;
+        n = ((Math.round(n) % TRACKS.length) + TRACKS.length) % TRACKS.length;
+        var changed = n !== idx;
+        idx = n;
+        if (el && changed) {
+          try { el.pause(); } catch (e) {}
+          el.src = TRACKS[idx];
+          try { el.currentTime = 0; } catch (e) {}
+          el.volume = curVol;
+          if (active && playNow !== false) {
+            var p = el.play();
+            if (p && typeof p.then === 'function') {
+              p.then(function () { unlocked = true; blocked = false; }).catch(function () { blocked = true; });
+            }
+          }
+        } else if (active && playNow !== false && (!el || el.paused)) {
+          tryPlay(true);
+        }
+        return idx;
+      },
       setActive: function (on, mixMusic, muted) {
         if (typeof mixMusic === 'number' && isFinite(mixMusic)) {
           curVol = Math.min(1, Math.max(0, mixMusic) * 0.5);
@@ -313,7 +343,7 @@ html { background: #04060a; }
           return;
         }
         active = next;
-        if (active) tryPlay(unlocked);
+        if (active) tryPlay(true);
         else stopPlay();
       }
     };

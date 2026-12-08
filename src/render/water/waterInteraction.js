@@ -136,10 +136,11 @@ export class WaterInteractionBus {
   emitPlayerStep(wx, wz, kind = 'walk', vx = 0, vz = 0) {
     const heavy = kind === 'land' || kind === 'dodge';
     const sprint = kind === 'sprint';
-    const str = heavy ? -0.38 : sprint ? -0.26 : -0.18;
-    const rad = heavy ? 0.88 : sprint ? 0.64 : 0.48;
-    const foam = heavy ? 0.34 : sprint ? 0.20 : 0.12;
-    const count = heavy ? 12 : sprint ? 6 : 3;
+    const amp = Math.max(0.15, Math.min(2.5, this.rippleAmplitude ?? 1.0));
+    const str = (heavy ? -0.34 : sprint ? -0.22 : -0.14) * amp;
+    const rad = heavy ? 0.80 : sprint ? 0.56 : 0.42;
+    const foam = (heavy ? 0.30 : sprint ? 0.16 : 0.08) * amp;
+    const count = heavy ? 11 : sprint ? 5 : 3;
     const ok = this.emitRipple(wx, wz, {
       strength: str,
       radius: rad,
@@ -147,8 +148,8 @@ export class WaterInteractionBus {
       vx,
       vz,
       splashCount: count,
-      splashVel: heavy ? 1.95 : sprint ? 1.45 : 0.95,
-      analyticalWeight: heavy ? 1.25 : sprint ? 0.92 : 0.68,
+      splashVel: heavy ? 1.85 : sprint ? 1.35 : 0.90,
+      analyticalWeight: (heavy ? 1.15 : sprint ? 0.85 : 0.62) * Math.min(1.5, amp),
       glyphs: heavy ? 'oO°.' : 'o°·',
     });
     if (ok) this.stats.playerSteps++;
@@ -157,18 +158,19 @@ export class WaterInteractionBus {
 
   /** Trigger realistic horse hoof strike + directional trailing V-wake inside water basin. */
   emitHoofContact(wx, wz, vx = 0, vz = 0, speed = 4, fast = false) {
-    const k = Math.min(1.6, Math.max(0.55, speed / 7.5));
-    const str = -(0.24 + 0.16 * k);
-    const rad = fast ? 0.82 : 0.62;
+    const k = Math.min(1.5, Math.max(0.55, speed / 7.5));
+    const amp = Math.max(0.15, Math.min(2.5, this.rippleAmplitude ?? 1.0));
+    const str = -(0.20 + 0.14 * k) * amp;
+    const rad = fast ? 0.72 : 0.54;
     const ok = this.emitRipple(wx, wz, {
       strength: str,
       radius: rad,
-      foam: fast ? 0.38 : 0.24,
+      foam: (fast ? 0.32 : 0.20) * amp,
       vx,
       vz,
-      splashCount: fast ? 11 : 7,
-      splashVel: 1.05 + 0.72 * k,
-      analyticalWeight: fast ? 1.24 : 0.94,
+      splashCount: fast ? 10 : 6,
+      splashVel: 1.0 + 0.68 * k,
+      analyticalWeight: (fast ? 1.12 : 0.86) * Math.min(1.5, amp),
       glyphs: fast ? 'oO°·~' : 'o°.',
     });
     if (ok) this.stats.hoofContacts++;
@@ -177,13 +179,14 @@ export class WaterInteractionBus {
 
   /** Trigger horse double-jump launch or landing splash into water basin. */
   emitMountLanding(wx, wz, massScale = 1.0) {
+    const amp = Math.max(0.15, Math.min(2.5, this.rippleAmplitude ?? 1.0));
     const ok = this.emitRipple(wx, wz, {
-      strength: -0.38 * massScale,
-      radius: 0.96,
-      foam: 0.48,
-      splashCount: 18,
-      splashVel: 2.35,
-      analyticalWeight: 1.38,
+      strength: -0.34 * massScale * amp,
+      radius: 0.88,
+      foam: 0.42 * amp,
+      splashCount: 16,
+      splashVel: 2.2,
+      analyticalWeight: 1.25 * Math.min(1.5, amp),
       glyphs: 'oO°.~',
     });
     if (ok) this.stats.impacts++;

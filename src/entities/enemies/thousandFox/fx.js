@@ -597,6 +597,44 @@ export class FoxFx extends DuelFx {
     this._light({ x, y: 1.4, z, color: this.PLL.light, intensity: 5.5, radius: r + 6, life: 0.5, fade: 0.4 });
   }
 
+  /** Moon Wheel opens: a spinning wind dome with slicing ASCII arcs expanding outward. */
+  moonWheelBurst(x, z, r) {
+    if (!this.fire || !Number.isFinite(x + z + r)) return;
+    this.shock(x, z, Math.max(2.0, r), this._opt(1.3, 0.85, this._front, 0, false));
+    const colA = this.L.spark ?? [1.8, 2.1, 2.6], colB = this.L.sparkEnd ?? [0.6, 0.9, 1.4];
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * TAU + this.krand(-0.1, 0.1), sp = r * 1.4;
+      const vx = Math.cos(a) * sp, vz = Math.sin(a) * sp;
+      const o = this._rec(x + Math.cos(a) * 0.4, 0.95, z + Math.sin(a) * 0.4, 0.42, 0.45, 0.12, '/\\|*', colA, colB);
+      o.vx = vx;
+      o.vy = this.krand(0.5, 2.5);
+      o.vz = vz;
+      o.rot = Math.atan2(vx, vz);
+      o.drag = 2.5;
+      this._spawn(this.add, o);
+    }
+    this._sparks(x, 1.0, z, 16, 4, 9, 3);
+    this._light({ x, y: 1.5, z, color: [0.85, 0.95, 1.4], intensity: 4.5, radius: r + 5, life: 0.55, fade: 0.45 });
+  }
+
+  /** Active cutting-wind dome ring ticks while Moon Wheel whirls on the terrace. */
+  moonWheelDome(x, z, r, k, dt) {
+    if (!this.fire || !Number.isFinite(x + z + r) || !(dt > 0)) return;
+    const rad = Math.max(0.8, r * (0.35 + 0.65 * Math.min(1, k * 2.2)));
+    const a = (this.game.time ?? 0) * 9.5;
+    const colA = this.L.spark ?? [1.8, 2.1, 2.6], colB = this.L.sparkEnd ?? [0.6, 0.9, 1.4];
+    for (let i = 0; i < 4; i++) {
+      const th = a + (i * TAU) / 4;
+      const px = x + Math.cos(th) * rad, pz = z + Math.sin(th) * rad;
+      const tx = -Math.sin(th) * 6, tz = Math.cos(th) * 6;
+      const o = this._rec(px, 0.65 + (i % 2) * 0.65, pz, 0.18, 0.24, 0.08, '()o/', colA, colB);
+      o.vx = tx;
+      o.vz = tz;
+      o.rot = Math.atan2(tx, tz);
+      this._spawn(this.add, o);
+    }
+  }
+
   // ---------------------------------------------------------------- the paper selves
   /** A self tears free (once): a crisp vertical tear on the grid where it stands, paper slips drawn
    *  in onto it, a breath of smoke, a wisp of foxfire. ~25 blobs, 12 slips. Softer than a pop. */

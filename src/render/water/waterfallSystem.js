@@ -17,22 +17,26 @@ const wfrnd = () => (wfSeed = (Math.imul(wfSeed, 1664525) + 1013904223) >>> 0) /
 // Weighted ASCII glyph pool matching close-up waterfall droplet inspection:
 // lowercase 'o' strongly dominates falling drops (>55%), accented by O, °, ., ·, |
 const DROP_WEIGHTED_CHARS = 'ooooooooooooooooooOOOO00°°°..··||';
+const DROP_PURE_O_CHARS = 'ooooooooooooooooooooOOOO00°°°°°°';
+const DROP_MIXED_CHARS = 'ooooooooooooOOOO00°°..··|||~';
 const SPLASH_WEIGHTED_CHARS = 'oooooooooOOO°°°*··.';
 const MIST_CHARS = '·.°~';
 
 const GLYPH_POOL = Object.freeze({
   drop: [...DROP_WEIGHTED_CHARS].map((c) => gi(c)),
+  pureO: [...DROP_PURE_O_CHARS].map((c) => gi(c)),
+  classic: [...DROP_MIXED_CHARS].map((c) => gi(c)),
   splash: [...SPLASH_WEIGHTED_CHARS].map((c) => gi(c)),
   mist: [...MIST_CHARS].map((c) => gi(c)),
   tiny: [...'o°..··'].map((c) => gi(c)),
 });
 
 const GLYPH_COLORS = Object.freeze([
-  [0.95, 0.99, 1.05], // aerated moonlit crest white
-  [0.72, 0.86, 1.02], // cool ice blue
-  [0.54, 0.72, 0.92], // mid slate-blue droplet
-  [0.42, 0.56, 0.76], // dim outer misted droplet
-  [0.82, 0.90, 1.00], // silver sheen
+  [0.98, 1.00, 1.06], // aerated moonlit crest white
+  [0.72, 0.88, 1.04], // cool ice blue
+  [0.52, 0.72, 0.94], // mid slate-blue droplet
+  [0.38, 0.54, 0.76], // outer misted blue-gray droplet
+  [0.84, 0.92, 1.02], // crisp silver-white highlight
 ]);
 
 const WFIELDS = 22;
@@ -66,6 +70,8 @@ export class WaterAsciiGlyphSystem {
     this.turbulenceScale = 1.0;
     this.glyphSizeScale = 1.0;
     this.gravityScale = 1.0;
+    this.splashDensityScale = 1.0;
+    this.circularGlyphMode = 'balanced'; // 'balanced' | 'pure' | 'classic'
     this.lastImpactAccum = 0;
     this._impactSamples = [];
 
@@ -234,40 +240,47 @@ export class WaterAsciiGlyphSystem {
     return i;
   }
 
-  emitCascadeStream(lipX, lipY, lipZ, width, streamDirZ = 1, { count = 8, heightSpan = 0, lanes = 4 } = {}) {
+  emitCascadeStream(lipX, lipY, lipZ, width, streamDirZ = 1, { count = 10, heightSpan = 0, lanes = 5 } = {}) {
     const scaled = Math.max(0, Math.round(count * this.densityScale * this.activeBudgetScale));
+    const gPool = this.circularGlyphMode === 'pure'
+      ? GLYPH_POOL.pureO
+      : this.circularGlyphMode === 'classic'
+        ? GLYPH_POOL.classic
+        : GLYPH_POOL.drop;
     for (let i = 0; i < scaled; i++) {
       const u = wfrnd() - 0.5; // -0.5..0.5
-      // Carve distinct rocky channels separated by dark gaps so individual 'o' glyphs stay readable (no solid white block!)
-      const braid = Math.sin(u * Math.PI * (lanes * 2.0) + 0.5);
-      const secondaryRill = Math.cos(u * Math.PI * 3.0);
-      if (braid < -0.25 && wfrnd() < 0.72) continue;
-      if (Math.abs(u) > 0.44 && secondaryRill < 0.1 && wfrnd() < 0.55) continue;
-      const rx = u * width + (wfrnd() - 0.5) * 0.14;
-      const startY = lipY - wfrnd() * heightSpan - (braid < 0 ? 0.45 * wfrnd() : 0);
-      const gPool = GLYPH_POOL.drop;
+      // Carve organic braided stream ribbons separated by dark rock channels so 'o' glyphs never blur into a solid white sheet
+      const waveA = Math.sin(u * Math.PI * (lanes * 1.9) + 0.45);
+      const waveB = Math.cos(u * Math.PI * 3.4 - 0.65);
+      const channel = 0.62 * waveA + 0.38 * waveB;
+      if (channel < -0.34 && wfrnd() < 0.76) continue;
+      if (Math.abs(u) > 0.45 && waveB < 0.05 && wfrnd() < 0.52) continue;
+
+      const depthLayer = wfrnd() < 0.36 ? 0.42 : (wfrnd() < 0.68 ? 0.08 : -0.28);
+      const rx = u * width + (wfrnd() - 0.5) * 0.16;
+      const startY = lipY - wfrnd() * heightSpan - (channel < 0 ? 0.32 * wfrnd() : 0);
       const gIdx = gPool[Math.floor(wfrnd() * gPool.length)];
-      const sz = (0.085 + wfrnd() * 0.155) * this.glyphSizeScale;
+      const sz = (0.068 + wfrnd() * 0.155) * this.glyphSizeScale;
       const col = GLYPH_COLORS[Math.floor(wfrnd() * GLYPH_COLORS.length)];
-      const isTall = gIdx === gi('|');
-      const vSpread = braid > 0.25 ? 1.15 : 0.78;
+      const isStreak = gIdx === gi('|');
+      const vSpread = channel > 0.22 ? 1.18 : 0.84;
       this.spawnRaw({
         x: lipX + rx,
         y: startY,
-        z: lipZ + (wfrnd() - 0.5) * 0.72 + heightSpan * 0.17 * streamDirZ + (braid > 0.3 ? 0.18 : -0.10),
-        vx: (wfrnd() - 0.5) * 0.72 * this.turbulenceScale,
-        vy: -(1.3 + wfrnd() * 3.4) * vSpread * this.speedScale,
-        vz: (0.48 + wfrnd() * 1.12) * streamDirZ * this.speedScale,
-        life: 1.75,
+        z: lipZ + depthLayer + heightSpan * 0.16 * streamDirZ + (channel > 0.25 ? 0.16 : -0.08),
+        vx: (wfrnd() - 0.5) * 0.62 * this.turbulenceScale,
+        vy: -(1.65 + wfrnd() * 3.6) * vSpread * this.speedScale * (isStreak ? 1.32 : 1.0),
+        vz: (0.44 + wfrnd() * 0.98) * streamDirZ * this.speedScale,
+        life: 1.85,
         size: sz,
-        sizeEnd: sz * 0.90,
+        sizeEnd: sz * 0.88,
         color: col,
-        alpha: 0.48 + wfrnd() * 0.48,
-        alphaEnd: 0.06,
+        alpha: 0.52 + wfrnd() * 0.44,
+        alphaEnd: 0.08,
         glyphIdx: gIdx,
-        drag: 0.08 + wfrnd() * 0.16,
-        gravity: this.gravity * (0.76 + wfrnd() * 0.44) * this.speedScale * this.gravityScale,
-        stretch: isTall ? 0.85 : 0.02 + wfrnd() * 0.10,
+        drag: 0.06 + wfrnd() * 0.14,
+        gravity: this.gravity * (0.82 + wfrnd() * 0.42) * this.speedScale * this.gravityScale,
+        stretch: isStreak ? 0.92 : 0.02 + wfrnd() * 0.09,
         kind: 0,
       });
     }
@@ -303,28 +316,30 @@ export class WaterAsciiGlyphSystem {
 
   _spawnPoolSplash(px, pz, speed) {
     if (HYBRID_LIMIT(this)) return;
-    const splashes = 4 + (speed > 4 ? 3 : 0);
+    const baseN = 5 + (speed > 4 ? 4 : 1);
+    const splashes = Math.max(0, Math.round(baseN * this.splashDensityScale));
     for (let i = 0; i < splashes; i++) {
       const a = wfrnd() * TAU;
       const gIdx = GLYPH_POOL.splash[Math.floor(wfrnd() * GLYPH_POOL.splash.length)];
-      const sz = (0.095 + wfrnd() * 0.135) * this.glyphSizeScale;
-      const outRad = 0.25 + wfrnd() * 0.85;
+      const sz = (0.085 + wfrnd() * 0.145) * this.glyphSizeScale;
+      const outRad = 0.22 + wfrnd() * 1.05;
+      const upVel = 1.45 + wfrnd() * 2.95;
       this.spawnRaw({
         x: px + Math.cos(a) * outRad,
-        y: this.waterY + 0.06,
+        y: this.waterY + 0.05,
         z: pz + Math.sin(a) * outRad,
-        vx: Math.cos(a) * (1.05 + wfrnd() * 2.65),
-        vy: 1.55 + wfrnd() * 2.65,
-        vz: Math.sin(a) * (1.05 + wfrnd() * 2.65),
-        life: 0.44 + wfrnd() * 0.36,
+        vx: Math.cos(a) * (1.15 + wfrnd() * 2.85),
+        vy: upVel,
+        vz: Math.sin(a) * (1.15 + wfrnd() * 2.85),
+        life: 0.48 + wfrnd() * 0.38,
         size: sz,
-        sizeEnd: sz * 0.45,
+        sizeEnd: sz * 0.44,
         color: GLYPH_COLORS[i % GLYPH_COLORS.length],
-        alpha: 0.78 + wfrnd() * 0.18,
+        alpha: 0.82 + wfrnd() * 0.16,
         alphaEnd: 0,
         glyphIdx: gIdx,
-        drag: 1.7,
-        gravity: this.gravity * 0.72 * this.gravityScale,
+        drag: 1.55,
+        gravity: this.gravity * 0.74 * this.gravityScale,
         stretch: 0.0,
         kind: 2,
       });
@@ -576,30 +591,30 @@ export class WaterfallMistSystem {
     this.mesh.frustumCulled = false;
   }
 
-  emitMist(cx, cz, spreadX = 3.6, dirZ = 1) {
+  emitMist(cx, cz, spreadX = 4.2, dirZ = 1, windX = 0.2, windZ = 0.1) {
     if (this.count >= this.max || this.mistScale <= 0.05) return;
     const i = this.count++;
     const k = i * 16;
     const d = this.data;
-    const a = (wfrnd() - 0.5) * Math.PI * 1.35;
+    const a = (wfrnd() - 0.5) * Math.PI * 1.45;
     const gIdx = GLYPH_POOL.mist[Math.floor(wfrnd() * GLYPH_POOL.mist.length)];
-    d[k] = cx + (wfrnd() - 0.5) * spreadX * 1.45;
-    d[k + 1] = this.waterY + 0.16 + wfrnd() * 0.55;
-    d[k + 2] = cz + (wfrnd() - 0.5) * 1.65;
-    d[k + 3] = Math.sin(a) * (0.95 + wfrnd() * 1.65);
-    d[k + 4] = 0.08 + wfrnd() * 0.20;
-    d[k + 5] = (0.65 + wfrnd() * 1.35) * dirZ;
+    d[k] = cx + (wfrnd() - 0.5) * spreadX * 1.55;
+    d[k + 1] = this.waterY + 0.14 + wfrnd() * 0.65;
+    d[k + 2] = cz + (wfrnd() - 0.5) * 1.85;
+    d[k + 3] = Math.sin(a) * (1.05 + wfrnd() * 1.75) + windX * 0.45;
+    d[k + 4] = 0.10 + wfrnd() * 0.24;
+    d[k + 5] = (0.75 + wfrnd() * 1.45) * dirZ + windZ * 0.45;
     d[k + 6] = 0;
-    d[k + 7] = 1.65 + wfrnd() * 1.15;
-    d[k + 8] = 1.15 + wfrnd() * 0.65;
-    d[k + 9] = 2.65 + wfrnd() * 1.35;
-    d[k + 10] = 0.24; d[k + 11] = 0.36; d[k + 12] = 0.48;
-    d[k + 13] = (0.018 + wfrnd() * 0.022) * this.mistScale;
+    d[k + 7] = 1.85 + wfrnd() * 1.35;
+    d[k + 8] = 1.25 + wfrnd() * 0.75;
+    d[k + 9] = 3.05 + wfrnd() * 1.55;
+    d[k + 10] = 0.26; d[k + 11] = 0.40; d[k + 12] = 0.56;
+    d[k + 13] = (0.022 + wfrnd() * 0.024) * this.mistScale;
     d[k + 14] = gIdx;
     d[k + 15] = wfrnd() * TAU;
   }
 
-  update(dt) {
+  update(dt, windX = 0, windZ = 0) {
     if (!(dt > 0)) return;
     const d = this.data;
     const safeDt = Math.min(0.05, dt);
@@ -610,10 +625,10 @@ export class WaterfallMistSystem {
       if (age >= d[k + 7]) continue;
       if (w !== i) d.copyWithin(w * 16, k, k + 16);
       const o = w * 16;
-      const drag = Math.exp(-0.95 * safeDt);
-      d[o + 3] *= drag;
-      d[o + 4] = d[o + 4] * drag + 0.18 * safeDt;
-      d[o + 5] *= drag;
+      const drag = Math.exp(-0.90 * safeDt);
+      d[o + 3] = d[o + 3] * drag + windX * 0.24 * safeDt;
+      d[o + 4] = d[o + 4] * drag + 0.16 * safeDt;
+      d[o + 5] = d[o + 5] * drag + windZ * 0.24 * safeDt;
       d[o] += d[o + 3] * safeDt;
       d[o + 1] += d[o + 4] * safeDt;
       d[o + 2] += d[o + 5] * safeDt;
@@ -917,43 +932,51 @@ export function createWaterfallSanctuaryController(rng, U, colliders, {
     return bGeo;
   };
   const buildAngularCliffRock = (s, sx, sy, sz, seedShift = 0) => {
-    const gRock = prep(new THREE.IcosahedronGeometry(s * 0.92, 1));
+    const gRock = prep(new THREE.IcosahedronGeometry(s * 0.95, 1));
     const pa = gRock.attributes.position;
     for (let i = 0; i < pa.count; i++) {
       const vx = pa.getX(i), vy = pa.getY(i), vz = pa.getZ(i);
-      const ledge = 0.84 + 0.28 * Math.sin(vy * 3.4 + seedShift) + 0.18 * Math.cos(vx * 2.5 - vz * 2.2 + seedShift);
-      pa.setXYZ(i, vx * ledge, (vy > 0 ? vy * 0.80 : vy * 0.52) * ledge, vz * ledge);
+      // Quantized sedimentary ledge plateaus + angular fracture facets instead of smooth rounded balls
+      const tierStep = Math.round(vy * 3.2) / 3.2;
+      const strata = 0.78 + 0.28 * Math.sin(tierStep * 4.5 + seedShift) + 0.22 * Math.sign(Math.cos(vx * 2.2 - vz * 2.4 + seedShift));
+      const flatTop = vy > 0.25 * s ? vy * 0.72 : (vy < -0.25 * s ? vy * 0.45 : vy);
+      pa.setXYZ(i, vx * strata, flatTop * strata, vz * strata);
     }
     gRock.computeVertexNormals();
     gRock.scale(sx, sy, sz);
-    gRock.rotateY((seedShift % 6.28) + wfrnd() * 0.4);
+    gRock.rotateY((seedShift % 6.28) + wfrnd() * 0.35);
     return gRock;
   };
 
   if (stoneGeos) {
-    // Tall tiered cliff gorge flanking pillars + overhanging upper spillway crags + mid-fall angular divider ledges
+    // Tall tiered fractured cliff gorge + upper reservoir walls + mid-fall angular divider ledges + shore debris
     const cliffLayout = [
-      { x: cliffX - 4.8, y: 0.0, z: cliffZ - 0.1, s: 2.85, sx: 1.2, sy: 1.75, sz: 1.15, col: true, wet: 0.58 },
-      { x: cliffX + 4.9, y: 0.0, z: cliffZ - 0.3, s: 2.75, sx: 1.25, sy: 1.65, sz: 1.12, col: true, wet: 0.58 },
-      { x: cliffX - 4.4, y: 3.9, z: cliffZ - 0.4, s: 2.65, sx: 1.2, sy: 1.85, sz: 1.1, col: false, wet: 0.46 },
-      { x: cliffX + 4.6, y: 3.4, z: cliffZ - 0.8, s: 2.55, sx: 1.18, sy: 1.55, sz: 1.1, col: false, wet: 0.46 },
-      { x: cliffX - 2.3, y: 6.8, z: cliffZ - 0.7, s: 2.65, sx: 1.3, sy: 1.35, sz: 1.1, col: false, wet: 0.36 },
-      { x: cliffX + 1.8, y: 6.5, z: cliffZ - 0.9, s: 2.35, sx: 1.25, sy: 1.25, sz: 1.05, col: false, wet: 0.36 },
-      { x: cliffX, y: lipY + 0.15, z: cliffZ - 0.75, s: 3.4, sx: 1.35, sy: 0.58, sz: 1.0, col: false, wet: 0.65 },
-      // Deep grotto dark angular backwall behind curtain so falling 'o' channels contrast sharply
-      { x: cliffX, y: 3.6, z: cliffZ - 1.75, s: 3.95, sx: 1.35, sy: 1.85, sz: 0.95, col: false, wet: 0.92 },
-      // Mid-cascade angular divider ledges splitting falls into multiple natural streams!
-      { x: cliffX - 1.45, y: 4.8, z: cliffZ + 1.25, s: 1.18, sx: 1.25, sy: 0.68, sz: 1.05, col: false, wet: 0.92, obs: true },
-      { x: cliffX + 1.55, y: 3.1, z: cliffZ + 1.65, s: 1.12, sx: 1.22, sy: 0.66, sz: 1.0, col: false, wet: 0.94, obs: true },
-      { x: cliffX - 0.25, y: 2.2, z: cliffZ + 1.85, s: 0.96, sx: 1.15, sy: 0.60, sz: 0.96, col: false, wet: 0.95, obs: true },
-      { x: cliffX - 2.95, y: 1.15, z: cliffZ + 1.82, s: 1.28, sx: 1.25, sy: 0.78, sz: 1.05, col: true, wet: 0.88, obs: true },
-      { x: cliffX + 3.05, y: 1.05, z: cliffZ + 1.88, s: 1.22, sx: 1.22, sy: 0.74, sz: 1.05, col: true, wet: 0.88, obs: true },
-      // Flanking layered basin rim crags
-      { x: pondX - 7.1, y: 0.0, z: pondZ - 1.4, s: 2.05, sx: 1.25, sy: 1.15, sz: 1.15, col: true, wet: 0.62 },
-      { x: pondX + 7.1, y: 0.0, z: pondZ - 1.4, s: 2.05, sx: 1.25, sy: 1.15, sz: 1.15, col: true, wet: 0.62 },
-      // Angular shallow foreground stepping stones
-      { x: pondX + 4.35, y: -0.16, z: pondZ + 3.65, s: 0.92, sx: 1.2, sy: 0.56, sz: 1.05, col: true, wet: 0.92 },
-      { x: pondX - 4.65, y: -0.20, z: pondZ + 2.95, s: 0.86, sx: 1.15, sy: 0.52, sz: 1.0, col: true, wet: 0.92 },
+      { x: cliffX - 5.4, y: 0.0, z: cliffZ - 0.1, s: 3.1, sx: 1.28, sy: 1.95, sz: 1.18, col: true, wet: 0.56 },
+      { x: cliffX + 5.5, y: 0.0, z: cliffZ - 0.3, s: 3.0, sx: 1.30, sy: 1.88, sz: 1.16, col: true, wet: 0.56 },
+      { x: cliffX - 4.9, y: 4.5, z: cliffZ - 0.5, s: 2.9, sx: 1.25, sy: 2.05, sz: 1.15, col: false, wet: 0.46 },
+      { x: cliffX + 5.0, y: 4.2, z: cliffZ - 0.7, s: 2.8, sx: 1.22, sy: 1.95, sz: 1.12, col: false, wet: 0.46 },
+      // Upper gorge feeder walls framing the visible water source reservoir above lipY!
+      { x: cliffX - 4.2, y: lipY - 0.8, z: cliffZ - 3.6, s: 2.45, sx: 1.2, sy: 1.45, sz: 2.2, col: false, wet: 0.38 },
+      { x: cliffX + 4.2, y: lipY - 0.8, z: cliffZ - 3.6, s: 2.45, sx: 1.2, sy: 1.45, sz: 2.2, col: false, wet: 0.38 },
+      { x: cliffX, y: lipY - 0.55, z: cliffZ - 4.8, s: 4.2, sx: 1.55, sy: 0.72, sz: 2.1, col: false, wet: 0.72 },
+      // Lip rock sills parting upper outflow
+      { x: cliffX - 2.1, y: lipY - 0.25, z: cliffZ - 0.15, s: 1.45, sx: 1.25, sy: 0.52, sz: 1.0, col: false, wet: 0.88 },
+      { x: cliffX + 2.0, y: lipY - 0.20, z: cliffZ - 0.25, s: 1.38, sx: 1.22, sy: 0.50, sz: 0.98, col: false, wet: 0.88 },
+      // Deep dark fractured backwall behind waterfall streams so 'o' glyphs stand out clearly
+      { x: cliffX, y: 4.8, z: cliffZ - 1.95, s: 4.45, sx: 1.45, sy: 2.15, sz: 0.95, col: false, wet: 0.94 },
+      // Mid-cascade angular divider ledges splitting main & secondary falls cleanly
+      { x: cliffX - 1.65, y: 6.2, z: cliffZ + 1.18, s: 1.28, sx: 1.28, sy: 0.62, sz: 1.05, col: false, wet: 0.92, obs: true },
+      { x: cliffX + 1.75, y: 4.3, z: cliffZ + 1.55, s: 1.22, sx: 1.25, sy: 0.62, sz: 1.02, col: false, wet: 0.94, obs: true },
+      { x: cliffX - 0.25, y: 2.5, z: cliffZ + 1.85, s: 1.04, sx: 1.18, sy: 0.58, sz: 0.96, col: false, wet: 0.96, obs: true },
+      { x: cliffX - 3.35, y: 1.25, z: cliffZ + 1.90, s: 1.36, sx: 1.28, sy: 0.74, sz: 1.05, col: true, wet: 0.88, obs: true },
+      { x: cliffX + 3.45, y: 1.15, z: cliffZ + 1.92, s: 1.30, sx: 1.25, sy: 0.72, sz: 1.05, col: true, wet: 0.88, obs: true },
+      // Flanking layered basin rim crags + smaller shoreline rubble stones
+      { x: pondX - 7.8, y: 0.0, z: pondZ - 1.5, s: 2.25, sx: 1.28, sy: 1.18, sz: 1.18, col: true, wet: 0.64 },
+      { x: pondX + 7.8, y: 0.0, z: pondZ - 1.5, s: 2.25, sx: 1.28, sy: 1.18, sz: 1.18, col: true, wet: 0.64 },
+      { x: pondX + 4.85, y: -0.15, z: pondZ + 3.95, s: 0.98, sx: 1.22, sy: 0.52, sz: 1.06, col: true, wet: 0.92 },
+      { x: pondX - 5.15, y: -0.18, z: pondZ + 3.25, s: 0.92, sx: 1.18, sy: 0.48, sz: 1.02, col: true, wet: 0.92 },
+      { x: pondX + 2.45, y: -0.12, z: pondZ - 3.45, s: 0.72, sx: 1.2, sy: 0.46, sz: 1.1, col: false, wet: 0.96 },
+      { x: pondX - 2.65, y: -0.12, z: pondZ - 3.15, s: 0.78, sx: 1.25, sy: 0.48, sz: 1.05, col: false, wet: 0.96 },
     ];
 
     for (let idx = 0; idx < cliffLayout.length; idx++) {
@@ -1037,12 +1060,34 @@ export function createWaterfallSanctuaryController(rng, U, colliders, {
   sideFallR.name = 'waterfallCascadeRight';
   sideFallR.frustumCulled = false;
 
-  const lipStreamGeo = new THREE.PlaneGeometry(fallWidth * 0.92, 3.6, 8, 8);
+  const { geo: upperSourceGeo } = buildOrganicWaterSurfaceGeo({
+    x: cliffX, z: cliffZ - 3.2, waterY: lipY - 0.14, rx: fallWidth * 0.56, rz: 3.4, segs: 28, rings: 6,
+  });
+  const upperSourceMat = createReflectiveWaterMaterial(U, {
+    waterY: lipY - 0.14,
+    spillX: cliffX,
+    spillZ: cliffZ + 0.5,
+    flowDir: [0, 1],
+    flowSpeed: 1.45,
+    distortionScale: 0.65,
+    refractEnabled: false,
+    isStream: true,
+  });
+  const upperSourceMesh = new THREE.Mesh(upperSourceGeo, upperSourceMat);
+  upperSourceMesh.name = 'waterfallUpperSource';
+  upperSourceMesh.layers.set(LAYER_WATER);
+  upperSourceMesh.frustumCulled = false;
+
+  const lipStreamGeo = new THREE.PlaneGeometry(fallWidth * 0.96, 4.2, 10, 10);
   lipStreamGeo.rotateX(-Math.PI * 0.5);
-  lipStreamGeo.translate(cliffX, lipY - 0.05, cliffZ - 1.25);
+  lipStreamGeo.translate(cliffX, lipY - 0.05, cliffZ - 1.35);
   const lipStreamMesh = new THREE.Mesh(lipStreamGeo, mainFlowMat);
   lipStreamMesh.name = 'waterfallUpperSpout';
   lipStreamMesh.frustumCulled = false;
+
+  const fallGroup = new THREE.Group();
+  fallGroup.name = 'waterfallCurtainGroup';
+  fallGroup.add(mainFallMesh, sideFallL, sideFallR, lipStreamMesh, upperSourceMesh);
 
   // 3. Reflective + Refracted Pond Water Mesh on LAYER_WATER
   const { geo: pondGeo, wobAt } = buildOrganicWaterSurfaceGeo({
@@ -1054,7 +1099,7 @@ export function createWaterfallSanctuaryController(rng, U, colliders, {
     spillZ,
     flowDir: [0, 1],
     flowSpeed: 1.0,
-    distortionScale: 1.0,
+    distortionScale: 0.42,
     refractEnabled: true,
   });
   const pondMesh = new THREE.Mesh(pondGeo, pondMat);
@@ -1062,7 +1107,7 @@ export function createWaterfallSanctuaryController(rng, U, colliders, {
   pondMesh.layers.set(LAYER_WATER);
   pondMesh.frustumCulled = false;
 
-  g.add(mainFallMesh, sideFallL, sideFallR, lipStreamMesh, pondMesh);
+  g.add(fallGroup, pondMesh);
 
   // Optional Outlet ASCII River Stream winding out from the pond basin (matches Ref 01 River Flow!)
   let riverMat = null;
@@ -1140,33 +1185,41 @@ export function createWaterfallSanctuaryController(rng, U, colliders, {
     cloudsEnabled: includeSkyWeather,
     debugMode: 0, // 0 off, 1 reflection, 2 heightfield, 3 depth/refract, 4 normals
     flowSpeed: 1.0,
-    particleDensity: 1.0,
-    rippleDamping: 0.985,
-    distortionStrength: 1.0,
-    mistOpacity: 0.85,
-    supportingOpacity: 0.04,
-    turbulence: 1.0,
+    particleDensity: 1.25,
+    splashDensity: 1.15,
+    circularGlyphMode: 'balanced',
+    waterfallHeight: 1.0,
+    waterfallWidth: 1.0,
+    rippleDamping: 0.984,
+    rippleAmplitude: 1.0,
+    distortionStrength: 0.42,
+    waterRoughness: 0.18,
+    mistOpacity: 1.05,
+    supportingOpacity: 0.05,
+    turbulence: 1.05,
     glyphSizeScale: 1.0,
-    gravityScale: 1.0,
+    gravityScale: 1.15,
     reflectionStrength: 1.0,
-    refractionStrength: 1.0,
-    foamDensity: 1.0,
+    refractionStrength: 0.85,
+    foamDensity: 0.95,
     asciiWaterAmount: 1.0,
     rainIntensity: includeSkyWeather ? 0.55 : 0.0,
     rainGlyphScale: 1.0,
     cloudDensity: 0.62,
     cloudSpeed: 1.0,
-    moonBrightness: 1.25,
+    moonBrightness: 1.20,
   });
   const config = { ...DEFAULT_CONFIG };
 
   const applyPresetAndConfig = (game) => {
     const p = resolveWaterPreset(config.preset);
     activePreset = p;
-    for (const mat of [pondMat, riverMat]) {
+    for (const mat of [pondMat, riverMat, upperSourceMat]) {
       if (!mat) continue;
       mat.uniforms.uFlowSpeed.value = config.flowSpeed * (mat === riverMat ? 1.25 : 1.0);
       mat.uniforms.uDistortion.value = config.distortionStrength;
+      mat.uniforms.uRoughness.value = config.waterRoughness;
+      mat.uniforms.uRippleAmp.value = config.rippleAmplitude;
       mat.uniforms.uReflEnable.value = config.planarReflections && p.planarReflection ? 1 : 0;
       mat.uniforms.uRefractEnable.value = config.refraction && p.refraction ? 1 : 0;
       mat.uniforms.uSimEnabled.value = config.dynamicRipples && p.rippleMode === 'gpu' ? 1 : 0;
@@ -1181,6 +1234,12 @@ export function createWaterfallSanctuaryController(rng, U, colliders, {
     secFlowMat.uniforms.uFlowSpeed.value = config.flowSpeed * 1.15;
     mainFlowMat.uniforms.uSupportingOpacity.value = config.supportingOpacity;
     secFlowMat.uniforms.uSupportingOpacity.value = config.supportingOpacity * 0.85;
+    fallGroup.scale.set(
+      Math.max(0.45, config.waterfallWidth),
+      Math.max(0.45, config.waterfallHeight),
+      1.0,
+    );
+    if (game?.water) game.water.rippleAmplitude = config.rippleAmplitude;
 
     if (game?.pipeline) {
       game.pipeline.setWaterPlane?.(waterY);
@@ -1201,6 +1260,8 @@ export function createWaterfallSanctuaryController(rng, U, colliders, {
     if (asciiSys) {
       asciiSys.activeBudgetScale = config.asciiParticles ? p.particleBudgetScale : 0;
       asciiSys.densityScale = config.particleDensity;
+      asciiSys.splashDensityScale = config.splashDensity;
+      asciiSys.circularGlyphMode = config.circularGlyphMode;
       asciiSys.speedScale = config.flowSpeed;
       asciiSys.turbulenceScale = config.turbulence;
       asciiSys.glyphSizeScale = config.glyphSizeScale;
@@ -1254,11 +1315,11 @@ export function createWaterfallSanctuaryController(rng, U, colliders, {
 
       asciiSys = new WaterAsciiGlyphSystem(game.U, {
         max: 9600,
-        gravity: -10.8,
+        gravity: -12.6,
         waterY,
         obstacles: obstacleSpheres,
       });
-      mistSys = new WaterfallMistSystem(game.U, { max: 240, waterY });
+      mistSys = new WaterfallMistSystem(game.U, { max: 360, waterY });
 
       game.pipeline?.registerParticles?.(asciiSys);
       game.pipeline?.registerParticles?.(mistSys);
@@ -1278,7 +1339,7 @@ export function createWaterfallSanctuaryController(rng, U, colliders, {
 
       const wr = game.pipeline?.uWaterRefl;
       if (wr) {
-        for (const mat of [pondMat, riverMat]) {
+        for (const mat of [pondMat, riverMat, upperSourceMat]) {
           if (!mat) continue;
           mat.uniforms.tRefl = wr.tRefl;
           mat.uniforms.tSceneDepth = wr.tSceneDepth;
@@ -1364,20 +1425,26 @@ export function createWaterfallSanctuaryController(rng, U, colliders, {
           rainEnabled: true,
           cloudsEnabled: true,
           flowSpeed: 1.05,
-          particleDensity: 1.25,
-          rippleDamping: 0.985,
-          distortionStrength: 1.0,
-          mistOpacity: 0.72,
-          supportingOpacity: 0.08,
+          particleDensity: 1.35,
+          splashDensity: 1.30,
+          circularGlyphMode: 'balanced',
+          waterfallHeight: 1.0,
+          waterfallWidth: 1.0,
+          rippleDamping: 0.984,
+          rippleAmplitude: 1.0,
+          distortionStrength: 0.38,
+          waterRoughness: 0.18,
+          mistOpacity: 1.15,
+          supportingOpacity: 0.05,
           turbulence: 1.05,
           glyphSizeScale: 1.0,
-          reflectionStrength: 1.15,
-          foamDensity: 1.10,
+          reflectionStrength: 1.05,
+          foamDensity: 1.0,
           asciiWaterAmount: 1.0,
           rainIntensity: 0.62,
           cloudDensity: 0.65,
           cloudSpeed: 1.0,
-          moonBrightness: 1.25,
+          moonBrightness: 1.20,
         });
         applyPresetAndConfig(game);
         return 'reference';
@@ -1426,14 +1493,15 @@ export function createWaterfallSanctuaryController(rng, U, colliders, {
     update(dt, game) {
       if (g.visible === false || !(dt > 0)) return;
 
-      // 1. Emit continuous chaotic waterfall plunge impacts into ping-pong wave heightfield
-      plungeAcc += dt * (20 * config.flowSpeed);
+      // 1. Emit localized waterfall plunge impacts into ping-pong wave heightfield
+      plungeAcc += dt * (18 * config.flowSpeed);
       if (sim?.enabled && config.dynamicRipples) {
+        const effW = fallWidth * Math.max(0.45, config.waterfallWidth);
         while (plungeAcc >= 1) {
           plungeAcc -= 1;
-          const ix = cliffX + (wfrnd() - 0.5) * (fallWidth * 0.72);
-          const iz = spillZ + (wfrnd() - 0.5) * 0.85;
-          sim.emitImpulse(ix, iz, -0.16 - wfrnd() * 0.14, 0.55 + wfrnd() * 0.25, 0.24);
+          const ix = cliffX + (wfrnd() - 0.5) * (effW * 0.68);
+          const iz = spillZ + (wfrnd() - 0.5) * 0.72;
+          sim.emitImpulse(ix, iz, (-0.11 - wfrnd() * 0.09) * config.rippleAmplitude, 0.42 + wfrnd() * 0.22, 0.18);
         }
       }
 
@@ -1441,16 +1509,16 @@ export function createWaterfallSanctuaryController(rng, U, colliders, {
       const wMode = game.world?.life?.weather?.mode;
       const dirWet = wMode === 'clear' ? 0 : (game.world?.life?.weather?.wet ?? 0);
       const wet = config.rainEnabled ? Math.max(dirWet, config.rainIntensity) : 0;
+      const wAt = game.world?.life?.wind?.at?.(pondX, pondZ) ?? { x: 0.45, z: 0.20 };
       pondMat.uniforms.uRain.value = wet;
       if (riverMat) riverMat.uniforms.uRain.value = wet;
       if (skyDome) {
-        const wAt = game.world?.life?.wind?.at?.(pondX, pondZ);
         skyDome.update(dt, {
           cloudDensity: config.cloudDensity,
           cloudSpeed: config.cloudSpeed,
           moonBrightness: config.moonBrightness,
-          windX: wAt?.x ?? 0.85,
-          windZ: wAt?.z ?? 0.35,
+          windX: wAt.x,
+          windZ: wAt.z,
           stormIntensity: wet,
           cameraPos: game.camera?.position ?? null,
         });
@@ -1467,7 +1535,7 @@ export function createWaterfallSanctuaryController(rng, U, colliders, {
           rainSys.update(dt, focus, (rx, rz) => {
             const hit = registeredBody?.containsPoint?.(rx, rz);
             if (hit && sim?.enabled && config.dynamicRipples) {
-              sim.emitImpulse(rx, rz, -0.075 - wet * 0.05, 0.30, 0.03);
+              sim.emitImpulse(rx, rz, (-0.065 - wet * 0.04) * config.rippleAmplitude, 0.28, 0.03);
               return true;
             }
             return Math.abs(rx - pondX) < 16 && Math.abs(rz - pondZ) < 16;
@@ -1483,35 +1551,39 @@ export function createWaterfallSanctuaryController(rng, U, colliders, {
           const f = wobAt(a);
           const rx = pondX + Math.cos(a) * pondRx * f * rF;
           const rz = pondZ + Math.sin(a) * pondRz * f * rF;
-          sim.emitImpulse(rx, rz, -0.09 - wet * 0.08, 0.34, 0.04);
+          sim.emitImpulse(rx, rz, (-0.08 - wet * 0.06) * config.rippleAmplitude, 0.30, 0.035);
         }
       }
 
       // 3. Emit staggered braided GPU-instanced falling ASCII droplet streams ('o O 0 ° . · |')
       if (asciiSys && config.asciiParticles) {
-        fallAcc += dt * (115 * config.particleDensity * config.flowSpeed * activePreset.particleBudgetScale);
+        const effH = (lipY - waterY) * Math.max(0.45, config.waterfallHeight);
+        const effTop = waterY + effH;
+        const effW = fallWidth * Math.max(0.45, config.waterfallWidth);
+        fallAcc += dt * (145 * config.particleDensity * config.flowSpeed * activePreset.particleBudgetScale);
         while (fallAcc >= 1) {
           fallAcc -= 1;
-          asciiSys.emitCascadeStream(cliffX, lipY - 0.12, cliffZ + 0.72, fallWidth * 0.96, 1, { count: 9, heightSpan: 0.55, lanes: 4 });
-          if (wfrnd() < 0.45) {
-            asciiSys.emitCascadeStream(cliffX - fallWidth * 0.34, lipY * 0.78, cliffZ + 0.95, fallWidth * 0.32, 1, { count: 3, heightSpan: 0.35, lanes: 2 });
-            asciiSys.emitCascadeStream(cliffX + fallWidth * 0.36, lipY * 0.72, cliffZ + 1.0, fallWidth * 0.30, 1, { count: 3, heightSpan: 0.35, lanes: 2 });
+          asciiSys.emitCascadeStream(cliffX, effTop - 0.10, cliffZ + 0.68, effW * 0.96, 1, { count: 11, heightSpan: 0.45, lanes: 5 });
+          if (wfrnd() < 0.55) {
+            asciiSys.emitCascadeStream(cliffX - effW * 0.35, waterY + effH * 0.78, cliffZ + 0.95, effW * 0.34, 1, { count: 4, heightSpan: 0.32, lanes: 2 });
+            asciiSys.emitCascadeStream(cliffX + effW * 0.36, waterY + effH * 0.72, cliffZ + 1.0, effW * 0.32, 1, { count: 4, heightSpan: 0.32, lanes: 2 });
           }
         }
         asciiSys.update(dt, game.time, (hx, hz, str) => {
-          sim?.emitImpulse?.(hx, hz, -str * 0.52, 0.44, 0.12);
+          sim?.emitImpulse?.(hx, hz, -str * 0.32 * config.rippleAmplitude, 0.36, 0.10);
         });
         asciiSys.reflMesh.visible = activePreset.reflIncludeParticles && asciiSys.count > 0 && config.planarReflections;
       }
 
-      // 4. Emit expanding soft depth-clipped gray-blue cliff base mist
+      // 4. Emit expanding soft depth-clipped gray-blue cliff base mist driven by world wind
       if (mistSys && config.mistEnabled) {
-        mistAcc += dt * (11 * config.mistOpacity * activePreset.mistDensity);
+        const effW = fallWidth * Math.max(0.45, config.waterfallWidth);
+        mistAcc += dt * (16 * config.mistOpacity * activePreset.mistDensity);
         while (mistAcc >= 1) {
           mistAcc -= 1;
-          mistSys.emitMist(cliffX, spillZ + 0.65, fallWidth * 0.96, 1);
+          mistSys.emitMist(cliffX, spillZ + 0.65, effW * 1.04, 1, wAt.x, wAt.z);
         }
-        mistSys.update(dt);
+        mistSys.update(dt, wAt.x, wAt.z);
       }
 
       // 5. Step GPU ping-pong wave heightfield and push current texture to pond + river materials
@@ -1531,11 +1603,13 @@ export function createWaterfallSanctuaryController(rng, U, colliders, {
       mainFlowMat.dispose();
       secFlowMat.dispose();
       pondMat.dispose();
+      upperSourceMat.dispose();
       riverMat?.dispose?.();
       mainFallMesh.geometry.dispose();
       sideFallL.geometry.dispose();
       sideFallR.geometry.dispose();
       lipStreamMesh.geometry.dispose();
+      upperSourceMesh.geometry.dispose();
       pondMesh.geometry.dispose();
       riverMesh?.geometry?.dispose?.();
       sim?.dispose?.();

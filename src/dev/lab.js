@@ -2189,7 +2189,7 @@ export class Lab {
     const ag = el('div', 'lab-grid', null, ar);
     ag.style.flex = '1';
     const air = typeof this.game.dragon?.onPlunge === 'function';
-    const arts = Object.keys(ARTS).filter((k) => ARTS[k].air === air);
+    const arts = Object.keys(ARTS).filter((k) => ARTS[k].air === air || ARTS[k].air === 'both');
     this.ui.artBtns = [null, ...arts].map((k) => ({ k, el: button(ag, k ? ARTS[k].label : 'any', () => this._flurryArt(k)) }));
     const pinned = this.game.player?.debug?.flurryArt ?? null;
     for (const b of this.ui.artBtns) setClass(b.el, 'on', b.k === pinned);

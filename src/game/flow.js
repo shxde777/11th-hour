@@ -9,6 +9,7 @@ import { MoveLog, prettyMove } from './telemetry.js';
 import { Arrival } from './arrival.js';
 import { Recorder } from './recorder.js';
 import { formatTime } from './records.js';
+import { INTRO_TRACK_NAMES } from './save.js';
 import { burstScreen } from '../entities/player/flurryBurst.js';
 import { fpsCapOn } from '../render/autoQuality.js';
 import { getDbFx } from '../combat/deathblowFx.js';
@@ -388,8 +389,28 @@ export class GameFlow {
     g.settings.menuMusic = next;
     g.audio?.setMenuMusic?.(next);
     g?.save?.saveSettings?.({ menuMusic: next });
-    this._log(`Menu intro music: ${next ? 'on' : 'off'}`, 'system');
+    this._log(`Intro music: ${next ? 'on' : 'off'}`, 'system');
     return next;
+  }
+
+  setIntroTrack(index) {
+    const g = this.game;
+    if (!g.settings) return 0;
+    const len = INTRO_TRACK_NAMES.length;
+    const raw = Number(index);
+    const n = Number.isFinite(raw) ? Math.round(raw) : (g.settings.introTrack ?? 0);
+    const next = ((n % len) + len) % len;
+    g.settings.introTrack = next;
+    g.audio?.setIntroTrack?.(next);
+    g?.save?.saveSettings?.({ introTrack: next });
+    this._log(`Intro song: ${next + 1}/${len} ${INTRO_TRACK_NAMES[next]}`, 'system');
+    return next;
+  }
+
+  cycleIntroTrack(step = 1) {
+    const g = this.game;
+    const cur = g?.settings?.introTrack ?? g?.audio?.introTrack ?? 0;
+    return this.setIntroTrack(cur + (step < 0 ? -1 : 1));
   }
 
   setMusicVolume(v) {

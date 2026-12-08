@@ -125,6 +125,7 @@ export class Dragon {
     this._tmp = new THREE.Vector3();
     this._part = new THREE.Vector3();
     this._hitPt = new THREE.Vector3();
+    this._hitHead = new THREE.Vector3();
     this._lastParry = -1;
     this._lastParryAttack = null;
     this._postureSent = -1;
@@ -716,12 +717,13 @@ export class Dragon {
    */
   strikeContact(meet) {
     if (!contactOn() || !this._biting || typeof meet !== 'function') return null;
-    const W = CONTACT.wyrm, pt = this._hitPt, P = (this._meetAt ??= new THREE.Vector3());
-    const g = meet(pt, pt, W.r, P);
+    const W = CONTACT.wyrm, pt = this._hitPt, hd = this._hitHead, P = (this._meetAt ??= new THREE.Vector3());
+    const hasJaw = Number.isFinite(hd.x + hd.y + hd.z) && pt.distanceToSquared(hd) > 1e-4;
+    const g = hasJaw ? meet(hd, pt, W.r, P) : meet(pt, pt, W.r, P);
     if (!Number.isFinite(g) || g > W.max) return null;
     const H = (this.pose.headContact ??= new THREE.Vector3());
     if (g > 0.02) {
-      // the snout carried onto the body: the head moves by the gap along snout -> body
+      // the snout/jaw carried onto the body: the head moves by the gap toward the struck body
       const dx = P.x - pt.x, dy = P.y - pt.y, dz = P.z - pt.z, l = Math.hypot(dx, dy, dz) || 1, k = (g + W.r * 0.5) / l;
       H.set(dx * k, dy * k, dz * k);
       H.k = 0;
@@ -757,6 +759,9 @@ export class Dragon {
     const pt = o.point ?? o.from;
     if (pt && Number.isFinite(pt.x + (pt.y ?? 0) + pt.z)) this._hitPt.set(pt.x, pt.y ?? 1, pt.z);
     else this._hitPt.set(this.position.x, 1.5 * S, this.position.z);
+    const hd = o.kind === 'bite' ? (o.from ?? this.rig.pt?.head) : null;
+    if (hd && Number.isFinite(hd.x + hd.y + hd.z)) this._hitHead.set(hd.x, hd.y, hd.z);
+    else this._hitHead.copy(this._hitPt);
     let r;
     this._biting = o.kind === 'bite';
     try {

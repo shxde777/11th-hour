@@ -291,6 +291,11 @@ export const MOVES = {
     label: 'Crossed Glare', phase: 3, weight: [0, 0, 0.8], cooldown: 11, band: [2.4, 16], recovery: 0.7, cat: 'ranged',
     beats: [glareBeat('sweep', R), glareBeat('sweep', R, { windup: 0.9, keys: holdKeys(GLARE_R, GLARE_L, 0.6), extra: { sweepSide: -1 } })],
   },
+  /** Last Word: heavy focused glare whose perfect parry triggers a Beam Clash (phase 3). */
+  lastWord: {
+    label: 'Last Word', phase: 3, weight: [0, 0, 0.85], cooldown: 16, band: [3, 18], recovery: 0.75, cat: 'ranged',
+    beats: [glareBeat('lastWord', B, { extra: { flare: true, cock: 0.85 } })],
+  },
   ...(halClipsOn() ? HAL_CLIP_MOVES : {}),
   /** No One Is Watching (the phase-3 transition): he burns out every screen still standing, the neon dies;
    *  the ring (red). */

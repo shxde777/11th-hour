@@ -70,6 +70,12 @@ export const ARTS = Object.freeze({
   thrust: { air: false, kind: 'iai', label: 'Thunder Thrust', thrust: true, clip: 'lunge', coil: DF.thrust.coil, strike: DF.thrust.strike, hold: DF.thrust.hold, back: DF.thrust.back },
   falling: { air: false, kind: 'split', label: 'Falling Leaf', coil: 0.2, strike: 0.12, up: 3.9, back: 1.5 },
   rising: { air: false, kind: 'vault', label: 'Rising Moon', coil: 0.16, strike: 0.4, back: 1.3, up: 2.5 },
+  // Signature Flurry Arts unlocked & bound per equipped Technique (M1.30)
+  foxfireFinale: { air: 'both', tech: 'paperDouble', kind: 'iai', label: 'Foxfire Finale', coil: 0.2, strike: 0.08, hold: 0.22, back: 3.6, out: 5.0, clip: 'drawCut', dmgMult: 1.12, tint: { core: [2.2, 1.05, 0.28], end: [1.3, 0.22, 0.06] } },
+  skybreakSever: { air: 'both', tech: 'skybreakCut', kind: 'iai', label: 'Skybreak Sever', coil: 0.18, strike: 0.06, hold: 0.26, back: 4.4, out: 5.8, clip: 'drawCut', postureMult: 1.2, tint: { core: [1.2, 2.3, 3.8], end: [0.2, 0.65, 1.8] } },
+  veiledEclipse: { air: 'both', tech: 'veiledWard', kind: 'vault', label: 'Veiled Eclipse', coil: 0.17, strike: 0.36, back: 1.5, out: 4.6, up: 2.6, guardRestore: 18, tint: { core: [1.75, 1.35, 3.0], end: [0.45, 0.18, 1.35] } },
+  oneBreathCut: { air: 'both', tech: 'oneBreath', kind: 'iai', label: 'Iai: One Breath', coil: 0.24, strike: 0.06, hold: 0.25, back: 4.0, out: 5.4, clip: 'drawCut', postureMult: 1.3, tint: { core: [2.1, 2.25, 2.6], end: [0.5, 0.75, 1.2] } },
+  longSecondSplit: { air: 'both', tech: 'longSecond', kind: 'split', label: 'Time-Split Edge', coil: 0.19, strike: 0.12, up: 4.4, back: 2.0, out: 4.2, critBonus: 0.5, tint: { core: [2.2, 1.75, 0.65], end: [1.0, 0.45, 0.1] } },
   // the riposte (a parried last blow): no art of its own. Every blow is a flash cut, the last one
   // opens the hanging cuts, and he is back where he parried
   riposte: { air: null, kind: 'return', label: 'Riposte' },
@@ -77,6 +83,7 @@ export const ARTS = Object.freeze({
   // blow (DEFENSE.flareCounter)
   counter: { air: null, kind: 'return', label: 'Counter' },
 });
+export const TECH_ART_BY_ID = Object.freeze(Object.fromEntries(Object.entries(ARTS).filter(([, v]) => v.tech).map(([k, v]) => [v.tech, k])));
 const AIR_ARTS = Object.keys(ARTS).filter((k) => ARTS[k].air === true);
 const GROUND_ARTS = Object.keys(ARTS).filter((k) => ARTS[k].air === false);
 // a flash cut plays one of the hero's own swings through its active frames (swings.js): never two
@@ -230,11 +237,27 @@ export class Flurry {
     return true;
   }
 
-  /** The art for this flurry: pinned (debug), else at random, never the last one again. */
+  /** Equipped or unlocked passive technique id that maps to a signature Flurry Art, else null. */
+  _equippedTechId() {
+    const P = this.p, g = P.game;
+    const explicit = typeof g?.technique === 'string' && TECH_ART_BY_ID[g.technique] ? g.technique : null;
+    if (explicit) return explicit;
+    const active = P.technique?.activeId?.() ?? g?.cosmetics?.activeTechnique?.() ?? null;
+    if (active && TECH_ART_BY_ID[active]) return active;
+    if (g?.unlocks?.has?.('oneBreath')) return 'oneBreath';
+    if (g?.unlocks?.has?.('longSecond')) return 'longSecond';
+    return null;
+  }
+
+  /** The art for this flurry: pinned (debug), signature technique art if equipped, else at random without repeats. */
   _pickArt(air) {
     const P = this.p, list = this.artPool(air), key = air ? 'air' : 'ground';
     const pin = P.debug?.flurryArt;
-    let art = typeof pin === 'string' && ARTS[pin] && ARTS[pin].air === air ? pin : null;
+    let art = typeof pin === 'string' && ARTS[pin] && (ARTS[pin].air === air || ARTS[pin].air === 'both') ? pin : null;
+    if (!art) {
+      const sig = TECH_ART_BY_ID[this._equippedTechId()];
+      if (sig) art = sig;
+    }
     if (!art) {
       const pool = list.filter((k) => k !== this.lastArt[key]);
       art = pool[Math.min(pool.length - 1, Math.floor(P.anim.noise() * pool.length))] ?? list[0];
@@ -245,7 +268,9 @@ export class Flurry {
 
   /** The arts a flurry picks from: the wyrm's two, or a man's three (and the Thunder Thrust with ?dodgefx=a). */
   artPool(air) {
-    return air ? AIR_ARTS : GROUND_ARTS.filter((k) => k !== 'thrust' || this.fxv === 'a');
+    const base = air ? AIR_ARTS : GROUND_ARTS.filter((k) => k !== 'thrust' || this.fxv === 'a');
+    const sig = TECH_ART_BY_ID[this._equippedTechId()];
+    return sig ? [...base, sig] : base;
   }
 
   // ------------------------------------------------------------------ start / end
@@ -1530,15 +1555,16 @@ export class Flurry {
   /** The last blow lands: the wyrm's through onPlunge, a foe's through takeHit; the hanging cuts
    *  burst. `stop`: s (real) he holds the contact pose. */
   _artHit(stop) {
-    const P = this.p, g = P.game, T = this.T, att = this.att, PL = DEFENSE.plunge;
+    const P = this.p, g = P.game, T = this.T, att = this.att, PL = DEFENSE.plunge, D = ARTS[this.art];
     this.hit = true;
     this._aim();
     let dealt = 0;
+    const dmgScale = D.dmgMult ?? 1, poiseScale = D.postureMult ?? 1;
     if (this.air) {
       if (P._plungeable(att)) {
         try {
-          const r = att.onPlunge({ damage: PL.damage, posture: PL.posture, point: { x: T.x, y: T.y + 0.3, z: T.z }, execution: false });
-          dealt = Number.isFinite(r) ? r : PL.damage;
+          const r = att.onPlunge({ damage: Math.round(PL.damage * dmgScale), posture: Math.round(PL.posture * poiseScale), point: { x: T.x, y: T.y + 0.3, z: T.z }, execution: false });
+          dealt = Number.isFinite(r) ? r : Math.round(PL.damage * dmgScale);
         } catch (err) {
           console.error('[flurry] onPlunge failed', err);
         }
@@ -1546,8 +1572,14 @@ export class Flurry {
       if (dealt > 0) P._emit('player:hitDragon', { damage: dealt, part: 'head', point: { x: T.x, y: T.y, z: T.z }, heavy: true, crit: false, kind: 'plunge' });
       P._emit('player:plungeHit', { damage: dealt, execution: false });
     } else {
-      dealt = this._damage(F.last.damage, F.last.posture, true, burstLook()?.boss ?? 1, 2, { x: this.B.x, z: this.B.z });
+      dealt = this._damage(Math.round(F.last.damage * dmgScale), Math.round(F.last.posture * poiseScale), true, burstLook()?.boss ?? 1, 2, { x: this.B.x, z: this.B.z });
       if (dealt > 0) P._emit('player:hitDragon', { damage: dealt, part: 'body', point: { x: T.x, y: T.y, z: T.z }, heavy: true, crit: true, kind: 'flurry' });
+    }
+    if (D.guardRestore > 0 && Number.isFinite(P.guard)) {
+      P.guard = Math.min(P.maxGuard ?? 100, P.guard + D.guardRestore);
+    }
+    if (D.critBonus > 0) {
+      P.critTimer = Math.max(P.critTimer ?? 0, (DEFENSE.ghostep?.critTime ?? 1.5) + D.critBonus);
     }
     // the weight of the last blow: he holds the contact half as long again, the frame freezes,
     // the camera is thrown in and shaken hard, the ground gives under a foe who stands on it
@@ -1560,7 +1592,7 @@ export class Flurry {
     P.anim.kickCoat(1.1, P.anim.noise);
     // (the chain: the split's / vault's crescent is the path his blade swept, sampled to this frame)
     if (this.chain) this._sample();
-    this.fx.artHit(T.x, T.y, T.z, this.d.x, this.d.z, ARTS[this.art].kind, this.chain ? this._sw : null, this._swN);
+    this.fx.artHit(T.x, T.y, T.z, this.d.x, this.d.z, D.kind, this.chain ? this._sw : null, this._swN, D.tint ?? null);
     this.fx.impact(T.x, T.y, T.z, this.d.x, this.d.z, 1);
     if (!this.air && this.fxv) {
       if (ARTS[this.art].thrust) {

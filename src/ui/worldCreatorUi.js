@@ -12,9 +12,10 @@ import { button, el } from './dom.js';
  * Layer Visibility/Lock Hierarchy, Multi-Select Prefabs, Spline Road Tool & Inspector.
  */
 export class WorldCreatorUi {
-  constructor(game, parent, { onExit } = {}) {
+  constructor(game, parent, { onExit, onOpenEngine3d = null } = {}) {
     this.game = game;
     this.onExit = onExit;
+    this.onOpenEngine3d = onOpenEngine3d;
     this.on = false;
     this.assetQuery = '';
     this.assetCat = 'all';
@@ -98,6 +99,8 @@ export class WorldCreatorUi {
       this._camBtns.push([cid, cb]);
     }
 
+    mkBtn('3D ENGINE [Y]', () => this.onOpenEngine3d?.(), 'ab-sbx-btn on', 'openEngine3d');
+
     mkBtn('EXIT CREATOR', () => this.close(), 'ab-sbx-btn warn', 'exitCreator');
   }
 
@@ -127,6 +130,7 @@ export class WorldCreatorUi {
     this.catSel = el('select', 'ab-sbx-input', null, left);
     for (const [cid, lbl] of [
       ['all', 'All Categories'],
+      ['custom_3d', '3D Engine Objects'],
       ['structure', 'Buildings'],
       ['japanese_arch', 'Japanese Arch (20)'],
       ['interior', 'Interiors'],

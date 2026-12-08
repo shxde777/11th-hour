@@ -40,6 +40,21 @@ const clampRange = (v, min, max, fallback) => {
 
 const maxQualityIndex = () => Math.max(0, (CONFIG.quality?.length ?? 3) - 1);
 
+/** Human-readable titles matching the 3 intro tracks in trackList.js and index.html. */
+export const INTRO_TRACK_NAMES = Object.freeze([
+  'Before Time Falls',
+  'Echoes of Eternity',
+  'When Gods Fall Silent',
+]);
+
+/** Wrap or clamp an intro song index cleanly into 0..INTRO_TRACK_NAMES.length - 1. */
+export function introTrackLabel(index = 0) {
+  const len = INTRO_TRACK_NAMES.length;
+  const n = Number(index);
+  const i = Number.isFinite(n) ? ((Math.round(n) % len) + len) % len : 0;
+  return `${i + 1}/${len} · ${INTRO_TRACK_NAMES[i].toUpperCase()}`;
+}
+
 /** Fresh default user preferences. */
 export function defaultSettings() {
   return {
@@ -53,6 +68,7 @@ export function defaultSettings() {
     sfxVol: 1,
     inGameMusic: false,
     menuMusic: true,
+    introTrack: 0,
     shakeScale: 1,
     showFps: false,
   };
@@ -74,6 +90,11 @@ export function sanitizeSettings(raw, base = defaultSettings()) {
   const sfxRaw = raw.sfxVol !== undefined ? raw.sfxVol : raw.volumeSfx;
   const shakeRaw = raw.shakeScale !== undefined ? raw.shakeScale : raw.screenShake;
 
+  const introTrackRaw = Number(raw.introTrack);
+  const introTrack = Number.isFinite(introTrackRaw)
+    ? Math.min(INTRO_TRACK_NAMES.length - 1, Math.max(0, Math.round(introTrackRaw)))
+    : d.introTrack;
+
   return {
     v: SAVE_VERSION,
     quality,
@@ -85,6 +106,7 @@ export function sanitizeSettings(raw, base = defaultSettings()) {
     sfxVol: clamp01(sfxRaw, d.sfxVol),
     inGameMusic: typeof raw.inGameMusic === 'boolean' ? raw.inGameMusic : d.inGameMusic,
     menuMusic: typeof raw.menuMusic === 'boolean' ? raw.menuMusic : d.menuMusic,
+    introTrack,
     shakeScale: clamp01(shakeRaw, d.shakeScale),
     showFps: typeof raw.showFps === 'boolean' ? raw.showFps : d.showFps,
   };

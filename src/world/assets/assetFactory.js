@@ -41,7 +41,8 @@ import { buildGeologyByType, GEOLOGY_BY_ID } from '../nature/geology.js';
 import { buildVegetationByType } from '../nature/vegetation.js';
 import { buildWaterAssetById } from './waterAssets.js';
 import { JAPANESE_ARCH_BUILDERS } from '../architecture/japaneseStructures.js';
-import { getAssetDef } from './assetRegistry.js';
+import { getAssetDef, getCustomObjectSpec } from './assetRegistry.js';
+import { buildCustomObjectAsset } from '../creator/engine3dCore.js';
 
 /**
  * Shared Asset Spawner & Transform/Physics Lifecycle Factory (`src/world/assets/assetFactory.js`).
@@ -466,6 +467,17 @@ export function spawnSharedAsset({
     } else if (def.kind === 'spawner') {
       stoneGeos.push(...buildBonfire(rng, cur.x, cur.z));
       spyColliders.add(cur.x, cur.z, 0.82 * cur.scale, 'bonfire');
+    } else if (def.kind === 'custom_3d') {
+      const objSpec = getCustomObjectSpec(def.builderId) ?? cur.custom?.objectSpec ?? null;
+      if (objSpec) {
+        buildCustomObjectAsset(objSpec, rng, cur.x, cur.z, cur.yaw, cur.scale, out, cur.regionId, opts);
+        for (const ls of lightSpecs) {
+          const pl = new THREE.PointLight(ls.color ?? '#ffaa55', ls.intensity ?? 1.8, ls.distance ?? 14, 1.5);
+          pl.position.set(ls.x, ls.y, ls.z);
+          group.add(pl);
+          tracked.extraDisposables.push({ dispose: () => { pl.parent?.remove?.(pl); pl.dispose?.(); } });
+        }
+      }
     } else {
       // NPC / Enemy / Road marker visual plinth for Sandbox/Creator placement preview
       const col = def.category === 'miniboss' ? [0.85, 0.25, 0.22]

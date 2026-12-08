@@ -6620,6 +6620,7 @@ Dragon (any attacker; the BOSS SLOT: the wyrm or the level's boss, e.g. the Ash 
   = it stands again) and `dragon:domain {state, x, z}` (the phase-3 transition, untouched/domain.js: state sign
   = the hand sign, escape = the hero dodged through the closing wall, caught = he is held, void = the scene is
   the void, break = his death broke it). His set's scenes emit `world:scene` as the Hall's do.
+- Co-op / Sanctuary audio hooks: `coop:updated {roomId, connected, peerCount}` (`coopClient.js` -> `hud.js`), `world:bell {x, z, power}` and `dragon:bell {power}` (`audio.js` cathedral bell chimes).
 Flow → hud/audio:
 - `state {from, to}`, `bonfire:rest`, `game:retry`, `game:victory`, `area {name}`, `subtitle {text, speaker, dur}`,
   `game:record {kind, record, newBestTime, newBestGrade}` (a run record was stored: an eligible won fight, or a finished boss rush, ADR-179; record = the run record of "Records" below; HUD: the title's bests; the seam a future uploader subscribes to),

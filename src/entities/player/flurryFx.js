@@ -738,14 +738,15 @@ export class FlurryFx {
    * The last blow lands at (x, y, z), its cut travelling (dx, dz). `kind`: 'iai' (the level cut
    * opens: a lens of light across the target), 'split' (a falling crescent), 'vault' (a rising one).
    */
-  artHit(x, y, z, dx, dz, kind = 'iai', sw = null, swN = 0) {
+  artHit(x, y, z, dx, dz, kind = 'iai', sw = null, swN = 0, tint = null) {
     const fx = this.add;
     if (!fx || !Number.isFinite(x + y + z)) return;
     // (small cores: stacked with the burst's they bloom into a white blot over the target)
     const s = this.k, L = burstLook(), st = lk(L, 'star'), ha = lk(L, 'halo'), cr = L ? L.crescent ?? 1 : 1, sh = lk(L, 'sparks'), li = lk(L, 'light');
+    const coreCol = tint?.core ?? COL.hot, endCol = tint?.end ?? COL.last, haloCol = tint?.core ?? COL.ice;
     const r0 = R(0, 3);
-    if (st[0] > 0) fx.spawn({ x, y, z, life: 0.08, size: 1.2 * s * st[1], sizeEnd: 0.3 * st[1], glyph: '*', color: COL.hot, colorEnd: COL.ice, alpha: st[0], alphaEnd: 0, rot: r0 });
-    if (ha[0] > 0) fx.spawn({ x, y, z, life: 0.28, size: 1.2 * s * ha[1], sizeEnd: 4.0 * s * ha[1], glyph: '°', color: COL.ice, colorEnd: COL.iceEnd, alpha: 0.55 * ha[0], alphaEnd: 0 });
+    if (st[0] > 0) fx.spawn({ x, y, z, life: 0.08, size: 1.2 * s * st[1], sizeEnd: 0.3 * st[1], glyph: '*', color: coreCol, colorEnd: haloCol, alpha: st[0], alphaEnd: 0, rot: r0 });
+    if (ha[0] > 0) fx.spawn({ x, y, z, life: 0.28, size: 1.2 * s * ha[1], sizeEnd: 4.0 * s * ha[1], glyph: '°', color: haloCol, colorEnd: endCol, alpha: 0.55 * ha[0], alphaEnd: 0 });
     this._cr = cr;
     const px = -dz, pz = dx; // across the cut, in the ground plane
     // a falling / rising cut's plane is tipped 40° off upright, toward the side the camera sees more
@@ -757,21 +758,21 @@ export class FlurryFx {
       // and the vault's crescent is the path his blade swept (`sw`: swN points, sampled)
       // (the instant slash, slashFx.js: the path's chord, one straight line; ?slash=arc the swept curve)
       if (kind !== 'iai' && sw && swN >= 2) {
-        if (slashMode() === 'arc') this._swept(fx, sw, swN, 0.34, COL.hot, COL.last, 0.13);
+        if (slashMode() === 'arc') this._swept(fx, sw, swN, 0.34, coreCol, endCol, 0.13);
         else {
           const o = (swN - 1) * 3;
           for (let c = 0; c < 3; c++) {
             CHORD[c] = sw[c];
             CHORD[3 + c] = sw[o + c];
           }
-          this._swept(fx, CHORD, 2, 0.34, COL.hot, COL.last, 0.13);
+          this._swept(fx, CHORD, 2, 0.34, coreCol, endCol, 0.13);
         }
       }
-    } else if (kind === 'split') this._crescent(fx, x, y + 0.2, z, dx, 0, dz, tx, ty, tz, 2.7 * s, 2.5, -0.75, 0.5 * s, 0.34, COL.hot, COL.last, 0.13);
-    else if (kind === 'vault') this._crescent(fx, x - dx * 0.4, y - 0.3, z - dz * 0.4, dx, 0, dz, tx, ty, tz, 2.3 * s, -0.9, 2.2, 0.45 * s, 0.34, COL.hot, COL.last, 0.13);
+    } else if (kind === 'split') this._crescent(fx, x, y + 0.2, z, dx, 0, dz, tx, ty, tz, 2.7 * s, 2.5, -0.75, 0.5 * s, 0.34, coreCol, endCol, 0.13);
+    else if (kind === 'vault') this._crescent(fx, x - dx * 0.4, y - 0.3, z - dz * 0.4, dx, 0, dz, tx, ty, tz, 2.3 * s, -0.9, 2.2, 0.45 * s, 0.34, coreCol, endCol, 0.13);
     else {
       // the lens: two shallow arcs bowing apart on either side of the line
-      for (const sg of [-1, 1]) this._crescent(fx, x + px * sg * 5.2 * s, y, z + pz * sg * 5.2 * s, -px * sg, 0, -pz * sg, dx, 0, dz, 5.7 * s, -0.62, 0.62, 0.5 * s, 0.3, COL.hot, COL.last, 0.12);
+      for (const sg of [-1, 1]) this._crescent(fx, x + px * sg * 5.2 * s, y, z + pz * sg * 5.2 * s, -px * sg, 0, -pz * sg, dx, 0, dz, 5.7 * s, -0.62, 0.62, 0.5 * s, 0.3, coreCol, endCol, 0.12);
     }
     this._cr = 1;
     // shards fanned out of it, most along the cut (the chain: letter dust instead; on the ground the

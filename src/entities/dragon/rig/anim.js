@@ -1703,11 +1703,14 @@ export class Rig {
       if (md.lengthSq() < 1e-6) md.set(0, -1, 0);
       md.normalize();
       out.toe.copy(out.ankle).addScaledVector(md, A.meta * S);
-      // the metatarsus is a little longer than the hock's offset from its toe, and much longer while
-      // the body sinks to lie down (sleep, wake, death): there the toe dipped ~0.2 m under the
-      // ground; tip the bone up just enough to keep the toe on top (standing it is within 3 cm)
-      if (out.toe.y < -0.03 && out.ankle.y > -0.03) {
-        const L = A.meta * S, dy = out.ankle.y + 0.03;
+      // smooth hindfoot floor clamp: ease the metatarsus softly upward around y = 0 so crouched/pitched
+      // strings never clip under the floor or pop at a hard threshold while keeping horizontal plant steady
+      const softFloor = 0.015;
+      if (out.toe.y < softFloor && out.ankle.y > -0.03) {
+        const L = A.meta * S, targetY = Math.max(-0.025, out.toe.y);
+        const w = 1 - Math.max(0, Math.min(1, (out.toe.y + 0.03) / (softFloor + 0.03)));
+        const easedY = out.toe.y + (Math.max(-0.01, targetY) - out.toe.y) * (w * w * (3 - 2 * w));
+        const dy = Math.max(0.01, out.ankle.y - Math.max(-0.025, easedY));
         const h = Math.sqrt(Math.max(0, L * L - dy * dy)) / L, hl = Math.hypot(md.x, md.z);
         if (hl > 1e-4) md.set((md.x / hl) * h, -dy / L, (md.z / hl) * h);
         else md.set(0, -1, 0);

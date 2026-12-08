@@ -50,7 +50,8 @@ export function createReflectiveWaterMaterial(U, {
       uFoamDensity: { value: 1.0 },
       uGlyphScale: { value: 1.0 },
       uAsciiWaterAmount: { value: 1.0 },
-      uRoughness: { value: 0.16 },
+      uRoughness: { value: 0.18 },
+      uRippleAmp: { value: 1.0 },
       tHeight: { value: null },
       uSimBounds: { value: new THREE.Vector4(0, -15.5, 22, 128) },
       uIsStream: { value: isStream ? 1.0 : 0.0 },
@@ -107,6 +108,7 @@ export function createReflectiveWaterMaterial(U, {
       uniform float uGlyphScale;
       uniform float uAsciiWaterAmount;
       uniform float uRoughness;
+      uniform float uRippleAmp;
       uniform float uWaveG[8];
       uniform float uSurfG[10];
       uniform float uStreamG[10];
@@ -227,41 +229,47 @@ export function createReflectiveWaterMaterial(U, {
           }
         }
 
-        // 2. Micro Capillary Wind Ripples + Analytical Plunge Radiations + Optional Stream Drift
+        // 2. Gentle Calm Capillary Ripples vs Localized Waterfall / Gameplay Disturbances
         float tMove = uTime * max(uFlowSpeed, 0.25);
-        vec2 streamP = vW.xz - uFlowDir * (tMove * (uIsStream > 0.5 ? 2.4 : 0.45));
-        float capA = waveNoise(streamP * 1.45 + vec2(tMove * 0.35, -tMove * 0.28));
-        float capB = waveNoise(streamP * 3.10 - vec2(tMove * 0.62, tMove * 0.44));
-        float capWave = (capA - 0.5) * 0.14 + (capB - 0.5) * 0.09;
+        vec2 streamP = vW.xz - uFlowDir * (tMove * (uIsStream > 0.5 ? 2.2 : 0.36));
+        float capA = waveNoise(streamP * 1.15 + vec2(tMove * 0.28, -tMove * 0.22));
+        float capB = waveNoise(streamP * 2.45 - vec2(tMove * 0.45, tMove * 0.34));
+        float capWave = (capA - 0.5) * 0.08 + (capB - 0.5) * 0.05;
+        vec2 calmGrad = vec2(capA - 0.5, capB - 0.5) * (0.045 + uRoughness * 0.14);
 
         float dSpill = length(vW.xz - uSpillSpot);
-        float wFall = sin(dSpill * 5.2 - uTime * 6.4);
-        float fallAtten = exp(-dSpill * 0.26);
+        float wFall = sin(dSpill * 4.8 - uTime * 5.8);
+        float fallAtten = exp(-dSpill * 0.48); // strictly localized around plunge cauldron
         float fallWave = fallAtten * (0.5 + 0.5 * wFall);
         vec2 fallDir = (vW.xz - uSpillSpot) / max(dSpill, 0.15);
 
-        vec2 normGrad = simGrad + fallDir * (cos(dSpill * 5.2 - uTime * 6.4) * fallAtten * 0.16)
-                      + vec2(capA - 0.5, capB - 0.5) * 0.14;
+        vec2 disturbGrad = simGrad * (0.85 * clamp(uRippleAmp, 0.1, 2.5))
+                         + fallDir * (cos(dSpill * 4.8 - uTime * 5.8) * fallAtten * 0.12);
 
-        // 3. Additive Analytical Ripples (keeps crisp outer ring contours & LOW preset interactive fidelity)
+        // 3. Localized Expanding Analytical Ripples (fragmented along azimuth so rings never look solid/unbroken)
         float ringCrest = 0.0;
         for (int i = 0; i < WATER_RIPPLES; i++) {
           vec4 R = uWaterRipples[i];
           if (R.w <= 0.001) continue;
           float age = uTime - R.z;
-          if (age < 0.0 || age > 2.6) continue;
+          if (age < 0.0 || age > 2.3) continue;
           vec2 delta = vW.xz - R.xy;
           float d = length(delta);
-          float front = age * 2.4;
+          float front = age * 2.15;
           float diff = d - front;
-          float env = exp(-(diff * diff) * 4.4) * exp(-age * 1.15) * R.w * exp(-d * 0.15);
+          // Localized gaussian band + distance & age attenuation so single impacts never churn the whole pool
+          float env = exp(-(diff * diff) * 6.2) * exp(-age * 1.45) * R.w * exp(-d * 0.28);
           if (env > 0.015) {
-            float wave = sin(diff * 9.2);
-            normGrad += (delta / max(d, 0.08)) * wave * env * 0.24;
-            ringCrest = max(ringCrest, env * (0.5 + 0.5 * wave));
+            float ang = atan(delta.y, delta.x);
+            float fragMask = 0.45 + 0.55 * waveNoise(vec2(ang * 3.8 + R.z * 2.1, d * 1.8));
+            float wave = sin(diff * 10.5);
+            vec2 dir = delta / max(d, 0.08);
+            disturbGrad += dir * wave * env * 0.18 * clamp(uRippleAmp, 0.1, 2.5);
+            ringCrest = max(ringCrest, env * (0.45 + 0.55 * wave) * fragMask);
           }
         }
-        normGrad *= max(uDistortion, 0.05);
+        float distFactor = max(uDistortion, 0.02);
+        vec2 normGrad = calmGrad + disturbGrad * distFactor;
 
         // 4. True Linear Underwater Scene Depth & Shoreline / Submerged Boulder Contact
         vec2 fragUv = clamp(gl_FragCoord.xy / max(uRes, vec2(1.0)), vec2(0.001), vec2(0.999));
@@ -292,106 +300,109 @@ export function createReflectiveWaterMaterial(U, {
           }
         }
 
-        // 6. Real-Time Oblique-Clipped Planar Reflection with Dynamic Wave Normal Distortion
-        // Captures mirrored cratered Moon, ASCII clouds, 3D waterfall 'o' drops, trees, grass, rocks, horse & hero
-        vec3 reflCol = vec3(0.0020, 0.0040, 0.0072);
+        // 6. Real-Time Oblique-Clipped Planar Reflection with Restrained Calm Clarity & Localized Ripple Bending
+        // Keeps Cratered Moon, clouds, rocks, cliffs, vegetation & mounted rider sharply identifiable (no liquid-metal smear!)
+        vec3 reflCol = vec3(0.0018, 0.0040, 0.0082);
         float reflAlpha = 0.0;
         float reflPeak = 0.0;
         float reflSkyMask = 0.0;
         if (uReflEnable > 0.5 && uReflOn > 0.5 && uReflStrength > 0.01) {
           vec2 rUv = vReflCoord.xy / max(vReflCoord.w, 1e-4);
-          // Visible ripple distortion slicing directly across reflections
-          vec2 warpUv = clamp(rUv + vec2(normGrad.x * 0.145, normGrad.y * 0.175), vec2(0.003), vec2(0.997));
+          // Calm water stays ~98% stable; disturbances bend reflections locally without smearing the whole pond
+          float streamExtra = uIsStream > 0.5 ? 0.032 : 0.0;
+          vec2 uvShift = calmGrad * (0.014 * distFactor) + disturbGrad * ((0.034 + streamExtra) * distFactor * (1.0 - clamp(uRoughness, 0.0, 0.7) * 0.35));
+          vec2 warpUv = clamp(rUv + uvShift, vec2(0.003), vec2(0.997));
           vec4 rawRefl = texture2D(tRefl, warpUv);
           reflAlpha = rawRefl.a;
           vec3 rc = rawRefl.rgb;
           if (reflAlpha > 0.415 && reflAlpha < 0.555) {
-            // Boost hero & warhorse reflection so silhouettes read vividly on dark obsidian mirror
-            rc = (rc / (vec3(0.65) + rc)) * 0.72 + vec3(0.030, 0.046, 0.068);
+            // Crisp rider/steed silhouette contrast in reflection
+            rc = (rc / (vec3(0.75) + rc)) * 0.64 + vec3(0.022, 0.038, 0.062);
           } else if (reflAlpha < 0.03) {
-            // Sky / Cratered Moon / Clouds / Falling 'o' Glyphs: preserve lunar maria contrast & shimmering mist
-            rc = rc * 1.15;
+            // Restrained silver-blue sky / Moon reflection without blowing out into chrome silver blobs
+            rc = (rc / (vec3(0.45) + rc)) * 0.74;
             reflSkyMask = 1.0;
           } else {
-            // World foliage, cliffs, rocks, boulders, lanterns & architecture: keep green moss/tree/rock detail clearly legible!
-            rc = (rc / (vec3(0.32) + rc)) * 0.54;
+            // Cliff, rock & foliage mirror response
+            rc = (rc / (vec3(0.38) + rc)) * 0.48;
           }
           reflCol = rc * uReflStrength;
           reflPeak = max(reflCol.r, max(reflCol.g, reflCol.b));
         }
 
-        // 7. Schlick Fresnel Reflectance + Specular Moonlight Highlights
-        vec3 N = normalize(vec3(-normGrad.x * (1.0 - uRoughness * 0.35), 1.0, -normGrad.y * (1.0 - uRoughness * 0.35)));
+        // 7. Schlick Fresnel Reflectance + Restrained Moonlight Specular Highlights
+        float roughScale = 1.0 - clamp(uRoughness, 0.0, 0.9) * 0.55;
+        vec3 N = normalize(vec3(-normGrad.x * 0.42 * roughScale, 1.0, -normGrad.y * 0.42 * roughScale));
         vec3 V = normalize(uCamPos - vW);
         float cosTheta = clamp(dot(N, V), 0.0, 1.0);
-        float fresnel = mix(0.09, 0.94, pow(1.0 - cosTheta, 3.2));
-        float reflMix = clamp(mix(0.46, 0.96, pow(1.0 - cosTheta, 1.8)), 0.0, 0.96);
-        if (reflAlpha > 0.415 && reflAlpha < 0.555) reflMix = max(reflMix, 0.90);
-        if (reflPeak > 0.035) reflMix = max(reflMix, 0.88);
+        float fresnel = mix(0.07, 0.82, pow(1.0 - cosTheta, 3.6));
+        float reflMix = clamp(mix(0.24, 0.82, pow(1.0 - cosTheta, 2.4)), 0.0, 0.84);
+        if (reflAlpha > 0.415 && reflAlpha < 0.555) reflMix = max(reflMix, 0.86);
+        if (reflPeak > 0.04) reflMix = max(reflMix, 0.74);
 
         vec3 H = normalize(normalize(uMoonDir) + V);
         vec3 Rdir = reflect(-V, N);
-        float moonSpec = max(pow(max(dot(N, H), 0.0), 160.0), pow(max(dot(Rdir, normalize(uMoonDir)), 0.0), 120.0));
-        vec3 plLight = pointLights(vW, N, 0.3) * (0.04 + 0.08 * fresnel);
+        float specPow = mix(220.0, 48.0, clamp(uRoughness * 1.4, 0.0, 1.0));
+        float moonSpec = max(pow(max(dot(N, H), 0.0), specPow), pow(max(dot(Rdir, normalize(uMoonDir)), 0.0), specPow * 0.8)) * (0.28 * (1.0 - clamp(uRoughness, 0.0, 0.8) * 0.55));
+        vec3 plLight = pointLights(vW, N, 0.3) * (0.04 + 0.07 * fresnel);
 
-        // Dark charcoal-navy water base + crisp reflected sky/rocks/foliage/hero/Moon + refraction depth
-        vec3 darkPool = vec3(0.0016, 0.0036, 0.0068);
+        // Deep dark navy-blue water base so silver/blue ASCII surface glyphs and mirrored objects read distinctly
+        vec3 darkPool = vec3(0.0014, 0.0040, 0.0092);
         vec3 baseWater = uReflOn > 0.5 && uReflEnable > 0.5
-          ? mix(mix(darkPool, refractCol * 0.72, 0.50), reflCol, reflMix * (1.0 - 0.32 * totalFoam))
-          : mix(darkPool, refractCol + vec3(0.005, 0.011, 0.022) * (0.45 + 0.40 * capWave), 0.48);
+          ? mix(mix(darkPool, refractCol * 0.68, 0.46), reflCol, reflMix * (1.0 - 0.36 * totalFoam))
+          : mix(darkPool, refractCol + vec3(0.005, 0.012, 0.024) * (0.42 + 0.35 * capWave), 0.46);
 
-        // 8. Reference-Accurate Hybrid ASCII Reflections + Moving Circular Surface Glyphs ('o', 'O', '°', '~')
-        // Horizontal ASCII scanlines across reflected Moon, waterfall, cliffs, vegetation, player & horse,
-        // sheared sideways when dynamic wave ripples propagate through them!
-        vec2 reflScanPos = vec2(staticPos.x + normGrad.x * 2.2, staticPos.y * 1.12 + normGrad.y * 1.8);
+        // 8. Reference-Accurate Hybrid ASCII Reflections + Moving Circular 'o' Surface Glyphs
+        vec2 reflScanPos = vec2(staticPos.x + normGrad.x * 1.15, staticPos.y * 1.06 + normGrad.y * 0.95);
         vec2 reflCell = floor(reflScanPos);
         vec2 reflLocal = fract(reflScanPos);
         float reflLuma = dot(reflCol, vec3(0.2126, 0.7152, 0.0722));
         float calmJitter = hash12(reflCell * 1.17);
-        float reflIntensity = smoothstep(0.014, 0.18, reflLuma);
-        float simGradMag = length(simGrad);
-        float activeWaveCrest = smoothstep(0.32, 0.84, simGradMag * 0.88 + max(simH, 0.0) * 1.55);
-        float plungeZoneFoam = smoothstep(0.28, 0.86, totalFoam);
-        float sLevel = clamp(reflIntensity * 0.96 + ringCrest * 0.42 + plungeZoneFoam * 0.62, 0.0, 1.0);
+        float reflIntensity = smoothstep(0.018, 0.22, reflLuma);
+        float simGradMag = length(simGrad) * clamp(uRippleAmp, 0.1, 2.5);
+        float activeWaveCrest = smoothstep(0.26, 0.78, simGradMag * 0.85 + max(simH, 0.0) * 1.45);
+        float plungeZoneFoam = smoothstep(0.26, 0.84, totalFoam);
+        float sLevel = clamp(reflIntensity * 0.90 + ringCrest * 0.44 + plungeZoneFoam * 0.60, 0.0, 1.0);
         float sGlyph = pickSurfGlyph(clamp(sLevel + (calmJitter - 0.5) * 0.14, 0.0, 1.0));
         float staticMask = smoothstep(0.18, 0.54, glyphGrad(sGlyph, reflLocal, dFdx(reflScanPos), dFdy(reflScanPos)));
         float staticVis = smoothstep(0.06, 0.34, sLevel);
 
-        // Drifting small circular ASCII characters ('o', '°', 'O', '~', ':') across BOTH river & pool surface!
+        // Drifting small circular ASCII characters ('o', '°', 'O', '~', ':') across BOTH river & calm/turbulent pond zones
         float cellRand = hash12(cell * 1.37);
         vec2 streamNoiseP = (cell * cellSize) * vec2(0.95, 0.62);
         float clusterA = waveNoise(streamNoiseP + vec2(0.0, 1.4));
         float clusterB = waveNoise(streamNoiseP * 2.5 - vec2(2.3, 0.9));
-        float riverCluster = clamp(clusterA * 0.60 + clusterB * 0.46 + (cellRand - 0.5) * 0.42, 0.0, 1.0);
+        float riverCluster = clamp(clusterA * 0.58 + clusterB * 0.48 + (cellRand - 0.5) * 0.40, 0.0, 1.0);
+        float calmPop = smoothstep(0.38, 0.88, riverCluster) * smoothstep(0.32, 0.98, cellRand);
         float streamBands = uIsStream > 0.5
-          ? smoothstep(0.42, 0.90, riverCluster) * 0.94
-          : smoothstep(0.58, 0.94, riverCluster) * (0.46 - 0.18 * reflIntensity);
+          ? smoothstep(0.36, 0.88, riverCluster) * 0.96
+          : calmPop * (0.58 - 0.22 * reflIntensity);
         float flowEnergy = clamp(
-          streamBands + plungeZoneFoam * 0.92 + ringCrest * 0.88 + activeWaveCrest * 0.72 + moonSpec * 0.42,
+          streamBands + plungeZoneFoam * 0.90 + ringCrest * 0.85 + activeWaveCrest * 0.74 + moonSpec * 0.30,
           0.0, 1.0
         );
-        // Natural glyph size variation inside pool/stream cells so tiny & medium circular 'o' droplets coexist
-        float subSizeScale = 0.76 + 0.48 * hash12(cell + vec2(9.1, 4.7));
+        // Natural droplet size diversity inside water cells + restrained silver-white/ice-blue circular highlights
+        float subSizeScale = 0.72 + 0.48 * hash12(cell + vec2(9.1, 4.7));
         vec2 scaledLocal = clamp((local - 0.5) / subSizeScale + 0.5, 0.02, 0.98);
         float rGlyph = pickStreamGlyph(flowEnergy);
         float flowMask = smoothstep(0.18, 0.54, glyphGrad(rGlyph, scaledLocal, dx / subSizeScale, dy / subSizeScale));
 
-        // Concentric ripple wave-ring accents strictly along expanding horse/player/rain/waterfall wavefronts
-        float ringSignal = clamp(ringCrest * 1.45 + activeWaveCrest * 0.96 + plungeZoneFoam * 0.48, 0.0, 1.0);
+        // Fragmented circular/ripple glyphs strictly along expanding wavefront rings
+        float ringSignal = clamp(ringCrest * 1.40 + activeWaveCrest * 0.92 + plungeZoneFoam * 0.45, 0.0, 1.0);
         float wGlyph = pickWaveGlyph(ringSignal);
         float ringMask = smoothstep(0.18, 0.54, glyphGrad(wGlyph, local, dx, dy));
 
-        // Subtle scanline striping inside reflected imagery (keeps mirrored horizon & silhouettes recognizably ASCII)
-        float scanRow = 0.74 + 0.26 * sin(reflLocal.y * 6.28318);
-        vec3 darkGap = mix(darkPool, baseWater * 0.56, 0.46);
-        vec3 litGlyph = mix(reflCol * 1.18, vec3(0.045, 0.088, 0.138), 0.12) * scanRow * (reflSkyMask > 0.5 ? 1.15 : 1.0);
-        vec3 reflAscii = mix(darkGap, litGlyph, clamp(max(staticMask * staticVis, reflIntensity * 0.42), 0.0, 1.0));
+        // Clean horizontal ASCII scanlines through reflected scenery (no blown-out chrome wash)
+        float scanRow = 0.78 + 0.22 * sin(reflLocal.y * 6.28318);
+        vec3 darkGap = mix(darkPool, baseWater * 0.62, 0.44);
+        vec3 litGlyph = mix(reflCol, vec3(0.038, 0.082, 0.140), 0.14) * scanRow * (reflSkyMask > 0.5 ? 1.05 : 1.0);
+        vec3 reflAscii = mix(darkGap, litGlyph, clamp(max(staticMask * staticVis, reflIntensity * 0.36), 0.0, 1.0));
 
-        // Crisp silver-blue & seafoam circular surface glyphs over reflections and eddies
-        vec3 streamInk = mix(vec3(0.055, 0.115, 0.185), vec3(0.28, 0.38, 0.52), smoothstep(0.35, 0.92, flowEnergy));
-        vec3 colAscii = mix(reflAscii, streamInk, flowMask * smoothstep(0.32, 0.86, flowEnergy) * (0.58 + 0.42 * cellRand));
-        colAscii = mix(colAscii, vec3(0.24, 0.36, 0.48), ringMask * smoothstep(0.30, 0.80, ringSignal) * 0.92);
-        colAscii += uMoonColor * moonSpec * (0.08 + 0.24 * max(staticMask, flowMask)) + plLight;
+        // Subtle cool-navy & restrained silver-white circular 'o' droplets across pool surface & eddies
+        vec3 streamInk = mix(vec3(0.052, 0.112, 0.195), vec3(0.24, 0.34, 0.46), smoothstep(0.42, 0.94, flowEnergy));
+        vec3 colAscii = mix(reflAscii, streamInk, flowMask * smoothstep(0.24, 0.82, flowEnergy) * (0.55 + 0.45 * cellRand));
+        colAscii = mix(colAscii, vec3(0.22, 0.34, 0.46), ringMask * smoothstep(0.32, 0.82, ringSignal) * 0.88);
+        colAscii += uMoonColor * moonSpec * (0.06 + 0.18 * max(staticMask, flowMask)) + plLight;
 
         vec3 col = mix(baseWater + uMoonColor * moonSpec * 0.35 + plLight, colAscii, clamp(uAsciiWaterAmount, 0.0, 1.0));
 

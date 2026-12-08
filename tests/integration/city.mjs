@@ -432,6 +432,7 @@ async function scenarioData() {
   assert(checked > 50, `${checked} realisations obey the rules (a tell per hit, feints silent, first windup >= ${TUNING.minFirstWindup} s, hits >= ${TUNING.minHitGap} s apart, a red cue >= 0.36 s after a guard cue, the damage caps)`);
   const W = (n, i = 0) => MOVES[n].beats.filter((b) => !b.feint)[i];
   assert(W('stare').tell === TELL.BLUE && W('stare').halGlare === 'stare' && W('stare').selfHit && W('stare').sustain && W('stare').part === 'eyes', 'The Stare: blue, his eyes, a lit beam (selfHit, sustain)');
+  assert(W('lastWord').tell === TELL.BLUE && W('lastWord').halGlare === 'lastWord' && W('lastWord').selfHit && W('lastWord').sustain && MOVES.lastWord.phase === 3, 'Last Word: phase-3 blue beam (selfHit, sustain)');
   assert(W('redGlare').tell === TELL.RED && W('redGlare').halGlare === 'sweep', 'White Glare: red, a sweep');
   assert(MOVES.flyBy.beats.filter((b) => b.halPass === 'go').length === 1 && MOVES.flyBy2.beats.filter((b) => b.halPass === 'go').length === 2 && MOVES.flyBy3.beats.filter((b) => b.halPass === 'go').length === 3 && MOVES.flyBy3.beats.filter((b) => b.halPass === 'go')[2].tell === TELL.RED, 'Fly-By: one pass, two in phase 2, three in phase 3 (the last red)');
   assert(W('throughTower').tell === TELL.RED && MOVES.throughTower.once === 'tower' && W('fallingSky').tell === TELL.BLACK && W('fallingSky').damage === 45, 'Through the Tower (red, a standing top), The Falling Sky (black, 45)');
@@ -627,6 +628,37 @@ async function scenarioGlare() {
     run(G, 4, () => game.mouseGround.set(d.position.x, 0, d.position.z), () => d.mode === 'foot' && !d.glare.busy);
     assert(lamp.hp < lh, `the sweep at ${TUNING.glare.sweep.y} m cuts a lamp post in its strip (${lh.toFixed(2)} → ${lamp.hp.toFixed(2)})`);
     assert(sign.hp === sh, 'a shop sign hung at 3.2 m (out of its strip) is untouched');
+  }
+  // Last Word (phase 3): a perfect parry starts a Beam Clash; winning the lock splits the beam and reels him
+  {
+    const G = build(SEED, true);
+    const { game, input } = G;
+    const d = game.dragon, p = game.player;
+    duel(G, { dist: 7, form: 3 });
+    p.debug.god = true;
+    const step = parryAt(G, 'lastWord', true);
+    d.debug.trigger('lastWord');
+    run(G, 3.5, step, () => d.glare.phase === 'clash');
+    assert(d.glare.phase === 'clash' && p.state === 'lock' && d.glare.stats.clashes === 1,
+      `Last Word perfect parry starts Beam Clash (phase ${d.glare.phase}, hero ${p.state})`);
+    run(G, 3.0, () => {
+      if (p.state === 'lock' && ((game.realTime * 60) | 0) % 3 === 0) input.click(0);
+    }, () => d.mode === 'react' && d.glare.stats.won === 1);
+    assert(d.glare.stats.won === 1 && d.mode === 'react' && d.brain.react?.kind === 'reeling',
+      `winning Last Word Beam Clash splits beam and reels Halcyon (won ${d.glare.stats.won}, react ${d.brain.react?.kind})`);
+  }
+  // Plaza Hydrants: shattering a hydrant starts an active water spout geyser
+  {
+    const G = build(SEED, true);
+    const { game } = G;
+    duel(G, { dist: 6 });
+    const hyd = pieces(G, 'hydrant').find((b) => b.state === 0);
+    assert(!!hyd && game.world.forest.ambience.state.spouts === 0, 'hydrant stands intact with 0 active spouts');
+    const D = game.world.destructibles;
+    D.strike(hyd.x, hyd.z, 0.35, 30, { kind: 'blunt', by: 'player', y: 0.5, src: D.swing() });
+    run(G, 0.3);
+    assert(hyd.state !== 0 && game.world.forest.ambience.state.spouts >= 1,
+      `shattered hydrant activates pressurized water spout (spouts=${game.world.forest.ambience.state.spouts})`);
   }
 }
 

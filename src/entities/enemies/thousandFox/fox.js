@@ -212,7 +212,7 @@ export class ThousandFox extends Duelist {
       if ((def.phase ?? 2) >= 3) C?.burnAll();
       else C?.popAll('phase');
     }
-    if (A.beats.some((b) => b.def.pearl === 'charge' || b.def.pearl === 'drive')) this.pearl.begin(A);
+    if (A.beats.some((b) => b.def.pearl === 'charge' || b.def.pearl === 'drive' || b.def.pearl === 'wheel')) this.pearl.begin(A);
     A.copy = false;
     if (def.copy && this._roll() < perPhase(def.copy, this.phase)) A.copy = true;
     return true;
@@ -408,7 +408,7 @@ export class ThousandFox extends Duelist {
       for (const b of a.beats) {
         if (!b.def.pearl || b.feint || a.t < b.start || a.t >= b.impact) continue;
         const u = (a.t - b.start) / Math.max(0.05, b.impact - b.start);
-        if (b.def.pearl === 'charge' || b.def.pearl === 'drive') this.pearl.charge(b, u, dt);
+        if (b.def.pearl === 'charge' || b.def.pearl === 'drive' || b.def.pearl === 'wheel') this.pearl.charge(b, u, dt);
         else if (b.def.pearl === 'great') {
           const h = this._hs[0];
           this.fx.greatPearl?.(h.x, h.y + 0.6 + 0.9 * u, h.z, u, dt);

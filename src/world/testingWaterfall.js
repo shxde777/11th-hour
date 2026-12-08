@@ -8,14 +8,14 @@ import { createWaterfallSanctuaryController } from '../render/water/waterfallSys
  */
 export const WATERFALL_SPOT = Object.freeze({
   cliffX: 0,
-  cliffZ: -21.2,
-  lipY: 9.2,
-  fallWidth: 6.6,
-  spillZ: -17.6,
+  cliffZ: -21.8,
+  lipY: 11.4,
+  fallWidth: 7.4,
+  spillZ: -17.4,
   pondX: 0,
-  pondZ: -14.2,
-  pondRx: 8.6,
-  pondRz: 6.2,
+  pondZ: -14.0,
+  pondRx: 9.2,
+  pondRz: 6.6,
   waterY: 0.055,
 });
 

@@ -379,15 +379,47 @@ export const SHARED_ASSET_CATEGORIES = Object.freeze([
   { id: 'miniboss', label: 'Mini Bosses' },
   { id: 'road', label: 'Spline Roads' },
   { id: 'spawner', label: 'Checkpoints' },
+  { id: 'custom_3d', label: '3D Engine Objects' },
 ]);
 
+const CUSTOM_ASSET_LIST = [];
+const CUSTOM_ASSETS_BY_ID = Object.create(null);
+const CUSTOM_OBJECT_SPECS = Object.create(null);
+
+export function registerCustomAssetDef(def, objectSpec = null) {
+  if (!def?.id) return null;
+  const idx = CUSTOM_ASSET_LIST.findIndex((a) => a.id === def.id);
+  if (idx >= 0) CUSTOM_ASSET_LIST[idx] = def;
+  else CUSTOM_ASSET_LIST.push(def);
+  CUSTOM_ASSETS_BY_ID[def.id] = def;
+  if (objectSpec) CUSTOM_OBJECT_SPECS[def.id] = objectSpec;
+  return def;
+}
+
+export function unregisterCustomAssetDef(assetId) {
+  const idx = CUSTOM_ASSET_LIST.findIndex((a) => a.id === assetId);
+  if (idx >= 0) CUSTOM_ASSET_LIST.splice(idx, 1);
+  delete CUSTOM_ASSETS_BY_ID[assetId];
+  delete CUSTOM_OBJECT_SPECS[assetId];
+  return idx >= 0;
+}
+
+export function getCustomObjectSpec(assetId) {
+  return CUSTOM_OBJECT_SPECS[assetId] ?? null;
+}
+
+export function listCustomAssetDefs() {
+  return [...CUSTOM_ASSET_LIST];
+}
+
 export function getAssetDef(assetId) {
-  return SHARED_ASSETS_BY_ID[assetId] ?? null;
+  return SHARED_ASSETS_BY_ID[assetId] ?? CUSTOM_ASSETS_BY_ID[assetId] ?? null;
 }
 
 export function listAssets({ category = 'all', region = 'all', query = '', referenceOnly = false } = {}) {
   const q = String(query ?? '').trim().toLowerCase();
-  return SHARED_ASSET_REGISTRY.filter((item) => {
+  const pool = CUSTOM_ASSET_LIST.length ? [...CUSTOM_ASSET_LIST, ...SHARED_ASSET_REGISTRY] : SHARED_ASSET_REGISTRY;
+  return pool.filter((item) => {
     if (referenceOnly && !item.refIndex) return false;
     if (category && category !== 'all' && item.category !== category) return false;
     if (region && region !== 'all' && !item.regions.includes('all') && !item.regions.includes(region)) return false;

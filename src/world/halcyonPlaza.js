@@ -89,6 +89,7 @@ export const CITY = Object.freeze({
   // the light: neon blobs a frame (x quality; LOW = QUALITY.LOW 0.5 gets at most `cap`), the rain
   neon: Object.freeze({ cap: 64, max: 300, size: 0.42, heat: 0.5, screenHeat: 0.62, step: 0.62 }),
   rain: Object.freeze({ rate: 110, life: 0.55 }),
+  hydrant: Object.freeze({ dur: 12, rate: 28 }),
   phase2: Object.freeze({ static: 0.7 }), // s of static on the screens before they stand crimson
   lights: Object.freeze({ intensity: 1.1, radius: 9 }),
 });
@@ -662,7 +663,7 @@ function buildPlaza(U, colliders) {
   breakables.push(...breakableFloor({ slabs: floor, slabGeos, slabMesh, mat: slabMat, rng: mulberry32(CONFIG.seed + 7151), group, earth: [0.07, 0.065, 0.06] }).defs);
   addSlabRims(group, slabMat); // (the dragon print's rims: only under ?dpFloor)
 
-  const ambience = makeCity({ L, opt, neon, screens, cars, group });
+  const ambience = makeCity({ L, opt, neon, screens, cars, spouts: breakables.filter((def) => def.spout), group });
   const S = CONFIG.world.dragonSleep ?? PLAZA.wait;
   return {
     group, treeSpots: [], bare, slabs, nest: { x: S.x, z: S.z }, bonfire: { x: bf.x, z: bf.z },
@@ -703,10 +704,11 @@ function figure(u, v) {
   return hx * hx + hy * hy < 1; // the head
 }
 
-function makeCity({ L, opt, neon, screens, cars }) {
+function makeCity({ L, opt, neon, screens, cars, spouts = [] }) {
   let seed = 0x7f4a7c15;
   const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   const st = { phase: 1, phaseT: 0, hold: 0, flash: 0, rain: 0, beamA: 0, dim: 0, dimWant: 0, dimHold: 0, lights: [], pieces: null, booms: [] };
+  const hydrants = spouts.map((def) => ({ def, piece: null, t: 0, acc: 0 }));
   const fuses = cars.map((def) => ({ def, piece: null, state: 'idle', t: 0, by: 'boss', told: false, flashed: false, quiet: false, wait: 0 }));
   let game = null;
   const moon = [0, 0, 0], amb = [0, 0, 0];
@@ -874,7 +876,7 @@ function makeCity({ L, opt, neon, screens, cars }) {
   const api = {
     /** the light now (the Lab, the tests) */
     get state() {
-      return { phase: st.phase, flash: st.flash, opt, fuses: fuses.map((f) => f.state), booms: st.booms.length };
+      return { phase: st.phase, flash: st.flash, opt, fuses: fuses.map((f) => f.state), booms: st.booms.length, spouts: hydrants.filter((h) => h.piece && h.piece.state !== 0 && h.t < CITY.hydrant.dur).length };
     },
     get fuses() {
       return fuses;
@@ -904,6 +906,11 @@ function makeCity({ L, opt, neon, screens, cars }) {
           f.t = 0;
           f.wait = 0;
           f.told = f.flashed = f.quiet = false;
+        }
+        for (const h of hydrants) {
+          h.piece = null;
+          h.t = 0;
+          h.acc = 0;
         }
         st.booms.length = 0;
         st.pieces = null;
@@ -1087,6 +1094,39 @@ function makeCity({ L, opt, neon, screens, cars }) {
             blob.kind = 'steel';
             F.spawn(blob);
           }
+        }
+      }
+      // ---- shattered hydrants: pressurized water geysers (ASCII column & spray)
+      const H = CITY.hydrant;
+      for (const h of hydrants) {
+        const b = h.piece ?? (h.piece = pieceOf(h.def));
+        if (!b || b.state === 0 || h.t >= H.dur) continue;
+        h.t += dt;
+        if (!fxA) continue;
+        h.acc += dt * H.rate * q;
+        while (h.acc >= 1) {
+          h.acc -= 1;
+          const a = rnd() * TAU, sp = 0.4 + rnd() * 1.6;
+          part.x = b.x + (rnd() - 0.5) * 0.16;
+          part.y = 0.55 + rnd() * 0.25;
+          part.z = b.z + (rnd() - 0.5) * 0.16;
+          part.vx = Math.cos(a) * sp;
+          part.vy = 8.5 + rnd() * 3.8;
+          part.vz = Math.sin(a) * sp;
+          part.life = 0.48 + rnd() * 0.28;
+          part.size = 0.26 + rnd() * 0.16;
+          part.sizeEnd = 0.44;
+          part.glyph = 'o|:~.';
+          part.color = [0.7, 0.88, 1.0];
+          part.colorEnd = [0.35, 0.55, 0.78];
+          part.alpha = 0.75;
+          part.alphaEnd = 0.08;
+          part.drag = 0.6;
+          part.gravity = -14;
+          part.flicker = 0;
+          part.spin = 0;
+          part.rot = 0;
+          fxA.spawn(part);
         }
       }
     },

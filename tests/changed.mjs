@@ -41,7 +41,7 @@ export const RULES = [
   [/^(changes|docs\/(devlog|adr|roadmap))\//, ['changelogcheck']],
   [file('scripts/history.mjs'), ['changelogcheck', 'servecheck']],
   [/^(scripts\/serve|tests\/servecheck)\.mjs$/, ['servecheck']],
-  [/^(docs|\.claude|\.github|scripts)\//, []],
+  [/^(docs|\.claude|\.github|scripts|3d-engine-studio)\//, []],
   [/\.md$/, []],
   [/^(LICENSE|CONTRIBUTING\.md|vercel\.json|\.gitignore|\.gitattributes)$/, []],
 
@@ -83,7 +83,7 @@ export const RULES = [
   [dir('src/entities/mount'), ['records', 'waterSystem']],
   [file('src/ui/glyphStudioModal.js'), ['records']],
   [file('src/ui/testingPanel.js'), ['records']],
-  [/^src\/ui\/(worldMapPanel|bonfirePanel|npcDialog|armorStandPanel|brandLogo|asciiBackdrop|sandboxEditor|worldCreatorUi)\.js$/, ['records']],
+  [/^src\/ui\/(worldMapPanel|bonfirePanel|npcDialog|armorStandPanel|brandLogo|asciiBackdrop|sandboxEditor|worldCreatorUi|engine3dMakerModal)\.js$/, ['records']],
   [file('src/entities/player/cinemaEnchantFx.js'), ['records']],
 
   // the wyrm and Cinderwood

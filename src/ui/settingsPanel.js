@@ -1,7 +1,7 @@
 import { CONFIG } from '../core/config.js';
 import { formatCreditsText } from '../game/credits.js';
 import { fpsCapOn, qualityLabel } from '../render/autoQuality.js';
-import { shakeLabel } from '../game/save.js';
+import { introTrackLabel, shakeLabel } from '../game/save.js';
 import { button, el } from './dom.js';
 
 // Settings & Save panel (pause menu -> SETTINGS & SAVE, and title screen -> SETTINGS; ADR-067/179).
@@ -109,18 +109,19 @@ export class SettingsPanel {
       btn.dataset.setting = id;
       el('span', 'n', label, btn);
       if (steppers) {
+        const cfg = typeof steppers === 'object' ? steppers : {};
         const wrap = el('span', 'ab-vol-ctrl', null, btn);
-        const dec = el('span', 'ab-vol-btn', '−', wrap);
+        const dec = el('span', 'ab-vol-btn', cfg.decLabel ?? '−', wrap);
         dec.dataset.volStep = `${id}:-1`;
-        dec.title = 'Decrease volume';
+        dec.title = cfg.decTitle ?? 'Decrease volume';
         dec.addEventListener?.('click', (e) => {
           e?.stopPropagation?.();
           this.stepValue(id, -1);
         });
         const v = el('span', 'v', '', wrap);
-        const inc = el('span', 'ab-vol-btn', '+', wrap);
+        const inc = el('span', 'ab-vol-btn', cfg.incLabel ?? '+', wrap);
         inc.dataset.volStep = `${id}:1`;
-        inc.title = 'Increase volume';
+        inc.title = cfg.incTitle ?? 'Increase volume';
         inc.addEventListener?.('click', (e) => {
           e?.stopPropagation?.();
           this.stepValue(id, 1);
@@ -137,7 +138,13 @@ export class SettingsPanel {
     addRow('musicVol', 'MUSIC VOLUME', () => this._cycleVol('musicVol', 1), 'basic', '', true);
     addRow('sfxVol', 'SFX VOLUME', () => this._cycleVol('sfxVol', 1), 'basic', '', true);
     addRow('inGameMusic', 'IN-GAME MUSIC', () => this.game.flow?.toggleInGameMusic?.(), 'basic');
-    addRow('menuMusic', 'MENU INTRO SONG', () => this.game.flow?.toggleMenuMusic?.(), 'basic');
+    addRow('menuMusic', 'INTRO MUSIC (HOME/TEST)', () => this.game.flow?.toggleMenuMusic?.(), 'basic');
+    addRow('introTrack', 'INTRO SONG', () => this.game.flow?.cycleIntroTrack?.(1), 'basic', '', {
+      decLabel: '‹',
+      incLabel: '›',
+      decTitle: 'Previous intro song',
+      incTitle: 'Next intro song',
+    });
     addRow('quality', 'GRAPHICS QUALITY', () => this.game.flow?.cycleQuality?.(), 'basic');
     addRow('fpsCap', `${CONFIG.fpsCap?.fps ?? 60} FPS CAP`, () => this.game.flow?.toggleFpsCap?.(), 'basic');
     addRow('shakeScale', 'SCREEN SHAKE', () => this._cycleShake(), 'basic');
@@ -252,6 +259,11 @@ export class SettingsPanel {
     }
     if (id === 'menuMusic') {
       g.flow?.toggleMenuMusic?.();
+      this.refresh();
+      return true;
+    }
+    if (id === 'introTrack') {
+      g.flow?.cycleIntroTrack?.(step);
       this.refresh();
       return true;
     }
@@ -453,6 +465,7 @@ export class SettingsPanel {
       sfxVol: `${pct(sVol)}`,
       inGameMusic: (g.settings?.inGameMusic ?? g.audio?.inGameMusic) ? 'ON' : 'OFF',
       menuMusic: (g.settings?.menuMusic ?? g.audio?.menuMusic) !== false ? 'ON' : 'OFF',
+      introTrack: introTrackLabel(g.settings?.introTrack ?? g.audio?.introTrack ?? 0),
       quality: q,
       fpsCap: cap ? 'ON' : 'OFF',
       shakeScale: `< ${shakeLabel(shake)} >`,

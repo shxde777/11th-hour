@@ -364,6 +364,14 @@ export const MOVES = {
     }],
   },
 
+  /** Moon Wheel: a spinning Pearl hurled across the terrace that expands into a dome of cutting wind (red). */
+  moonWheel: {
+    label: 'Moon Wheel', phase: 3, weight: [0, 0, 0.72], cooldown: 15, band: [3, 13], recovery: 0.42, cat: 'ranged', densityAs: 1.0,
+    beats: [
+      { tell: R, windup: 0.72, active: 0.1, damage: 28, knockback: 3.2, knockdown: true, pearl: 'wheel', cast: { kind: 'pearl', wheel: true, selfCue: true }, part: 'palms', close: 0, track: 0.9, cock: 0.82, keys: flingKeys() },
+    ],
+  },
+
   /** Heaven-Devouring Howl (phase 3; beam.js, tuningBeam.js): he leaves for the rim (a feint), then ONE
    *  red beat whose windup is the summoning (both palms on the paving, the Nine-Tailed Fox rising behind
    *  him, the darkness of a charged blow) and the dark sun gathering at its jaws; the line is fixed at the

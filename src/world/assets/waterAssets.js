@@ -318,22 +318,30 @@ export function buildWaterAssetById(assetId, rng, U, { scale = 1, custom = {} } 
 
   const waterY = defs.waterY ?? 0.055;
   const addWetBoulder = (bx, by, bz, s, sy = 1.0, wet = 0.78, colR = 0) => {
-    // Faceted geological boulder with sheared cliff faces instead of rounded blobs
-    const b = prep(new THREE.IcosahedronGeometry(s * 0.92, 1));
+    // Quantized angular fractured slate/basalt boulder with crisp geological facets (never rounded balls)
+    const b = prep(new THREE.IcosahedronGeometry(s * 0.94, 1));
     const pa = b.attributes.position;
     for (let i = 0; i < pa.count; i++) {
       const vx = pa.getX(i), vy = pa.getY(i), vz = pa.getZ(i);
-      const strata = 0.86 + 0.24 * Math.sin(vy * 3.1 + vx * 1.4) + 0.16 * Math.cos(vz * 2.7 - vx * 1.9);
-      pa.setXYZ(i, vx * strata, (vy > 0 ? vy * 0.78 : vy * 0.55) * strata, vz * strata);
+      const qy = Math.round(vy * 3.8) / 3.8;
+      const planeCut = Math.sin(vx * 2.3 + vz * 1.9 + qy * 2.1);
+      const strata = 0.80 + 0.24 * Math.sign(planeCut) * Math.pow(Math.abs(planeCut), 0.65) + 0.12 * Math.cos(vz * 3.2 - vx * 2.6);
+      pa.setXYZ(
+        i,
+        Math.round(vx * strata * 16) / 16,
+        Math.round((vy > 0 ? vy * 0.76 : vy * 0.48) * strata * 16) / 16,
+        Math.round(vz * strata * 16) / 16,
+      );
     }
+    if (b.index) b.toNonIndexed();
     b.computeVertexNormals();
-    b.scale(1.12, sy, 1.05);
+    b.scale(1.16, sy, 1.08);
     b.rotateY(rng() * TAU);
     b.translate(bx, by, bz);
     carve(b, {
-      col: mul(STONE, 0.88 - wet * 0.44),
-      ao: 0.45 + (1 - wet) * 0.32,
-      moss: (_px, _py, _pz, _nx, ny) => (wet > 0.45 ? (ny > 0.25 ? 0.65 : 0.22) : 0.16),
+      col: mul(STONE, 0.84 - wet * 0.46),
+      ao: 0.42 + (1 - wet) * 0.34,
+      moss: (_px, _py, _pz, _nx, ny) => (wet > 0.40 ? (ny > 0.28 ? 0.68 : 0.18) : 0.14),
     });
     stones.push(b);
     if (colR > 0) colliders.push({ x: bx, z: bz, r: colR, kind: 'stone' });
@@ -349,7 +357,8 @@ export function buildWaterAssetById(assetId, rng, U, { scale = 1, custom = {} } 
       spillZ,
       flowDir: [0, 1],
       flowSpeed: defs.flowSpeed ?? 1.0,
-      distortionScale: 1.0,
+      distortionScale: isStream ? 0.52 : 0.38,
+      roughness: isStream ? 0.24 : 0.18,
       isStream,
     });
     const m = new THREE.Mesh(geo, mat);
@@ -369,7 +378,7 @@ export function buildWaterAssetById(assetId, rng, U, { scale = 1, custom = {} } 
   };
 
   const addCascade = (cx, lipY, zLip, zBase, w, obstacles = []) => {
-    const fMat = createWaterfallFlowMaterial(U, { layerBias: 1.05 });
+    const fMat = createWaterfallFlowMaterial(U, { layerBias: 0.22 });
     const fGeo = buildCurvedWaterfallGeometry({
       x: cx, zLip, zBase, yBottom: waterY - 0.02, yTop: lipY, width: w, cols: 16, rows: 18,
     });
@@ -379,21 +388,34 @@ export function buildWaterAssetById(assetId, rng, U, { scale = 1, custom = {} } 
     customMeshes.push(fMesh);
     disposables.push(fGeo, fMat);
 
-    // Local self-contained GPU-instanced falling 'o' glyph particle stream (capped cleanly for Sandbox/Creator)
-    const pSys = new WaterAsciiGlyphSystem(U, { max: 900, gravity: -9.8, waterY, obstacles });
-    pSys.densityScale = defs.particleDensity ?? 1.0;
+    // Visible upper feed channel flowing into the waterfall lip
+    const srcGeo = new THREE.PlaneGeometry(w * 0.86, 1.7, 6, 8);
+    srcGeo.rotateX(-Math.PI * 0.5);
+    srcGeo.translate(cx, lipY + 0.04, zLip - 0.85);
+    const srcMesh = new THREE.Mesh(srcGeo, fMat);
+    srcMesh.name = `${assetId}_upper_source`;
+    srcMesh.frustumCulled = false;
+    customMeshes.push(srcMesh);
+    disposables.push(srcGeo);
+
+    // Local self-contained GPU-instanced falling 'o' glyph particle stream + splash cauldron
+    const pSys = new WaterAsciiGlyphSystem(U, { max: 1100, gravity: -11.4, waterY, obstacles });
+    pSys.densityScale = defs.particleDensity ?? 1.25;
     pSys.mesh.position.set(0, 0, 0);
     customMeshes.push(pSys.mesh);
     disposables.push(pSys);
     let acc = 0;
-    for (let s = 0; s < 4; s++) {
-      pSys.emitCascadeStream(cx, lipY - 0.1, zLip + 0.25, w * 0.85, 1, { count: 22, heightSpan: (lipY - waterY) * 0.88 });
+    for (let s = 0; s < 5; s++) {
+      pSys.emitCascadeStream(cx, lipY - 0.06, zLip + 0.16, w * 0.88, 1, { count: 24, heightSpan: (lipY - waterY) * 0.90 });
     }
     updaters.push((dt, t) => {
-      acc += dt * 18 * (defs.particleDensity ?? 1.0);
+      acc += dt * 22 * (defs.particleDensity ?? 1.25);
       while (acc >= 1) {
         acc -= 1;
-        pSys.emitCascadeStream(cx, lipY - 0.1, zLip + 0.25, w * 0.82, 1, { count: 3 });
+        pSys.emitCascadeStream(cx, lipY - 0.06, zLip + 0.16, w * 0.86, 1, { count: 4 });
+        if ((acc * 10 | 0) % 2 === 0) {
+          pSys.emitSplash(cx + (Math.random() - 0.5) * w * 0.6, waterY + 0.06, zBase + 0.12, 2);
+        }
       }
       pSys.update(dt, t);
     });

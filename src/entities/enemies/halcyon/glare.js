@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CONFIG } from '../../../core/config.js';
 import { clamp, wrapAngle, turnToward } from '../../../core/math.js';
 import { TELL, RESULT, DEFENSE, GUARD, facingDelta } from '../../../combat/rules.js';
 import { perPhase } from '../duelist/realise.js';
@@ -37,12 +38,13 @@ export class Glare {
     this.d = d;
     this.game = d.game;
     this.B = { on: false, phase: 'off' };
-    this.stats = { beams: 0, first: 0, ticks: 0, blocked: 0, parried: 0, returned: 0, hits: 0, covered: 0 };
+    this.stats = { beams: 0, first: 0, ticks: 0, blocked: 0, parried: 0, returned: 0, clashes: 0, won: 0, lost: 0, hits: 0, covered: 0 };
     this._wo = { kind: 'blast', by: 'boss', dx: 0, dz: 0, y: 1.2, ya: 1.2, yb: 1.2, src: -1, scar: true };
     this._to = { kind: 'blast', by: 'boss', dx: 0, dz: 0, src: -1, scar: true, mark: 'beam', hot: true, len: NaN }; // (its trench: scars.mark `beam`, a station's stretch)
     this._fire = { kind: 'blast', by: 'boss', y: 1, src: -1 };
     this._stations = new Set();
     this._blockEvt = -Infinity;
+    this._reel = 0;
     this.statueDone = false;
     this.first = true;
   }
@@ -55,6 +57,7 @@ export class Glare {
     this.B.on = false;
     this.B.phase = 'off';
     this._stations.clear();
+    this._reel = 0;
     this.statueDone = false;
     this.first = true;
   }
@@ -80,9 +83,9 @@ export class Glare {
     return out.set(p.x + Math.sin(this.d.yaw) * 0.2, p.y + 2.1, p.z + Math.cos(this.d.yaw) * 0.2);
   }
 
-  /** A beam move may start (not while one is lit). */
+  /** A beam move may start (not while one is lit or held in clash). */
   begin() {
-    return !(this.B.on && this.B.phase === 'lit');
+    return !(this.B.on && (this.B.phase === 'lit' || this.B.phase === 'clash'));
   }
 
   // ---------------------------------------------------------------- the windup
@@ -94,7 +97,7 @@ export class Glare {
     if (u < 1) {
       d.eyesK = Math.max(d.eyesK ?? 0, clamp(u * 1.15, 0, 1));
       const fix = C.fix ?? 0.76;
-      if (kind === 'stare') {
+      if (kind === 'stare' || kind === 'lastWord') {
         if (!b._fixed && s) {
           d.yaw = turnToward(d.yaw, s.ang, perPhase(d.T.move.trackTurn, d.phase) * Math.max(dt, 1e-4));
           if (u >= fix) {
@@ -213,13 +216,13 @@ export class Glare {
   /** The beat's impact: the stare is lit now (the sweep and the foot were lit at the cue). */
   onImpact(b, s, a) {
     const kind = b.def.halGlare, d = this.d;
-    if (kind === 'stare') {
+    if (kind === 'stare' || kind === 'lastWord') {
       if (!b._fixed) {
         b._yaw = d.yaw;
         b._tx = d.position.x + Math.sin(d.yaw) * 6;
         b._tz = d.position.z + Math.cos(d.yaw) * 6;
       }
-      this._light(b, a, 'stare');
+      this._light(b, a, kind);
       const B = this.B;
       B.ang = b._yaw;
       B.tx = b._tx;
@@ -227,8 +230,8 @@ export class Glare {
       B.hitFrom = b.impact;
       d.yaw = b._yaw;
       this.eyePoint(_v);
-      d.fx.muzzle?.(_v.x, _v.y, _v.z, Math.sin(B.ang), Math.cos(B.ang), 0.8, 2);
-      this.game.shake?.(0.15);
+      d.fx.muzzle?.(_v.x, _v.y, _v.z, Math.sin(B.ang), Math.cos(B.ang), kind === 'lastWord' ? 1.1 : 0.8, 2);
+      this.game.shake?.(kind === 'lastWord' ? 0.24 : 0.15);
     } else if (kind === 'sweep' && !this.B.on) {
       // (no cue reached: lit now, crossing at once)
       b._bear = d.yaw;
@@ -244,10 +247,12 @@ export class Glare {
   frame(dt) {
     const d = this.d;
     d.eyesK = Math.max(0, (d.eyesK ?? 0) - dt * 2.5);
+    this._holdReel(dt);
     const B = this.B;
     if (!B.on) return;
     try {
       if (B.phase === 'lit') this._lit(dt);
+      else if (B.phase === 'clash') this._clash(dt);
       else this._fade(dt);
     } catch (err) {
       console.error('[halcyon] glare frame failed', err);
@@ -268,7 +273,7 @@ export class Glare {
     const now = d.brain.act?.t ?? 0;
     const eye = this.eyePoint(_v);
     let ox = eye.x, oy = eye.y, oz = eye.z, ex, ey, ez, gx, gz, len, y1;
-    if (B.kind === 'stare') {
+    if (B.kind === 'stare' || B.kind === 'lastWord') {
       // the line from his eyes through the hero's spot (fixed), down to the floor or `len`; deflected aside by a parry
       const ang = B.ang + B.deflect;
       const dx = Math.sin(ang), dz = Math.cos(ang);
@@ -355,10 +360,11 @@ export class Glare {
     }
     // drawn: a short white peak, then the held beam
     const L = d.T.beam.look, k = B.t < L.peak ? 1 : L.held;
-    d.fx.beam?.(ox, oy, oz, ex, ey, ez, B.kind === 'high' ? 1.0 : 0.7, k, dt, 2);
-    d.fx.beamSplash?.(ex, Math.max(0.4, ey), ez, k * 0.7, dt, 2);
-    if (B.t >= B.lit) this._toFade();
-  }
+      const w = B.kind === 'lastWord' ? C.w : B.kind === 'high' ? 1.0 : 0.7;
+      d.fx.beam?.(ox, oy, oz, ex, ey, ez, w, k, dt, 2);
+      d.fx.beamSplash?.(ex, Math.max(0.4, ey), ez, k * 0.7, dt, 2);
+      if (B.t >= B.lit) this._toFade();
+    }
 
   /** The line's length to the first cover on it (the cover takes the cut). */
   _cover(ox, oz, dx, dz, len, w) {
@@ -380,7 +386,7 @@ export class Glare {
       const from = B.kind === 'sweep' ? C.safe : 0.3;
       inside = along >= from && along <= len + pr && Math.abs(across) <= (C.w ?? 1) / 2 + pr;
     }
-    if (B.kind === 'stare') {
+    if (B.kind === 'stare' || B.kind === 'lastWord') {
       if (!B.first && B.t <= this.T.active + 0.05) {
         if (inside) {
           B.first = true;
@@ -412,8 +418,10 @@ export class Glare {
       from: { x: B.ox, z: B.oz }, projectile: true, parryable: true, blockable: true, flare: true, parryPosture: 0,
     });
     if (r === RESULT.PARRIED) {
-      if (p.deflect?.perfect) this._returned(p);
-      else {
+      if (p.deflect?.perfect) {
+        if (B.kind === 'lastWord' && this._startClash(p)) return;
+        this._returned(p);
+      } else {
         // the beam turns off the blade and rakes the set beside the hero (it never touches him again)
         this.stats.parried++;
         B.deflect = (Math.random() < 0.5 ? -1 : 1) * 0.55;
@@ -423,6 +431,96 @@ export class Glare {
       }
     } else if (r === RESULT.BLOCKED) {
       this.stats.blocked++;
+    }
+  }
+
+  /** Last Word perfect parry: lock blades against his crimson gaze in a ranged Beam Clash. */
+  _startClash(p) {
+    const d = this.d, B = this.B, K = this.T.clash;
+    const dist = Math.hypot(p.position.x - d.position.x, p.position.z - d.position.z);
+    const fov = ((Number.isFinite(this.game.camera?.fov) ? this.game.camera.fov : CONFIG.camera.fov) * Math.PI) / 360;
+    const zoom = -clamp((dist + K.margin * 2) * 0.45 / Math.max(0.2, Math.tan(fov)), 5, 16);
+    const ok = d.brain.startLock?.({ start: K.start, push: K.push, decay: K.decay, dur: K.dur, hold: K.hold, dist, camera: { zoom, weight: 1 } });
+    if (!ok) return false;
+    B.phase = 'clash';
+    B.clashT = 0;
+    this.stats.clashes++;
+    this.game.shake?.(0.5);
+    return true;
+  }
+
+  _clash(dt) {
+    const d = this.d, B = this.B, p = this.game.player, L = p?.bladeLock;
+    if (!p || !L || p.state !== 'lock') {
+      this._toFade();
+      return;
+    }
+    B.clashT += dt;
+    const eye = this.eyePoint(_v);
+    B.ox = eye.x; B.oy = eye.y; B.oz = eye.z;
+    const ang = Math.atan2(p.position.x - d.position.x, p.position.z - d.position.z);
+    d.yaw = ang;
+    B.dx = Math.sin(ang); B.dz = Math.cos(ang);
+    const c = p.getChestPos?.(_w, true) ?? _w.set(p.position.x, 1.2, p.position.z);
+    const cx = c.x - B.dx * 0.55, cy = clamp(fin(c.y, 1.2), 0.9, 1.6), cz = c.z - B.dz * 0.55;
+    B.cx = cx; B.cy = cy; B.cz = cz;
+    const L0 = d.T.beam.look;
+    d.fx.beam?.(B.ox, B.oy, B.oz, cx, cy, cz, B.C.w, L0.held, dt, 2);
+    d.fx.beamClash?.(cx, cy, cz, B.dx, B.dz, clamp(fin(L.meter, 0.5), 0, 1), dt, 2);
+    if (this.game.cameraRig?.keep) {
+      this.game.cameraRig.keep(d.position.x, 1.2, d.position.z, 1.6, true);
+      this.game.cameraRig.keep(p.position.x, 1.0, p.position.z, 1.6, true);
+    }
+    if (B.clashT > this.T.clash.dur + 2) this._toFade();
+  }
+
+  /** Resolve a Beam Clash started by Last Word (won = beam splits, he reels; lost = surged blast). */
+  lockEnd(won) {
+    const d = this.d, B = this.B, K = this.T.clash;
+    if (!B.on || B.phase !== 'clash') return false;
+    if (d.mode === 'dying' || d.mode === 'dead') {
+      this._toFade();
+      return true;
+    }
+    if (won) {
+      this.stats.won++;
+      d.fx.beamSplit?.(fin(B.cx, d.position.x), fin(B.cy, 1.2), fin(B.cz, d.position.z), B.dx, B.dz, 10, 2);
+      B.phase = 'split';
+      B.fadeT = 0;
+      d.addPosture((d.T.lock?.posture ?? 110) * K.posture);
+      d.hitstop?.(0.1, 0.05);
+      d._cinematic?.('bladeLock');
+      this.game.shake?.(0.6);
+      if (!d.broken && d.mode !== 'broken') {
+        d.emit?.('dragon:stagger');
+        if (d.brain.startReact('reeling')) this._reel = K.reel;
+      }
+      return true;
+    }
+    this.stats.lost++;
+    B.phase = 'surge';
+    B.fadeT = 0;
+    d.hitPlayer({
+      damage: K.lose.damage, knockback: K.lose.knockback, knockdown: true, kind: 'beam', tell: TELL.RED, attack: B.attack,
+      from: { x: B.ox, z: B.oz }, projectile: true, parryable: false, blockable: false, extra: { perfect: false },
+    });
+    this.game.shake?.(0.5);
+    d.brain._toFoot?.(0.5);
+    return true;
+  }
+
+  _holdReel(dt) {
+    if (!(this._reel > 0)) return;
+    const br = this.d.brain, R = br.react;
+    if (this.d.mode !== 'react' || R?.kind !== 'reeling') {
+      this._reel = 0;
+      return;
+    }
+    this._reel -= dt;
+    if (this._reel > 0.5 && R.clip) {
+      const hold = Math.min(0.9, R.clip.dur - 0.1);
+      if (R.t > hold) R.t = hold;
+      if (br.clipT > hold) br.clipT = hold;
     }
   }
 

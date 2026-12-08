@@ -17,6 +17,7 @@ import { STORY_NPCS } from '../entities/npc/npcs.js';
 import { button, el } from './dom.js';
 import { SandboxEditorUi } from './sandboxEditor.js';
 import { WorldCreatorUi } from './worldCreatorUi.js';
+import { Engine3dMakerModal } from './engine3dMakerModal.js';
 
 const WEATHER_MODES = Object.freeze([
   ['auto', 'AUTO'],
@@ -55,7 +56,7 @@ export class TestingPanel {
     this._weaponCat = 'all';
     this._lookCat = 'all';
     this._workspace = 'combat'; // 'combat' | 'studio'
-    this._buttons = { weather: [], ai: [], foeLevel: [], bosses: [], weapons: [], looks: [], techs: [], speed: [], profiles: [], charStyles: [], camPresets: [], reflections: [], waterToggles: [], waterDebugs: [], enchants: [], spells: [], weaponCats: [], lookCats: [], workspaceTabs: [], samuraiBtns: [], samuraiVfxToggles: [], windPresets: [], lightPresets: [] };
+    this._buttons = { weather: [], ai: [], foeLevel: [], bosses: [], weapons: [], looks: [], techs: [], speed: [], profiles: [], charStyles: [], camPresets: [], reflections: [], waterToggles: [], waterDebugs: [], circularModes: [], enchants: [], spells: [], weaponCats: [], lookCats: [], workspaceTabs: [], samuraiBtns: [], samuraiVfxToggles: [], windPresets: [], lightPresets: [] };
 
     this.toggleBtn = button(parent, 'ab-sbx-toggle ab-play', () => {
       this.toggle();
@@ -105,21 +106,59 @@ export class TestingPanel {
     this._buildAssistsSection();
     this.body = this.bodyOrig;
 
+    this.engine3dUi = !game?.level?.isCinemaWorld
+      ? new Engine3dMakerModal(game, parent, {
+          onPlaceTesting: (spec) => {
+            const sbx = game?.dragon?.getOrCreateSandbox?.();
+            if (sbx && spec?.id) {
+              sbx.spawnAsset(spec.id);
+              this.toggle(true);
+              this.setWorkspace('studio');
+              if (this.studioUi) {
+                this.studioUi.selectedAssetId = spec.id;
+                this.studioUi.refresh();
+              }
+            }
+          },
+          onPlaceCreator: (spec) => {
+            if (this.creatorUi && spec?.id) {
+              this.close();
+              if (!this.creatorUi.on) this.creatorUi.open('original_grass');
+              this.creatorUi.selectedPaletteAsset = spec.id;
+              this.creatorUi.assetCat = 'custom_3d';
+              if (this.creatorUi.catSel) this.creatorUi.catSel.value = 'custom_3d';
+              this.creatorUi.refresh();
+            }
+          },
+        })
+      : null;
+
     this.creatorUi = !game?.level?.isCinemaWorld
       ? new WorldCreatorUi(game, parent, {
           onExit: () => {
             this.toggle(true);
             this.setWorkspace('studio');
           },
+          onOpenEngine3d: () => {
+            this.engine3dUi?.open?.();
+          },
         })
       : null;
 
-    this.studioUi = new SandboxEditorUi(game, this._studioWrap, () => {
-      if (this.creatorUi) {
+    this.studioUi = new SandboxEditorUi(
+      game,
+      this._studioWrap,
+      () => {
+        if (this.creatorUi) {
+          this.close();
+          this.creatorUi.open('original_grass');
+        }
+      },
+      () => {
         this.close();
-        this.creatorUi.open('original_grass');
+        this.engine3dUi?.open?.();
       }
-    });
+    );
 
     this._onKey = (e) => {
       if (e.code !== 'KeyT' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -562,6 +601,19 @@ export class TestingPanel {
       this._buttons.waterDebugs.push([did, b]);
     }
 
+    el('div', 'ab-sbx-sub', "CIRCULAR 'o' GLYPH MODE", sec);
+    const gRow = el('div', 'ab-sbx-grid cols3', null, sec);
+    for (const [gid, label] of [['balanced', "BALANCED 'o'"], ['pure', "PURE 'o'/'°'"], ['classic', 'CLASSIC MIX']]) {
+      const b = button(gRow, 'ab-sbx-btn', () => {
+        this._waterCtrl()?.setParams?.({ circularGlyphMode: gid }, this.game);
+        b.blur?.();
+        this.refresh();
+      });
+      b.textContent = label;
+      b.dataset.circularMode = gid;
+      this._buttons.circularModes.push([gid, b]);
+    }
+
     el('div', 'ab-sbx-sub', 'WATERFALL, REFLECTION & WEATHER TUNING', sec);
     const sWrap = el('div', 'ab-sbx-sec', null, sec);
     this._waterSliders = [];
@@ -585,17 +637,22 @@ export class TestingPanel {
       this._waterSliders.push([key, label, inp, lbl]);
       row.appendChild(inp);
     };
+    addSlider("ASCII 'o' %", 'particleDensity', 0.2, 2.5, 0.05, 1.35);
+    addSlider('GLYPH SIZE', 'glyphSizeScale', 0.4, 2.0, 0.05, 1.0);
+    addSlider('FALL HEIGHT', 'waterfallHeight', 0.5, 1.6, 0.05, 1.0);
+    addSlider('FALL WIDTH', 'waterfallWidth', 0.5, 1.6, 0.05, 1.0);
     addSlider('FLOW SPD', 'flowSpeed', 0.25, 2.5, 0.05, 1.0);
-    addSlider("ASCII 'o' %", 'particleDensity', 0.1, 2.5, 0.05, 1.0);
     addSlider('TURBULENCE', 'turbulence', 0.1, 2.5, 0.05, 1.0);
-    addSlider('GLYPH SIZE', 'glyphSizeScale', 0.5, 2.0, 0.05, 1.0);
-    addSlider('SUPPORT VOL', 'supportingOpacity', 0.0, 1.0, 0.04, 0.24);
     addSlider('REFL STR', 'reflectionStrength', 0.0, 2.0, 0.05, 1.0);
-    addSlider('RIPPLE DAMP', 'rippleDamping', 0.92, 0.996, 0.002, 0.985);
-    addSlider('DISTORT', 'distortionStrength', 0.1, 2.2, 0.05, 1.0);
+    addSlider('DISTORT', 'distortionStrength', 0.05, 2.0, 0.05, 0.38);
+    addSlider('ROUGHNESS', 'waterRoughness', 0.02, 0.70, 0.02, 0.18);
+    addSlider('RIPPLE AMP', 'rippleAmplitude', 0.1, 2.5, 0.05, 1.0);
+    addSlider('RIPPLE DAMP', 'rippleDamping', 0.92, 0.996, 0.002, 0.986);
     addSlider('FOAM DENS', 'foamDensity', 0.0, 2.0, 0.05, 1.0);
+    addSlider('SPLASH DENS', 'splashDensity', 0.0, 2.5, 0.05, 1.30);
+    addSlider('MIST OPAC', 'mistOpacity', 0.0, 2.0, 0.05, 1.15);
+    addSlider('SUPPORT VOL', 'supportingOpacity', 0.0, 1.0, 0.02, 0.05);
     addSlider('WATER ASCII', 'asciiWaterAmount', 0.0, 1.0, 0.05, 1.0);
-    addSlider('MIST OPAC', 'mistOpacity', 0.0, 2.0, 0.05, 0.85);
     addSlider('RAIN %', 'rainIntensity', 0.0, 1.0, 0.05, 0.55);
     addSlider('CLOUD DENS', 'cloudDensity', 0.0, 1.0, 0.05, 0.62);
     addSlider('MOON LIGHT', 'moonBrightness', 0.1, 2.0, 0.05, 1.15);
@@ -605,7 +662,7 @@ export class TestingPanel {
       const g = this.game;
       const spot = this._waterCtrl()?.spot;
       if (g?.player && spot) {
-        g.player.debug?.teleport?.(spot.pondX ?? 0, (spot.pondZ ?? -14.8) + 1.4);
+        g.player.debug?.teleport?.(spot.pondX ?? 0, (spot.pondZ ?? -14.0) + 1.8);
         g.cameraRig?.snap?.(g.player.position);
       }
       warpBtn.blur?.();
@@ -617,7 +674,7 @@ export class TestingPanel {
       const g = this.game;
       const spot = this._waterCtrl()?.spot;
       if (g?.player && spot) {
-        g.player.debug?.teleport?.(spot.cliffX ?? 0, (spot.spillZ ?? -17.9) + 1.2);
+        g.player.debug?.teleport?.(spot.cliffX ?? 0, (spot.spillZ ?? -17.4) + 1.5);
         g.cameraRig?.snap?.(g.player.position);
       }
       closeBtn2.blur?.();
@@ -629,7 +686,7 @@ export class TestingPanel {
       const g = this.game;
       const spot = this._waterCtrl()?.spot;
       if (g?.player && spot) {
-        g.player.debug?.teleport?.((spot.pondX ?? 0) + 7.5, (spot.pondZ ?? -14.8) + 8.5);
+        g.player.debug?.teleport?.((spot.pondX ?? 0) + 7.5, (spot.pondZ ?? -14.0) + 8.5);
         g.cameraRig?.snap?.(g.player.position);
       }
       riverBtn.blur?.();
@@ -1101,6 +1158,8 @@ export class TestingPanel {
     }
     const dbg = wc?.config?.debugMode ?? 0;
     for (const [did, b] of this._buttons.waterDebugs) b.classList.toggle('on', did === dbg);
+    const circMode = wc?.config?.circularGlyphMode ?? 'balanced';
+    for (const [gid, b] of this._buttons.circularModes) b.classList.toggle('on', gid === circMode);
     if (wc?.config && this._waterSliders) {
       for (const [key, label, inp, lbl] of this._waterSliders) {
         const v = Number(wc.config[key]);
@@ -1203,6 +1262,7 @@ export class TestingPanel {
     globalThis.removeEventListener?.('keydown', this._onKey);
     this.studioUi?.dispose?.();
     this.creatorUi?.dispose?.();
+    this.engine3dUi?.dispose?.();
     this.toggleBtn?.remove?.();
     this.panel?.remove?.();
   }

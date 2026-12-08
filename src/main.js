@@ -416,6 +416,7 @@ async function boot() {
         this.audio.setSfxVolume?.(this.settings.sfxVol);
         this.audio.setInGameMusic?.(!!this.settings.inGameMusic);
         this.audio.setMenuMusic?.(this.settings.menuMusic !== false);
+        this.audio.setIntroTrack?.(this.settings.introTrack ?? 0);
       }
       this.cameraRig?.setShakeScale?.(this.settings.shakeScale);
       this.autoQ?.reset?.();
@@ -555,6 +556,7 @@ async function boot() {
   game.audio.setSfxVolume(game.settings.sfxVol);
   game.audio.setInGameMusic?.(!!game.settings.inGameMusic);
   game.audio.setMenuMusic?.(game.settings.menuMusic !== false);
+  game.audio.setIntroTrack?.(game.settings.introTrack ?? 0);
   game.cameraRig.setShakeScale(game.settings.shakeScale);
   game.player = new Player(game);
   game.fx.streak = new StreakFx(game); // the streak on the hero and in the world (player/streakFx.js)

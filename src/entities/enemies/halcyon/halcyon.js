@@ -515,6 +515,12 @@ export class Halcyon extends Duelist {
     this.flight.crash(dx, dz, 'parry');
   }
 
+  /** Resolve a Beam Clash started by Last Word (delegates to Glare.lockEnd). */
+  onLockEnd(won) {
+    if (this.glare?.lockEnd?.(won)) return;
+    super.onLockEnd(won);
+  }
+
   // ---------------------------------------------------------------- his limbs (bare hands; Tian Lei's way)
   _strikePart() {
     const br = this.brain;

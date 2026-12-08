@@ -956,13 +956,14 @@ SCENARIOS.save = async () => {
       d0.sfxVol === 1 &&
       d0.inGameMusic === false &&
       d0.menuMusic === true &&
+      d0.introTrack === 0 &&
       d0.shakeScale === 1 &&
       d0.showFps === false,
     'SaveStore returns sane defaults when storage is empty',
   );
 
   // save + clamp + persistence across instances
-  const res = sv.saveSettings({ quality: 99, autoQuality: false, fpsCap: true, muted: true, musicVol: 0.4, sfxVol: 1.7, shakeScale: 0.5, showFps: true });
+  const res = sv.saveSettings({ quality: 99, autoQuality: false, fpsCap: true, muted: true, musicVol: 0.4, sfxVol: 1.7, introTrack: 9, shakeScale: 0.5, showFps: true });
   assert(res.ok === true, 'saveSettings succeeds on writable storage');
   const sv2 = new SaveStore(S);
   const d1 = sv2.loadSettings();
@@ -974,6 +975,7 @@ SCENARIOS.save = async () => {
       d1.muted === true &&
       Math.abs(d1.musicVol - 0.4) < 1e-6 &&
       d1.sfxVol === 1 &&
+      d1.introTrack === 2 &&
       d1.shakeScale === 0.5 &&
       d1.showFps === true,
     'SaveStore persists, reloads, clamps bounds, and marks qualityPicked on explicit quality change',
@@ -1163,6 +1165,35 @@ SCENARIOS.settingsRuntime = async () => {
   const tcAuto = new TouchControls({ settings: { quality: CONFIG.defaultQuality, qualityPicked: false, autoQuality: false }, applyQuality() {}, cameraRig: null, hud: null });
   tcAuto.setActive(true);
   assert(tcAuto.game.settings.quality === CONFIG.defaultQualityTouch, 'TouchControls still selects touch preset when no quality was manually picked');
+
+  // 6. Intro music controller works on Title and inside TESTING world, and introTrack syncs cleanly
+  const prevIntroCtrl = globalThis.__gcdIntroCtrl;
+  const introLog = { active: false, track: 0, tracks: [] };
+  globalThis.__gcdIntroCtrl = {
+    setActive(on) { introLog.active = !!on; },
+    setTrack(idx) { introLog.track = idx; introLog.tracks.push(idx); },
+  };
+  try {
+    const tGame = { state: 'title', lab: { on: false }, level: { id: 'testing', isTesting: true }, settings: { menuMusic: true, inGameMusic: false, introTrack: 1 }, events: null };
+    const tAud = new AudioEngine(tGame);
+    tAud.muted = false;
+    tAud.setIntroTrack(1);
+    assert(tAud._syncIntro() === true && introLog.active === true && introLog.track === 1, 'Intro song plays on title screen with selected track');
+    tGame.state = 'explore';
+    assert(tAud._syncIntro() === true && introLog.active === true && tAud._shouldSuppressMusic() === true, 'Intro song stays active in TESTING world without WebAudio overlap');
+    tGame.state = 'paused';
+    assert(tAud._syncIntro() === true && introLog.active === true, 'Intro song remains active while Settings/Pause menu is open in TESTING world');
+    tGame.state = 'dead';
+    assert(tAud._syncIntro() === false && introLog.active === false, 'Intro song stops on death in TESTING world');
+    tGame.state = 'explore';
+    tGame.level = { id: 'openworld', isTesting: false, isOpenWorld: true };
+    assert(tAud._syncIntro() === false && introLog.active === false, 'Intro song stops cleanly when entering Open World');
+    tGame.level = { id: 'cinderwood', isTesting: false };
+    assert(tAud._syncIntro() === false && introLog.active === false, 'Intro song stops cleanly in normal boss levels');
+  } finally {
+    if (prevIntroCtrl === undefined) delete globalThis.__gcdIntroCtrl;
+    else globalThis.__gcdIntroCtrl = prevIntroCtrl;
+  }
 };
 
 // ---------------------------------------------------------------- SettingsPanel UI, Title/Pause/Esc/Save flows
@@ -1244,6 +1275,16 @@ SCENARIOS.settingsUi = async () => {
   findRow('menuMusic').click();
   assert(game.settings.menuMusic === false && aud.menuMusic === false && sv.loadSettings().menuMusic === false, 'MENU INTRO SONG row toggles OFF cleanly and persists');
   findRow('menuMusic').click();
+  const itRow = settingsUi.rows.find((r) => r.id === 'introTrack');
+  assert(!!itRow && itRow.v.textContent.includes('1/3'), 'INTRO SONG selector defaults to 1/3 · Before Time Falls');
+  itRow.inc?.click?.();
+  assert(game.settings.introTrack === 1 && aud.introTrack === 1 && sv.loadSettings().introTrack === 1 && itRow.v.textContent.includes('2/3'), 'INTRO SONG + button switches to 2/3 and persists');
+  itRow.btn.click();
+  assert(game.settings.introTrack === 2 && aud.introTrack === 2 && sv.loadSettings().introTrack === 2 && itRow.v.textContent.includes('3/3'), 'INTRO SONG click advances to 3/3 and persists');
+  itRow.dec?.click?.();
+  assert(game.settings.introTrack === 1 && sv.loadSettings().introTrack === 1 && itRow.v.textContent.includes('2/3'), 'INTRO SONG - button steps back to 2/3 cleanly');
+  settingsUi.stepValue('introTrack', -1);
+  assert(game.settings.introTrack === 0 && sv.loadSettings().introTrack === 0 && itRow.v.textContent.includes('1/3'), 'INTRO SONG stepValue wraps/steps cleanly back to 1/3');
   settingsUi.stepValue('musicVol', -1);
   assert(Math.abs(aud.musicVol - 0.9) < 1e-6 && Math.abs(sv.loadSettings().musicVol - 0.9) < 1e-6, 'MUSIC VOLUME step down lowers musicVol to 90% and persists');
   const mRow = settingsUi.rows.find((r) => r.id === 'musicVol');
@@ -4563,6 +4604,8 @@ SCENARIOS.naturalAndSandboxAndCreator = async () => {
   const { SplineRoad } = await imp('src/world/creator/roadSpline.js');
   const { TestingDirector } = await imp('src/levels/testingDirector.js');
   const { TestingPanel } = await imp('src/ui/testingPanel.js');
+  const { Engine3dModelerSession, exportModelToObjText } = await imp('src/world/creator/engine3dCore.js');
+  const { saveAndRegisterCustomObject, deleteCustomObject, listCustomObjectSpecs } = await imp('src/world/creator/customObjectStore.js');
   const { TESTING } = await imp('src/levels/testing.js');
   const { STORY_NPCS } = await imp('src/entities/npc/npcs.js');
 
@@ -4726,9 +4769,50 @@ SCENARIOS.naturalAndSandboxAndCreator = async () => {
   await wc.saveProject(false);
   const projs = await wc.listSavedProjects();
   assert(projs.length >= 1, 'Creator project saves cleanly into persistent project list');
+
+  // 3D Engine Maker: build procedural + sculpted 3D models -> Convert to Game Objects -> Place in Testing & Open World
+  const eng = new Engine3dModelerSession('pagoda_shrine');
+  eng.addPart('wedge', { pos: [0, 0.5, 2.2] });
+  eng.addPart('extrude', { preset: 'star', pos: [0, 3.6, 0] });
+  eng.updateSelected({ twist: 25, taper: -0.15, mirrorX: true });
+  const sculptOk = eng.sculptAtWorldPoint({ x: 0, y: 3.6, z: 0.2 }, true);
+  assert(sculptOk && eng.canUndo && eng.undo() && eng.canRedo && eng.redo(), '3D Engine Maker builds primitives/modifiers/sculpts with Undo/Redo cleanly');
+  const objTxt = exportModelToObjText(eng.model);
+  assert(objTxt.includes('v ') && objTxt.includes('f '), '3D Engine exports valid Wavefront .OBJ geometry');
+  eng.importObjText(objTxt, 'roundtrip_obj');
+  eng.mergeVisibleParts();
+  const monSpec = eng.compileToObject({ name: 'Engine Pagoda Beacon', category: 'custom_3d', collisionMode: 'auto_obb', inspectText: 'Custom 3D Landmark', lightEnabled: true });
+  saveAndRegisterCustomObject(monSpec, { storage: sbxStore });
+  const deckEng = new Engine3dModelerSession('blank');
+  deckEng.updateSelected({ scale: [5.0, 0.4, 5.0], matKind: 'slab' });
+  const deckSpec = deckEng.compileToObject({ name: 'Engine Sky Platform', category: 'custom_3d', collisionMode: 'walkable_deck' });
+  saveAndRegisterCustomObject(deckSpec, { storage: sbxStore });
+  assert(listAssets({ category: 'custom_3d' }).some((a) => a.id === monSpec.id) && listCustomObjectSpecs().length >= 2,
+    'Converted 3D Engine models register live into SHARED_ASSET_REGISTRY under 3D Engine Objects');
+  const prevBoxes = wc.physics.boxes.length;
+  const wcCustom = wc.spawnAsset(monSpec.id, { x: 42, z: 75 });
+  assert(!!wcCustom && wc.physics.boxes.length > prevBoxes && wc.validateWorld().valid === true,
+    'Converted 3D Engine Object places cleanly in Open World Creator with synchronized OBB wall physics');
+  const exportedWc = wc.exportJson();
+  assert(exportedWc.includes(monSpec.id), 'Open World Creator JSON embeds custom 3D Engine object definitions cleanly');
+
   wc.exit();
   assert(!wc.active && gameMock.CONFIG.world.playerBound === 28 && gameMock.world.forest.group.visible === true,
     'Exiting Open World Creator cleanly restores isolated Testing Grounds world');
+
+  sbx.clearAll(false);
+  const sbxDeckInst = sbx.spawnAsset(deckSpec.id, { x: 8, z: -10, rawCoords: true });
+  const sbxMonInst = sbx.spawnAsset(monSpec.id, { x: -8, z: -10, rawCoords: true });
+  const sbxDeckY = sbx.physics.groundHeightAt(8, -10, 0);
+  assert(!!sbxDeckInst && !!sbxMonInst && sbxDeckY > 0.25,
+    `Testing Sandbox spawns converted 3D Engine objects with live walkable deck height (${sbxDeckY.toFixed(2)}m) & point lights`);
+  const sbxCustomJson = sbx.exportJson();
+  sbx.clearAll(false);
+  assert(sbx.importJson(sbxCustomJson) === 2, 'Sandbox JSON export/import restores converted 3D Engine objects seamlessly');
+  assert(panel.engine3dUi.open('crystal_cluster') && panel.engine3dUi.close(),
+    'Engine3dMakerModal opens, initializes safely, and closes cleanly inside TestingPanel');
+  deleteCustomObject(monSpec.id, { storage: sbxStore });
+  deleteCustomObject(deckSpec.id, { storage: sbxStore });
 
   panel.dispose();
   dir.dispose();

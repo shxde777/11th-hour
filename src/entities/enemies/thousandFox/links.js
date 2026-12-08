@@ -53,4 +53,5 @@ export const LINKS = {
   burningBrush: [far('foxPounce', [0, 0, 0.6]), away('foxPounce', [0, 0, 0.5]), ...melee(near('brushstrokes', [0, 0, 0.3]))],
   foxPounce: single(near('burningBrush', [0, 0, 0.45])),
   greatPearl: melee(near('burningBrush', [0, 0, 0.4])),
+  moonWheel: [near('brushstrokes', [0, 0, 0.5]), mid('foxBite', [0, 0, 0.45]), far('changingPlaces', [0, 0, 0.5])],
 };

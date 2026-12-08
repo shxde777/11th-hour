@@ -2010,6 +2010,19 @@ async function scenarioGhostep() {
   out(`   cut out of his own move: ${mode0} → ${d.mode}${d.brain.react ? ' (' + d.brain.react.kind + ')' : ''}`);
   assert(mode0 === 'act' && d.mode === 'react', `the first cut throws him out of his move (${mode0} → ${d.mode})`);
   ride(8);
+  // Signature Technique Flurry Art on the ground (veiledWard = Veiled Eclipse vault + guard restore)
+  {
+    const prevTech = game.technique;
+    game.technique = 'veiledWard';
+    p.debug.flurryArt = null;
+    p.guard = 40;
+    const picked = p.flurry._pickArt(false);
+    p.debug.flurry(2);
+    const tTech = ride(8);
+    assert(picked === 'veiledEclipse' && tTech.end?.art === 'veiledEclipse' && p.guard > 40,
+      `ground technique veiledWard triggers veiledEclipse (${tTech.end?.label}, guard ${p.guard.toFixed(0)})`);
+    game.technique = prevTech;
+  }
   p.debug.flurryArt = null;
   return G;
 }

@@ -405,8 +405,8 @@ export const TUNING = {
         // impact = the landing (the end of the active); radius around the forefeet's landing spot;
         // hop apex height (m) and the longest hop (model units)
         { kind: 'hop', tell: TELL.RED, windup: 0.8, active: 0.6, impact: 0.6, damage: 30, knockback: 5, knockdown: true, radius: 3.3 * S, height: 4.5, maxHop: 10 },
-        // (windup 0.57: phase 3's x 0.7 put the bite 0.445 s after the landing; tuning, was 0.55)
-        { kind: 'bite', tell: TELL.BLUE, windup: 0.57, active: 0.2, impact: 0.06, damage: 22, knockback: 2.5, reach: 5.4 * S },
+        // (windup 0.57: phase 3's x 0.7 put the bite 0.445 s after the landing; close after hop knockback)
+        { kind: 'bite', tell: TELL.BLUE, windup: 0.57, active: 0.2, impact: 0.06, damage: 22, knockback: 2.5, reach: 6.0 * S, lunge: 1.8 * S },
       ],
       recovery: 1.0, cooldown: 7, weight: [0, 2.2, 2.4], range: [6.0, 13.0], maxAng: 1.0,
     },

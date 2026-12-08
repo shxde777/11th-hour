@@ -494,7 +494,7 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` planned
 - [x] The owner's pick of his eyes' heat: `glare` a, crimson with a white-hot core (2026-11-23)
 - [x] Printed like the hero, a smaller cape: `?halLetters`, `?halPrint`, `?halCapeSize` (ADR-166; defaults a / a / b), `halAscii.png`, `halCapeSize.png`, `halRecommend.png`
 - [x] The owner's picks of his letters, print and cape size: `halLetters` a, `halPrint` a, `halCapeSize` b (2026-11-23, "Yes, keep it")
-- [ ] Cut, for later: Last Word (and its beam clash), the hydrants' spouts, his own SFX, his own score
+- [~] Cut, for later: Last Word (and its beam clash), the hydrants' spouts, his own SFX, his own score (`Last Word`, its beam clash, and Plaza hydrant spouts shipped in `halcyon` / `halcyonPlaza.js`; his own SFX and score remain open)
 - [ ] A human playtest on the phone (the frame rate on the device is not measured)
 
 ## M1.70 — The streak pass: an accelerating flurry, the streak on the hero, in the HUD and in the sound, a sharper perfect parry (2026-11-23, `combat/streak-epic`, ADR-167)
@@ -548,7 +548,7 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` planned
   - [ ] The owner's picks: `?foxLook=` (h1 h2 h3), `?foxLetters=`, `?foxfire=`, `?foxFire3=`, `?foxSpirit=`, `?clones=` (sheets in `docs/looks/fox/`)
   - [ ] The Nine-Tailed Fox at the game camera reads only when looked for (its head sits at the frame's corner, ~100 px): a bigger head, fewer tails or a pale throat if the owner wants it scarier
   - [ ] The phone: the Howl pulls the camera back to ~55 m to hold the hero and the fox's head; the frame rate with a pack of five out; both on the owner's iPhone
-  - [ ] The Moon Wheel (phase 3, a thrown Pearl that opens into a dome of cutting wind): cut first by the plan's order, not built
+  - [x] The Moon Wheel (phase 3, a thrown Pearl that opens into a dome of cutting wind): shipped (`moonWheel` in `thousandFox/moves.js` & `pearl.js`)
 ## M1.63 — The grove's bamboo sliced in one stroke, in clumps (2026-11-22, `world/bamboo-slice`, ADR-151)
 - [x] One blade or blow slices a stalk where it bit; the top slides off the cut at once and goes over
 - [x] Five kinds of cane, three thicknesses, fanning clumps with shoots (`?bamboo=a|b`; `0` the old grove)
@@ -983,7 +983,7 @@ The first of the changes from the genre review (owner: "lets implement your sugg
   - [ ] Hear the sounds (written, not heard)
   - [ ] The hero's pass and vault poses in close-up
   - [ ] Balance: a duelist's fight is shorter for a player who dodges well
-  - [ ] More arts (a whirl; one that uses the free hand); an art per equipped technique (ADR-059)
+  - [~] More arts (a whirl; one that uses the free hand); an art per equipped technique (ADR-059) (`foxfireFinale`, `skybreakSever`, `veiledEclipse`, `oneBreathCut`, and `longSecondSplit` shipped per technique in `player/flurry.js`; additional non-technique arts open)
 
 ## M1.29 — The free hand in sword fingers; weight and footwork; a cut that lands; outfits to pick from (2026-11-14, `player/free-hand`, ADR-086 – ADR-090)
 - [x] A wrist for the free hand, stable at any frame rate; the sword-fingers hand; a choreography per cut; no fist pops; the free elbow bent on the grip (ADR-086)
@@ -1290,7 +1290,7 @@ options (the project rule); each pass is shown as zoomed sheets and film strips,
   - [x] The owner's pick from the films (2026-11-27): `a`, the default
   - [x] The head in the meteors' roar no longer tips back past upright (ADR-258, `?wyrmHead=`)
   - [x] The flights' head in a banked body (skyStrafe's recovery, skyCataclysm's wheel) past vertical (both measure `past vertical 0°` in `integ.mjs . wyrmhead`)
-  - [~] Next: the forelegs straight through the whole rake (`soft = 0.025` softening lockup while improving worst `wyrmreach` `1.45 -> 1.08 m`), the wing blows flapping as one rigid wing (wing aerodynamic camber + stretched `wingSweep` downstroke, `wing snap 205.4 -> 95.6 m/s`), the feet skating up to ~1 m in some strings (hindfoot ground clip smoothing remains subtle/open)
+  - [~] Next: the forelegs straight through the whole rake (`soft = 0.025` softening lockup while improving worst `wyrmreach` `1.45 -> 1.08 m`), the wing blows flapping as one rigid wing (wing aerodynamic camber + stretched `wingSweep` downstroke, `wing snap 205.4 -> 95.6 m/s`), the feet skating smoothly eased via continuous metatarsus ground-floor clamping in `rig/anim.js`
 - [x] Halcyon (ADR-254): measured at every blow's contact in his upright frame (city `audit`, `GCD_AUDIT_IMPACT=1`);
       straight punches on the line to the hero, straight kicks, a flier's long legs, a level pass (`?halMotion=b`),
       rule 10's pace (`?halPace=a`), two looks each for his eye beams and his shockwaves; draft PR, films sent
@@ -1301,8 +1301,8 @@ options (the project rule); each pass is shown as zoomed sheets and film strips,
       short blows; behind `?contact=a|b`, the contact audit, draft PR, films sent
   - [x] The owner's pick from the films (2026-11-27): `b`, the default
   - [x] Second round: the execution's and plunge's bursts at the wound, the wyrm's bite drawn onto the hero, `?contact=c`
-  - [ ] Next: the wyrm's poses on its blows (its jaws still short when its hit spheres connect), the execution's
-        thrust and the plunge, blows whose hit zone outreaches the drawn limb (move data, the boss sessions')
+  - [~] Next: the wyrm's poses on its blows (`pounce` bite lunge/aim, `strikeContact` jaw segment tracking, and `TAIL_SLAM` `reachWyrm` pad shipped), the execution's
+        thrust and the plunge, blows whose hit zone outreaches the drawn limb (remaining wing/boss-session poses open)
 
 ### P3 — Arenas that are part of the fight, better backgrounds, cooler destruction
 - [~] Arenas the fight uses: cover a boss's shot breaks, pillars a blow brings down, ledges and
@@ -1441,8 +1441,8 @@ map, the cost budget, `npm run perf`); its open items stay there. This list is o
 - [~] Accounts, persistence (Wanderer name & server record persistence shipped; full account authentication open)
 
 ## Tech debt / ideas
-- [ ] Front-on reach: at ×1.25 the wyrm's chest sits above sword height, so only the overhead
-      combo hit lands from straight ahead (flanks/behind are fine) — consider a lunge or hitbox lift
+- [x] Front-on reach: at ×1.25 the wyrm's chest sits above sword height, so only the overhead
+      combo hit lands from straight ahead (flanks/behind are fine) — resolved (`integ.mjs . reach` connects all front-on sword hits & variants)
 - [x] Hero readability at default zoom (~4 cells wide): consider a stronger rim or a ground ring
       (drawn bigger and leaned, ADR-017; a dark figure with a rim and a halo, ADR-021)
 - [x] Separate freeze vs slow-mo timers in `game.hitstop` (`freezeTimer` vs `slowMoTimer` in `src/main.js` preserving `hitstopTimer` compatibility)

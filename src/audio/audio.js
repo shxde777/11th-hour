@@ -129,6 +129,7 @@ export class AudioEngine {
     this.music = null; // active music layer
     this.inGameMusic = game?.settings?.inGameMusic !== undefined ? !!game.settings.inGameMusic : true;
     this.menuMusic = game?.settings?.menuMusic !== undefined ? game.settings.menuMusic : true;
+    this.introTrack = clamp(Math.round(num(game?.settings?.introTrack, 0)), 0, 2);
     this.ambience = null;
     this.breath = null;
     this.charge = null; // heavy-attack charge hum (built with the graph)
@@ -232,7 +233,7 @@ export class AudioEngine {
       const st = this.game.state;
       if (st !== this._seenState) this._trackState(this._seenState, st);
       if (this.ctx && this.ctx.state !== 'closed') this._tick(realDt);
-      if (!this.inGameMusic && this.music && !(st === 'title' && !this.game?.lab?.on)) {
+      if (this.music && this._shouldSuppressMusic()) {
         this._stopActiveMusic();
       }
       if (this._auto !== null) {
@@ -465,10 +466,26 @@ export class AudioEngine {
     }
   }
 
+  _isIntroZone() {
+    const g = this.game;
+    if (!g || g.lab?.on) return false;
+    if (g.state === 'title') return true;
+    const inTesting = !!(g.level?.id === 'testing' || g.level?.isTesting);
+    return inTesting && g.state !== 'dead';
+  }
+
+  _shouldSuppressMusic() {
+    const g = this.game;
+    const inMenu = g?.state === 'title' && !g?.lab?.on;
+    if (inMenu) return !!globalThis.__gcdIntroCtrl;
+    if (this._isIntroZone() && this.menuMusic !== false && !!globalThis.__gcdIntroCtrl) return true;
+    return !this.inGameMusic;
+  }
+
   setInGameMusic(on) {
     this.inGameMusic = !!on;
     const inMenu = this.game?.state === 'title' && !this.game?.lab?.on;
-    if (!inMenu && !this.inGameMusic) {
+    if (this._shouldSuppressMusic()) {
       this._stopActiveMusic();
     } else if (!inMenu && this.inGameMusic) {
       this.tracks?.load?.();
@@ -484,12 +501,29 @@ export class AudioEngine {
   setMenuMusic(on) {
     this.menuMusic = on !== false;
     this._syncIntro();
+    if (this.ctx) {
+      if (this.music && this._shouldSuppressMusic()) {
+        this._stopActiveMusic();
+      } else if (!this.music && !this._shouldSuppressMusic()) {
+        const prev = this.musicMode && this.musicMode !== 'none' ? this.musicMode : 'ambient';
+        this.musicMode = 'none';
+        this._setMusic(prev);
+      }
+    }
     return this.menuMusic;
   }
 
+  setIntroTrack(index) {
+    const len = 3;
+    const n = Math.round(num(index, this.introTrack ?? 0));
+    this.introTrack = ((n % len) + len) % len;
+    globalThis.__gcdIntroCtrl?.setTrack?.(this.introTrack, true);
+    this._syncIntro();
+    return this.introTrack;
+  }
+
   _syncIntro() {
-    const onMenu = this.game?.state === 'title' && !this.game?.lab?.on;
-    const want = onMenu && !this.muted && this.menuMusic !== false;
+    const want = this._isIntroZone() && !this.muted && this.menuMusic !== false;
     const vol = this.mixLevels.music * this.volume;
     globalThis.__gcdIntroCtrl?.setActive?.(want, vol, !!this.muted);
     return want;
@@ -931,10 +965,9 @@ export class AudioEngine {
     if (!ctx) return;
     const now = ctx.currentTime;
     const cur = this.music;
-    const inMenu = this.game?.state === 'title' && !this.game?.lab?.on;
-    // On Title screen, custom Intro Song plays cleanly instead of level music; once inside Open World / Testing / Lab,
-    // background music stays off by default until enabled in Settings (inGameMusic).
-    const suppressed = (inMenu && !!globalThis.__gcdIntroCtrl) || (!inMenu && !this.inGameMusic);
+    // On Title screen and Testing world, custom Intro Song plays cleanly without WebAudio overlap;
+    // outside intro zones, level/boss music waits until enabled in Settings (inGameMusic).
+    const suppressed = this._shouldSuppressMusic();
     if (suppressed) {
       if (cur) {
         cur.fadeOut(now, 0.35);

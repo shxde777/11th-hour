@@ -37,5 +37,6 @@ export const LINKS = {
   scorchedAvenue: [far('meteor', [0, 0.35, 0.3]), mid('blink', [0, 0.3, 0.3])],
   seeTheWorld: [far('stare', [0, 0.4, 0.4])],
   monument: [far('crossedGlare', [0, 0, 0.35]), near('blink', [0, 0, 0.35])],
-  crossedGlare: [far('flyBy3', [0, 0, 0.35]), near('blink', [0, 0, 0.3])],
+  crossedGlare: [far('flyBy3', [0, 0, 0.35]), near('blink', [0, 0, 0.3]), far('lastWord', [0, 0, 0.25])],
+  lastWord: [near('blink', [0, 0, 0.4]), mid('meetAndGreet', [0, 0, 0.35]), far('flyBy3', [0, 0, 0.35])],
 };

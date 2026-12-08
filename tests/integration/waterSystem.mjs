@@ -277,7 +277,9 @@ console.log('=== WATER SYSTEM INTEGRATION SUITE ===');
   const tArena = createTestingArena(U, new Colliders());
   const cArena = createCinemaArena(U, new Colliders());
   ok(!!tArena.waterfall?.group && !!tArena.waterfall?.riverMat && typeof tArena.waterfall?.resetDefaults === 'function' && !!cArena.water?.group && tArena.waterfall.obstacles.length >= 3, 'TestingArena Reference Lab (waterfall + river + sky/rain) & CinemaArena assemble cleanly');
-  ok(tArena.waterfall.setPreset('reference', null) === 'reference', 'Named REFERENCE ACCURATE ASCII WATERFALL preset applies cleanly');
+  ok(!!tArena.waterfall.group.getObjectByName('waterfallUpperSource'), 'Testing waterfall includes visible upper water source channel feeding the brink');
+  ok(!!tArena.waterfall.pondMat?.uniforms?.uRippleAmp && !!tArena.waterfall.pondMat?.uniforms?.uRoughness, 'Water material exposes uRippleAmp and uRoughness uniforms');
+  ok(tArena.waterfall.setPreset('reference', null) === 'reference' && tArena.waterfall.config.distortionStrength <= 0.5, 'Named REFERENCE ACCURATE ASCII WATERFALL preset applies cleanly with restrained calm distortion');
 
   // 7. Sandbox WEATHER & STORM -> CLEAR syncs Weather controller & 3D AsciiRainSystem
   const mockScene = new THREE.Scene();
@@ -295,6 +297,21 @@ console.log('=== WATER SYSTEM INTEGRATION SUITE ===');
   };
   weather.life.game = mockGame;
   tArena.waterfall.setup(mockGame);
+  tArena.waterfall.setParams({
+    circularGlyphMode: 'pure',
+    waterfallHeight: 1.25,
+    waterfallWidth: 1.15,
+    splashDensity: 1.6,
+    waterRoughness: 0.14,
+    rippleAmplitude: 1.45,
+  }, mockGame);
+  ok(
+    tArena.waterfall.asciiSys.circularGlyphMode === 'pure'
+    && Math.abs(tArena.waterfall.pondMat.uniforms.uRoughness.value - 0.14) < 0.01
+    && Math.abs(tArena.waterfall.pondMat.uniforms.uRippleAmp.value - 1.45) < 0.01,
+    'Waterfall real-time tuning params update glyph mode, geometry scale, roughness, splash density, and ripple amplitude'
+  );
+  tArena.waterfall.setPreset('reference', mockGame);
   weather.setMode('rain', 0.2);
   tArena.waterfall.setParams({ rainEnabled: true, rainIntensity: 0.72, cloudDensity: 0.72 }, mockGame);
   for (let s = 0; s < 5; s++) tArena.waterfall.update(0.033, mockGame);
@@ -342,6 +359,16 @@ console.log('=== WATER SYSTEM INTEGRATION SUITE ===');
   };
   try {
     const panel = new TestingPanel(mockGame);
+    const sliderKeys = new Set(panel._waterSliders.map(([k]) => k));
+    ok(
+      panel._buttons.circularModes.length === 3
+      && sliderKeys.has('waterfallHeight')
+      && sliderKeys.has('waterfallWidth')
+      && sliderKeys.has('waterRoughness')
+      && sliderKeys.has('rippleAmplitude')
+      && sliderKeys.has('splashDensity'),
+      'TestingPanel exposes circular glyph mode selector and full waterfall/water tuning sliders'
+    );
     const clearEntry = panel._buttons.weather.find(([id]) => id === 'clear');
     ok(!!clearEntry?.[1], 'TestingPanel builds WEATHER & STORM -> CLEAR button cleanly');
     clearEntry[1].click();

@@ -16,10 +16,11 @@ import { button, el } from './dom.js';
  * and open the dedicated Open World Creator Workspace.
  */
 export class SandboxEditorUi {
-  constructor(game, parentBody, onOpenCreator) {
+  constructor(game, parentBody, onOpenCreator, onOpenEngine3d = null) {
     this.game = game;
     this.parentBody = parentBody;
     this.onOpenCreator = onOpenCreator;
+    this.onOpenEngine3d = onOpenEngine3d;
     this.subTab = 'studio'; // 'studio' | 'brushes' | 'gallery'
     this.query = '';
     this.category = 'all';
@@ -76,7 +77,7 @@ export class SandboxEditorUi {
     creatorBtn.textContent = 'WORLD CREATOR';
     creatorBtn.dataset.sbxStudio = 'launchCreator';
 
-    const row2 = el('div', 'ab-sbx-grid cols3', null, bar);
+    const row2 = el('div', 'ab-sbx-grid cols4', null, bar);
     this.undoBtn = button(row2, 'ab-sbx-btn', () => {
       this._sess()?.undo?.();
       this.undoBtn.blur?.();
@@ -99,6 +100,13 @@ export class SandboxEditorUi {
     });
     frameBtn.textContent = 'FRAME VIEW';
     frameBtn.dataset.sbxStudio = 'frameView';
+
+    const e3dBtn = button(row2, 'ab-sbx-btn on', () => {
+      e3dBtn.blur?.();
+      this.onOpenEngine3d?.();
+    });
+    e3dBtn.textContent = '3D ENGINE [Y]';
+    e3dBtn.dataset.sbxStudio = 'launchEngine3d';
   }
 
   _buildSubTabs() {

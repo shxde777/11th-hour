@@ -174,6 +174,9 @@ export const TUNING = {
     world: { every: 0.15, sweep: 1.4, cover: 0.3, trench: 0.6, trenchR: 0.6, step: 1.4, ignite: 0.7 },
     // The Stare: blue first contact; fixed at 0.76 of the windup; 22 x 1.0 m; lit 0.9 s
     stare: { windup: 1.0, len: 22, w: 1.0, lit: 0.9, fix: 0.76, first: { damage: 20, knockback: 4 }, tick: 7, push: 0.45 },
+    // Last Word (phase 3): focused wide beam; a perfect parry locks into a Beam Clash
+    lastWord: { windup: 1.25, len: 26, w: 1.35, lit: 1.15, fix: 0.82, first: { damage: 26, knockback: 5 }, tick: 9, push: 0.55 },
+    clash: { start: 0.48, push: 0.085, decay: [0.36, 0.42, 0.42], dur: 2.4, hold: 0.55, posture: 1.8, reel: 3.4, lose: { damage: 32, knockback: 6 }, margin: 2.0 },
     // its perfect parry goes back into his eyes
     returned: { damage: 50, posture: 34, reel: 1.6 },
     // White Glare: level at y 1.15, lit at the cue, an arc of 110 deg, 30 m long

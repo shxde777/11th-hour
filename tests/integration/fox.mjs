@@ -906,6 +906,19 @@ async function scenarioPearl() {
     run(G, 1);
     assert(fl && !d.pearl.flying && G.hits.filter((h) => h.attack === 'pearlRain').length === 0, 'a reset with pearls in the air: they are gone and hit nothing');
   }
+  // Moon Wheel (phase 3): throws one spinning pearl that expands into a cutting-wind dome (red)
+  {
+    const G = build();
+    const d = G.game.dragon;
+    duel(G, { dist: 7, form: 3 });
+    let mwSpell = 0;
+    G.watch = (n, e) => { if (n === 'dragon:spell' && e?.name === 'moonWheel') mwSpell++; };
+    d.debug.trigger('moonWheel');
+    run(G, 5, null, () => !d.pearl.charging && !d.pearl.flying && d.mode === 'foot');
+    G.watch = null;
+    assert(d.pearl.domes === 1 && mwSpell === 1 && G.hits.some((h) => h.attack === 'moonWheel' && h.r === RESULT.HIT && h.tell === TELL.RED),
+      `Moon Wheel: thrown pearl opens a cutting wind dome (${d.pearl.domes} dome, ${mwSpell} spell)`);
+  }
 }
 
 // ================================================================== scenario: mantle
@@ -997,7 +1010,7 @@ async function scenarioPhase() {
     d.brain.last = [null, null];
     for (const dist of [2, 6]) { const n = d.brain._choose(dist); if (n) picks.add(n); }
   }
-  assert(['burningBrush', 'foxPounce', 'greatPearl'].every((n) => picks.has(n)), `phase-3 moves join the pool (${[...picks].join(', ')})`);
+  assert(['burningBrush', 'foxPounce', 'greatPearl', 'moonWheel'].every((n) => picks.has(n)), `phase-3 moves join the pool (${[...picks].join(', ')})`);
 }
 
 // ================================================================== scenario: flow

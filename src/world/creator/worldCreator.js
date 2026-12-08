@@ -14,6 +14,9 @@ import { createDragonObjectMaterial, createPropArtMaterial } from '../../render/
 import { biomeForRegion, pickWeighted } from '../nature/biomeRegistry.js';
 import { getAssetDef } from '../assets/assetRegistry.js';
 import { spawnSharedAsset } from '../assets/assetFactory.js';
+import {
+  ensureHydratedCustomObjects, collectCustomObjectsForIds, hydrateCustomObjectsFromPayload,
+} from './customObjectStore.js';
 import { CreatorStorage } from './creatorStorage.js';
 import { SplineRoad } from './roadSpline.js';
 import { PROTECTED_ARENAS, findViolatedProtectedArena, validateCreatorWorld } from './worldValidator.js';
@@ -90,6 +93,7 @@ export class WorldCreatorSession {
     this._savedEdge = null;
     this._keysDown = new Set();
     this.lastStatus = 'World Creator ready.';
+    ensureHydratedCustomObjects(this.store.storage);
   }
 
   _makeEmptyProject(templateId = 'original_grass', name = 'Custom 11th Hour World', biomeId = 'wilds') {
@@ -226,6 +230,7 @@ export class WorldCreatorSession {
     this.future.length = 0;
 
     if (templateId === 'saved_custom' && customProject) {
+      hydrateCustomObjectsFromPayload(customProject.customObjects, this.store.storage);
       this.project = this.store.importProjectJson(customProject);
     } else {
       const label = name || CREATOR_TEMPLATES.find((t) => t.id === templateId)?.name || 'Custom World';
@@ -647,11 +652,14 @@ export class WorldCreatorSession {
   }
 
   exportJson() {
-    return this.store.exportProjectJson(this.project);
+    const customObjects = collectCustomObjectsForIds((this.project?.placedAssets ?? []).map((a) => a.assetId));
+    return this.store.exportProjectJson({ ...this.project, customObjects });
   }
 
   importJson(raw) {
-    const proj = this.store.importProjectJson(raw);
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    hydrateCustomObjectsFromPayload(parsed?.customObjects, this.store.storage);
+    const proj = this.store.importProjectJson(parsed);
     return this.newFromTemplate('saved_custom', { customProject: proj });
   }
 

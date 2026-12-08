@@ -41,12 +41,14 @@ export class FoxPearl {
     this._extra = { plunge: false };
     this._v = d._v.clone();
     this._w = d._v.clone();
+    this.dome = { active: false, x: 0, z: 0, r: 0, t: 0, dur: 0.85 };
     this.reset();
   }
 
   reset() {
     this.charging = false;
     this.flying = false;
+    this.wheel = false;
     this.quiet = false;
     this.hits = 0;
     this.heavy = 0;
@@ -58,13 +60,15 @@ export class FoxPearl {
     this.attack = 'foxPearl';
     for (const s of this.shots) s.live = false;
     this.landed = 0; // (tests: pearls that burst since the last reset)
+    this.domes = 0; // (tests: moonWheel cutting wind domes expanded)
+    if (this.dome) this.dome.active = false;
     this.kind = '';
     this.interrupts = 0;
   }
 
   /** The move starts (onActStart): the charge is ahead; tell the ledger where it will roughly land. */
   begin(act) {
-    const b = act.beats.find((x) => x.def.pearl === 'charge' || x.def.pearl === 'drive');
+    const b = act.beats.find((x) => x.def.pearl === 'charge' || x.def.pearl === 'drive' || x.def.pearl === 'wheel');
     if (!b) return;
     this.kind = b.def.pearl;
     this.charging = true;
@@ -77,7 +81,7 @@ export class FoxPearl {
     this.handle?.cancel?.();
     // (the volley's estimate: the throw at the beat's impact, then a mid flight; retimed at the throw.
     // The drive is a blow of his body: the engine tells the ledger of it as of any blow)
-    this.handle = this.kind === 'charge' ? this.d.brain.expect?.(b.impact + this.T.time[0] + 0.15, TELL.RED, act.name) ?? null : null;
+    this.handle = this.kind === 'charge' || this.kind === 'wheel' ? this.d.brain.expect?.(b.impact + this.T.time[0] + 0.15, TELL.RED, act.name) ?? null : null;
   }
 
   /**
@@ -183,14 +187,16 @@ export class FoxPearl {
       this.handle = null;
     } else if (this.handle?.alive) this.handle.retime(time);
     else this.handle = d.brain.expect?.(time, TELL.RED, act?.name ?? 'foxPearl') ?? null;
-    // a row across his line of sight, the middle one at the hero
-    const n = Math.max(1, Math.min(MAX, perPhase(T.count, ph) | 0));
+    // a row across his line of sight, the middle one at the hero (or a single Moon Wheel dome pearl)
+    const wheel = !!b.def.cast?.wheel;
+    this.wheel = wheel;
+    const n = wheel ? 1 : Math.max(1, Math.min(MAX, perPhase(T.count, ph) | 0));
     this.n = n;
     const lx = cx - d.position.x, lz = cz - d.position.z, ll = Math.hypot(lx, lz) || 1;
     const px = -lz / ll, pz = lx / ll;
     this.selves = d.clones?.feeding ?? 0;
-    this.damage = T.damage + T.perCloneDamage * this.selves;
-    this.radius = Math.min(T.rMax, T.r0 + T.perClone * this.selves);
+    this.damage = wheel ? (b.def.damage ?? 28) : T.damage + T.perCloneDamage * this.selves;
+    this.radius = wheel ? Math.min(4.8, T.rMax + 0.9) : Math.min(T.rMax, T.r0 + T.perClone * this.selves);
     this.kb = b.def.knockback ?? 2.4;
     this.attack = act?.name ?? 'foxPearl';
     this.flashed = false;
@@ -224,8 +230,14 @@ export class FoxPearl {
 
   /** Every frame (fox.js brainFrame): the pearls in flight, their marks, the cue, the burst. */
   frame(dt) {
+    const d = this.d;
+    if (this.dome.active) {
+      this.dome.t += dt;
+      d.fx.moonWheelDome?.(this.dome.x, this.dome.z, this.dome.r, this.dome.t / this.dome.dur, dt);
+      if (this.dome.t >= this.dome.dur) this.dome.active = false;
+    }
     if (!this.flying) return;
-    const d = this.d, lead = perPhase(d.T.flashLead, d.phase);
+    const lead = perPhase(d.T.flashLead, d.phase);
     let any = false;
     for (let i = 0; i < MAX; i++) {
       const S = this.shots[i];
@@ -276,14 +288,25 @@ export class FoxPearl {
   _burst(S) {
     const d = this.d, r = this.radius, x = S.tx, z = S.tz;
     this.landed++;
-    d.fx.pearlBurst?.(x, z, r);
+    if (this.wheel) {
+      this.domes++;
+      this.dome.active = true;
+      this.dome.x = x;
+      this.dome.z = z;
+      this.dome.r = r;
+      this.dome.t = 0;
+      d.fx.moonWheelBurst?.(x, z, r);
+      d.emit?.('dragon:spell', { name: 'moonWheel', x, z });
+    } else {
+      d.fx.pearlBurst?.(x, z, r);
+    }
     d.game.shake?.(0.3);
     // his own blast tears his selves
     d.clones?.popWithin(x, z, r, 'pearl');
     // the world: it chips the floor, the lanterns, the statues
     const W = d.game.world, o = this._blow;
     o.src = W?.destructibles?.swing?.() ?? -1;
-    W?.impact?.(x, z, r, d.T.world.pearl, o);
+    W?.impact?.(x, z, r, d.T.world.pearl * (this.wheel ? 1.15 : 1), o);
     // the hero: once for the whole volley (a roll through it, never a guard)
     const pl = this.game.player, p = pl?.position;
     if (this.hit || !p || pl.alive === false || !this.flashed) return;

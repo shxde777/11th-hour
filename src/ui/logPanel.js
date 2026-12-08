@@ -91,7 +91,11 @@ export class LogPanel {
     if (this.entries.length > MAX_LINES) this.entries.shift();
     if (this._accepts(ch)) {
       this.listEl.appendChild(this._buildRow(entry));
-      while (this.listEl.children.length > 9) this.listEl.firstChild.remove();
+      while (this.listEl.children.length > 9) {
+        const first = this.listEl.firstElementChild ?? this.listEl.firstChild ?? this.listEl.children[0];
+        if (!first?.remove) break;
+        first.remove();
+      }
     }
   }
 

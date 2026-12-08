@@ -3279,6 +3279,30 @@ async function scenarioFlurry() {
   for (let i = 0; i < 12; i++) picks.push(p.flurry._pickArt(true));
   assert(new Set(picks).size === 3 && picks.every((a, i) => i === 0 || a !== picks[i - 1]), `the last blow's art changes every time (${picks.join(' ')})`);
 
+  // 4b) Signature Ghostep Flurry Art per equipped Technique (M1.30)
+  {
+    const prevTech = game.technique;
+    const expected = [
+      ['paperDouble', 'foxfireFinale'],
+      ['skybreakCut', 'skybreakSever'],
+      ['veiledWard', 'veiledEclipse'],
+      ['oneBreath', 'oneBreathCut'],
+      ['longSecond', 'longSecondSplit'],
+    ];
+    for (const [techId, wantArt] of expected) {
+      ready();
+      game.technique = techId;
+      p.debug.flurryArt = null;
+      const picked = p.flurry._pickArt(true);
+      const hp0 = d.hp;
+      const okT = p.debug.flurry(2);
+      const trT = ride();
+      assert(picked === wantArt && okT === true && trT.end?.art === wantArt && trT.end?.damage > 0 && d.hp < hp0 && trT.finite && trT.state !== 'flurry',
+        `technique ${techId}: triggers signature Flurry art ${wantArt} (${trT.end?.label}, dmg ${hp0 - d.hp})`);
+    }
+    game.technique = prevTech;
+  }
+
   // 5) the wyrm dies under the cuts: the flurry ends where it is, he comes down
   ready();
   d.hp = F.cut.damage;

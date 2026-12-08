@@ -248,7 +248,8 @@ function biteAim(d, a, reach) {
   _a.multiplyScalar(1 / len);
   a.target.copy(nb).addScaledVector(_a, r);
   a.goal.copy(a.target).addScaledVector(_a, -1.0 * S);
-  a.goal.y = Math.max(0.75 * S, a.goal.y);
+  const lowHero = d.game?.player?.state === 'knockdown' || s.chest.y < 0.85;
+  a.goal.y = Math.max((lowHero ? 0.42 : 0.75) * S, a.goal.y);
 }
 
 const _lead = { target: V(), goal: V() };
@@ -1806,21 +1807,31 @@ const OVERHEAD = {
   },
 };
 
+/** Forward bite closing speed (m/s) when a bite spec allows `lunge` after a prior knockback. */
+function biteLungeSpeed(d, reach, lunge, dur, base = 0) {
+  if (!(lunge > 0)) return base;
+  const travel = clamp(d.sense.dist - reach * 0.75, 0, lunge);
+  return Math.max(base, travel / Math.max(0.05, dur));
+}
+
 // ---- bite (the single bite's performance)
 const BITE = {
   part: 'snout',
   init(d, a, h) {
     h.st = biteStart({});
+    h.lungeV = 3.0 * S;
   },
   windup(d, a, h, k, dt) {
     h.st.impactOf = h.spec.impact ?? T.bite.impact;
     biteWindup(d, a, k, dt, h.spec.reach ?? T.bite.reach, h.st);
   },
   aim(d, a, h) {
-    biteAim(d, h.st, h.spec.reach ?? T.bite.reach);
+    const reach = h.spec.reach ?? T.bite.reach;
+    biteAim(d, h.st, reach);
+    h.lungeV = biteLungeSpeed(d, reach, h.spec.lunge ?? 0, a.dur, 3.0 * S);
   },
   active(d, a, h, k, dt) {
-    biteActive(d, h.st, k, dt, 3.0 * S, a.t, h.spec.impact ?? T.bite.impact);
+    biteActive(d, h.st, k, dt, h.lungeV ?? 3.0 * S, a.t, h.spec.impact ?? T.bite.impact);
   },
   recover(d, a, h, k) {
     biteRecover(d, h.st, k);
@@ -1902,8 +1913,7 @@ const LUNGE_BITE = {
   aim(d, a, h) {
     biteAim(d, h.st, h.spec.reach);
     // close the gap: travel up to spec.lunge so the snout ends at the player
-    const travel = clamp(d.sense.dist - h.spec.reach * 0.75, 0, h.spec.lunge);
-    h.lungeV = travel / Math.max(0.05, a.dur);
+    h.lungeV = biteLungeSpeed(d, h.spec.reach, h.spec.lunge ?? 0, a.dur, 0);
   },
   active(d, a, h, k, dt) {
     biteActive(d, h.st, k, dt, h.lungeV, a.t, h.spec.impact ?? T.bite.impact);
@@ -2650,12 +2660,13 @@ const TAIL_SLAM = {
     const p = g.player?.position;
     if (!p) return;
     const pr = playerR(g), radii = d.model.tailRadii;
+    const pad = reachWyrm() ? WYRM_REACH.r.tailPad : (Sp.width ?? 0.9);
     let hit = false;
     for (let i = 4; i <= n && !hit; i++) {
       const A = ch.p[i - 1], B = ch.p[i];
       const ex = B.x - A.x, ez = B.z - A.z, l2 = ex * ex + ez * ez || 1;
       const t = clamp(((p.x - A.x) * ex + (p.z - A.z) * ez) / l2, 0, 1);
-      const r = ((radii[Math.min(i, radii.length - 1)] ?? 0.2) + (Sp.width ?? 0.9)) * S;
+      const r = ((radii[Math.min(i, radii.length - 1)] ?? 0.2) + pad) * S;
       if (Math.hypot(p.x - (A.x + ex * t), p.z - (A.z + ez * t)) <= r + pr) hit = true;
       d.markHitbox?.(B.x, 0, B.z, r);
     }

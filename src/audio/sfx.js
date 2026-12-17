@@ -237,6 +237,40 @@ function wswish(v, t, kind, type, freq, q, pts) {
   n.connect(f).connect(g).connect(v.out);
   return f;
 }
+/** Filtered noise with a percussive envelope, rate and offset from crnd → v.out. */
+function cburst(v, t, kind, type, freq, q, a, decay, attack = 0.002) {
+  const n = v.noise(kind, t, t + attack + decay + 0.02, 0.92 + 0.16 * crnd(), crnd());
+  const f = v.filter(type, freq, q);
+  const g = v.gain(0);
+  perc(g.gain, t, a, attack, decay);
+  n.connect(f).connect(g).connect(v.out);
+  return f;
+}
+/** Filtered noise with a piecewise-linear gain envelope, rate and offset from crnd → v.out. */
+function cswish(v, t, kind, type, freq, q, pts) {
+  const D = pts[pts.length - 1][0];
+  const n = v.noise(kind, t, t + D + 0.02, 0.92 + 0.16 * crnd(), crnd());
+  const f = v.filter(type, freq, q);
+  const g = v.gain(0);
+  env(g.gain, t, pts);
+  n.connect(f).connect(g).connect(v.out);
+  return f;
+}
+const _spkTimes = [];
+/** Deterministic crackle spikes on a gain param using crnd (never Math.random). */
+function cspikes(p, t, dur, count, amp, tauMin = 0.003, tauMax = 0.012, fade = 0) {
+  _spkTimes.length = 0;
+  for (let i = 0; i < count; i++) _spkTimes.push(t + crnd() * dur);
+  _spkTimes.sort((a, b) => a - b);
+  p.setValueAtTime(0, t);
+  for (let i = 0; i < _spkTimes.length; i++) {
+    const tt = _spkTimes[i];
+    const life = (tt - t) / dur;
+    const a = amp * Math.pow(crnd(), 1.8) * (1 - fade * life);
+    p.setValueAtTime(Math.max(a, 0), tt);
+    p.setTargetAtTime(0, tt + 0.0008, tauMin + (tauMax - tauMin) * crnd());
+  }
+}
 /** bladeWhoosh's length (s) for its opts (weapon / weight / shape). */
 function bladeDur(o) {
   const heavy = o.weight === 'heavy';
@@ -315,6 +349,14 @@ export const SFX = {
     play(v, t, o) {
       const heavy = !!o.heavy;
       const crit = !!o.crit;
+      if (o.kind === 'trample') {
+        thump(v, t, 110, 34, 0.18, 0.95, 0.3);
+        thump(v, t + 0.028, 130, 42, 0.14, 0.65, 0.22);
+        cburst(v, t, 'brown', 'lowpass', 620, 0.85, 0.85, 0.16);
+        cburst(v, t + 0.01, 'pink', 'bandpass', 1400, 1.1, 0.45, 0.08, 0.001);
+        if (crit) critRing(v, t);
+        return;
+      }
       const wing = o.part === 'wing';
       const k = heavy ? 1.3 : 1;
       // meaty thud + flesh slap
@@ -323,6 +365,12 @@ export const SFX = {
       if (o.body === 'cloth') {
         // a duelist: cloth over a body, no scales (a muffled slap, no clack or tick)
         burst(v, t + 0.004, 'brown', 'bandpass', 1100, 1.0, 0.45, 0.05, 0.001);
+      } else if (o.body === 'plate') {
+        // armoured warlord (Starless Lord / heavy knights): iron plate ring + crisp metallic clack
+        burst(v, t + 0.002, 'white', 'bandpass', rnd(1850, 2600), 2.4, 0.65 * k, 0.045, 0.0008);
+        for (const [f, a, d] of [[620, 0.14, 0.16], [1180, 0.1, 0.12], [2140, 0.065, 0.09]]) {
+          ping(v, t + 0.003, 'triangle', f * rnd(0.97, 1.03), a * k, d);
+        }
       } else {
         // scaly clack (membrane thwap on wings)
         burst(v, t + 0.004, 'white', 'bandpass', wing ? 700 : rnd(2300, 3200), wing ? 1.3 : 3.5, wing ? 0.7 : 0.55, wing ? 0.08 : 0.04, 0.001);
@@ -2532,6 +2580,25 @@ export const SFX = {
       thump(v, t, 120, 52, 0.14, 0.42 * k, 0.22);
     },
   },
+  /** (M1.63) Clean bamboo stalk slice: crisp whip cut followed by hollow reed knock. */
+  bambooSlice: {
+    prio: 4, rev: 0.18, gap: 0.04, falloff: 0.75,
+    play(v, t, o) {
+      const k = clamp(num(o.power, 0.8), 0.35, 1.4);
+      swish(v, t, 'white', 'bandpass', 2400, 1.6, [[0, 0], [0.015, 0.32 * k], [0.16, 0]]);
+      burst(v, t + 0.01, 'pink', 'bandpass', rnd(760, 980), 4.0, 0.38 * k, 0.05, 0.001);
+      ping(v, t + 0.012, 'triangle', rnd(490, 560), 0.16 * k, 0.11);
+    },
+  },
+  /** (M1.38) Lifted timber / metal wreckage hurl: low groan + air rush. */
+  debrisLift: {
+    prio: 4, rev: 0.2, gap: 0.12, falloff: 0.65,
+    play(v, t, o) {
+      const k = clamp(num(o.power, 1), 0.4, 1.6);
+      swish(v, t, 'pink', 'bandpass', 460, 0.9, [[0, 0], [0.06, 0.24 * k], [0.36, 0]]);
+      thump(v, t, 145, 62, 0.12, 0.35 * k, 0.18);
+    },
+  },
   /** (P3) Wood / timber tree catching fire: dry bark snap + resin flame crackle. */
   treeCatch: {
     prio: 4, rev: 0.26, gap: 0.18, falloff: 0.7,
@@ -2543,6 +2610,259 @@ export const SFX = {
       spikes(cg.gain, t, 0.52, 11, 0.28 * k, 0.003, 0.015, 0.65);
       n.connect(bp).connect(cg).connect(v.out);
       swish(v, t + 0.04, 'pink', 'bandpass', 640, 0.85, [[0, 0], [0.1, 0.22 * k], [0.48, 0]]);
+    },
+  },
+
+  // ===== Overhaul additions: counter cut, posture tension, relics/oaths, mount, void/ash/wyrm accents =====
+  // Deterministic: every draw uses crnd(), never Math.random.
+
+  /** Quick riposte slash after a perfect parry (`player:attack` with `quick === true`). */
+  counterCut: {
+    prio: 5, rev: 0.22, gap: 0.04, gain: 0.85,
+    play(v, t, o) {
+      const step = 1 + clamp((num(o.combo, 1) | 0) - 1, 0, 4) * 0.04;
+      const bp = cswish(v, t, 'white', 'bandpass', 1400, 1.8, [[0, 0], [0.022, 0.65], [0.11, 0.18], [0.17, 0]]);
+      glide(bp.frequency, t, 1400 * step, 6800 * step, 0.12);
+      cburst(v, t + 0.004, 'white', 'highpass', 4800, 0.8, 0.28, 0.04, 0.001);
+      const f0 = 1760 * step * (0.985 + 0.03 * crnd());
+      ping(v, t + 0.003, 'sine', f0, 0.1, 0.28, 0.001);
+      ping(v, t + 0.003, 'triangle', f0 * 2.02, 0.05, 0.18, 0.001);
+      thump(v, t, 160, 72, 0.07, 0.45, 0.12);
+    },
+  },
+
+  /** Posture meter cracking past structural fracture gates. */
+  postureCrack: {
+    prio: 4, rev: 0.22, gap: 0.45, falloff: 0.6, gain: 0.65,
+    play(v, t) {
+      cburst(v, t, 'white', 'bandpass', 2400 + 500 * crnd(), 2.2, 0.5, 0.04, 0.0006);
+      cburst(v, t + 0.018, 'pink', 'bandpass', 1200, 1.5, 0.35, 0.07, 0.001);
+      ping(v, t + 0.004, 'triangle', 740 * (0.97 + 0.06 * crnd()), 0.11, 0.16, 0.001);
+      thump(v, t, 140, 58, 0.09, 0.5, 0.14);
+    },
+  },
+
+  /** Tense strained creak when a foe's posture nears breaking point (>= 82%). */
+  nearBreakCreak: {
+    prio: 4, rev: 0.28, gap: 0.9, falloff: 0.55, gain: 0.55,
+    play(v, t) {
+      const D = 0.42;
+      const f0 = 195 * (0.95 + 0.1 * crnd());
+      const s = v.osc('sawtooth', f0, t, t + D + 0.04);
+      env(s.frequency, t, [[0, f0], [D * 0.4, f0 * 1.18], [D * 0.75, f0 * 0.92], [D, f0 * 1.28]]);
+      const bp = v.filter('bandpass', 680, 5.5);
+      const g = v.gain(0);
+      env(g.gain, t, [[0, 0], [0.05, 0.16], [D * 0.65, 0.12], [D, 0]]);
+      s.connect(bp).connect(g).connect(v.out);
+      cburst(v, t + 0.08, 'white', 'bandpass', 2900, 3.0, 0.14, 0.03, 0.001);
+      ping(v, t + 0.04, 'sine', 1120, 0.04, 0.24, 0.004);
+    },
+  },
+
+  /** Warm crystalline shrine/reliquary discovery chime (`relic:chime`). */
+  reliquaryChime: {
+    prio: 3, rev: 0.55, gap: 0.35, bus: 'ui', gain: 0.75,
+    play(v, t) {
+      const notes = [69, 76, 81, 88];
+      for (let i = 0; i < notes.length; i++) {
+        const at = t + i * 0.075;
+        const f = mtof(notes[i]);
+        ping(v, at, 'sine', f, 0.09, 1.35, 0.004);
+        ping(v, at, 'triangle', f * 2.0, 0.028, 0.75, 0.004);
+      }
+      cswish(v, t, 'pink', 'bandpass', 2400, 0.8, [[0, 0], [0.18, 0.06], [0.9, 0]]);
+    },
+  },
+
+  /** Luminous memory echo / world event / level-up harmonic swell. */
+  memoryEchoChime: {
+    prio: 4, rev: 0.62, gap: 0.4, bus: 'ui', gain: 0.8,
+    play(v, t) {
+      for (const [m, dt, a, d] of [[62, 0, 0.1, 1.6], [69, 0.06, 0.085, 1.5], [74, 0.13, 0.075, 1.4], [81, 0.2, 0.06, 1.2]]) {
+        const f = mtof(m);
+        ping(v, t + dt, 'sine', f, a, d, 0.008);
+        ping(v, t + dt, 'sine', f * 2.004, a * 0.25, d * 0.6, 0.008);
+      }
+      const s = v.osc('sine', mtof(50), t, t + 1.5);
+      const g = v.gain(0);
+      env(g.gain, t, [[0, 0], [0.18, 0.08], [1.45, 0]]);
+      s.connect(g).connect(v.out);
+    },
+  },
+
+  /** Solemn bronze sanctuary bell + fifth resonance (`player:unlock`, `twelfth_hour`). */
+  oathTolling: {
+    prio: 5, rev: 0.72, gap: 0.5, bus: 'ui', gain: 0.8,
+    play(v, t) {
+      const f0 = 146.83 * (0.99 + 0.02 * crnd());
+      for (const [r, a, d] of [[0.5, 0.14, 2.2], [1, 0.2, 2.6], [1.5, 0.1, 1.9], [2.0, 0.07, 1.4], [2.76, 0.04, 1.0]]) {
+        ping(v, t + 0.004, 'sine', f0 * r, a, d, 0.004);
+      }
+      thump(v, t, 140, 56, 0.12, 0.42, 0.22);
+      cburst(v, t, 'white', 'bandpass', 2200, 2.4, 0.14, 0.04, 0.001);
+    },
+  },
+
+  /** Spectral Warhorse summon (`player:mount { mounted: true }`). */
+  mountSummon: {
+    prio: 4, rev: 0.35, gap: 0.25, gain: 0.75,
+    play(v, t) {
+      const bp = cswish(v, t, 'pink', 'bandpass', 420, 1.4, [[0, 0], [0.08, 0.32], [0.42, 0]]);
+      glide(bp.frequency, t, 420, 2400, 0.38);
+      ping(v, t + 0.02, 'sine', 660, 0.06, 0.45, 0.01);
+      ping(v, t + 0.08, 'sine', 990, 0.045, 0.4, 0.01);
+      thump(v, t + 0.14, 115, 42, 0.14, 0.55, 0.22);
+    },
+  },
+
+  /** Spectral Warhorse dismount (`player:mount { mounted: false }`). */
+  mountDismount: {
+    prio: 3, rev: 0.25, gap: 0.2, gain: 0.65,
+    play(v, t) {
+      const bp = cswish(v, t, 'pink', 'bandpass', 1800, 1.2, [[0, 0], [0.04, 0.26], [0.28, 0]]);
+      glide(bp.frequency, t, 1800, 380, 0.26);
+      thump(v, t, 130, 62, 0.09, 0.35, 0.14);
+    },
+  },
+
+  /** Spectral Warhorse hoof beat (`player:mountStep`). */
+  mountStep: {
+    prio: 1, rev: 0.06, gap: 0.055, falloff: 0.9, gain: 0.55,
+    play(v, t, o) {
+      const k = (o.gallop ? 1.25 : 0.9) * (0.88 + 0.24 * crnd());
+      const f0 = (o.gallop ? 138 : 118) * (0.94 + 0.12 * crnd());
+      thump(v, t, f0, 48, 0.06, 0.42 * k, 0.09);
+      cburst(v, t, 'brown', 'lowpass', 320, 0.8, 0.38 * k, 0.07, 0.002);
+      cburst(v, t + 0.003, 'white', 'bandpass', 1700 + 500 * crnd(), 2.2, 0.16 * k, 0.025, 0.001);
+    },
+  },
+
+  /** Spectral Warhorse jump / spectral double-jump (`player:mountJump`). */
+  mountJump: {
+    prio: 3, rev: 0.25, gap: 0.1, gain: 0.72,
+    play(v, t, o) {
+      const air = !!o.air;
+      thump(v, t, air ? 135 : 105, air ? 65 : 46, 0.12, air ? 0.5 : 0.65, 0.18);
+      const bp = cswish(v, t, air ? 'white' : 'pink', 'bandpass', air ? 900 : 500, 1.3, [[0, 0], [0.05, 0.32], [0.28, 0]]);
+      glide(bp.frequency, t, air ? 900 : 500, air ? 4200 : 2100, 0.26);
+      if (air) {
+        ping(v, t + 0.01, 'sine', 880, 0.05, 0.32, 0.004);
+        ping(v, t + 0.04, 'sine', 1320, 0.035, 0.26, 0.004);
+      }
+    },
+  },
+
+  /** Spectral Warhorse heavy four-hoof landing (`player:mountLand`). */
+  mountLand: {
+    prio: 3, rev: 0.16, gap: 0.12, gain: 0.78,
+    play(v, t) {
+      thump(v, t, 96, 34, 0.16, 0.85, 0.26);
+      thump(v, t + 0.032, 112, 42, 0.12, 0.52, 0.18);
+      cburst(v, t, 'brown', 'lowpass', 420, 0.8, 0.65, 0.18, 0.002);
+      cburst(v, t + 0.01, 'pink', 'bandpass', 1500, 1.0, 0.28, 0.1, 0.002);
+    },
+  },
+
+  /** Void lightning crack and sub-bass roll (Starless Lord). */
+  voidThunder: {
+    prio: 6, rev: 0.55, gap: 0.45, falloff: 0.4, gain: 0.85,
+    play(v, t) {
+      cburst(v, t, 'white', 'highpass', 2200, 0.7, 0.48, 0.05, 0.0006);
+      thump(v, t, 78, 22, 0.55, 1.05, 0.85);
+      const lp = v.filter('lowpass', 950, 0.8);
+      env(lp.frequency, t, [[0, 950], [0.75, 120]]);
+      const sh = v.shaper(18);
+      const g = v.gain(0);
+      perc(g.gain, t, 0.72, 0.002, 0.75);
+      const n = v.noise('brown', t, t + 0.9, 0.85 + 0.2 * crnd(), crnd());
+      n.connect(lp).connect(sh).connect(g).connect(v.out);
+      ping(v, t + 0.015, 'sine', 184 * (0.97 + 0.06 * crnd()), 0.06, 0.7, 0.004);
+    },
+  },
+
+  /** Gravitational void pull & compressed vacuum swell (Starless Lord). */
+  voidGrip: {
+    prio: 5, rev: 0.48, gap: 0.5, falloff: 0.45, gain: 0.75,
+    play(v, t) {
+      const D = 0.85;
+      const lp = v.filter('lowpass', 620, 1.6);
+      env(lp.frequency, t, [[0, 620], [D * 0.45, 220], [D, 95]]);
+      const g = v.gain(0);
+      env(g.gain, t, [[0, 0], [0.06, 0.26], [D * 0.7, 0.2], [D, 0]]);
+      lp.connect(g).connect(v.out);
+      for (const [f, det] of [[46.25, -8], [46.25, 8], [69.3, 0]]) {
+        v.osc('sawtooth', f, t, t + D + 0.05, det).connect(lp);
+      }
+      const f = cswish(v, t, 'pink', 'bandpass', 1800, 1.4, [[0, 0], [0.05, 0.22], [D, 0]]);
+      glide(f.frequency, t, 2200, 260, D);
+      thump(v, t + 0.12, 85, 32, 0.3, 0.65, 0.45);
+    },
+  },
+
+  /** Abyssal star collapse bell & dissonant cosmic shimmer (Starless Lord). */
+  darkStar: {
+    prio: 6, rev: 0.65, gap: 0.6, falloff: 0.35, gain: 0.8,
+    play(v, t) {
+      thump(v, t, 66, 20, 0.65, 1.0, 0.95);
+      const f0 = 138.59 * (0.98 + 0.04 * crnd());
+      for (const [r, a, d] of [[0.5, 0.12, 1.8], [1, 0.14, 1.6], [1.414, 0.08, 1.3], [2.71, 0.05, 0.9], [4.13, 0.03, 0.6]]) {
+        const s = v.osc('sine', f0 * r, t, t + d + 0.05);
+        glide(s.frequency, t, f0 * r * 1.03, f0 * r * 0.94, d);
+        const g = v.gain(0);
+        perc(g.gain, t, a, 0.008, d);
+        s.connect(g).connect(v.out);
+      }
+      cswish(v, t, 'white', 'bandpass', 3200, 1.8, [[0, 0], [0.12, 0.12], [1.1, 0]]);
+    },
+  },
+
+  /** Dry ash & ember scatter on swift movement (Ash Disciple). */
+  ashFlit: {
+    prio: 3, rev: 0.22, gap: 0.14, falloff: 0.7, gain: 0.62,
+    play(v, t) {
+      const D = 0.24;
+      const f = cswish(v, t, 'pink', 'bandpass', 1100, 1.3, [[0, 0], [0.03, 0.32], [D, 0]]);
+      glide(f.frequency, t, 900, 3400, D);
+      cburst(v, t + 0.015, 'white', 'highpass', 3800, 0.8, 0.14, 0.08, 0.001);
+      for (let i = 0; i < 4; i++) {
+        const tt = t + 0.02 + i * 0.042 + 0.012 * crnd();
+        cburst(v, tt, 'white', 'bandpass', 2600 + 1800 * crnd(), 2.2, 0.09, 0.012, 0.0005);
+      }
+    },
+  },
+
+  /** Sudden cinder ignition & ash flare (Ash Disciple phase 2 kindling). */
+  ashKindle: {
+    prio: 5, rev: 0.38, gap: 0.5, falloff: 0.5, gain: 0.78,
+    play(v, t) {
+      const D = 0.65;
+      const f = cswish(v, t, 'pink', 'bandpass', 340, 1.0, [[0, 0], [0.08, 0.45], [D * 0.7, 0.24], [D, 0]]);
+      env(f.frequency, t, [[0, 340], [0.16, 1800], [D, 620]]);
+      thump(v, t + 0.02, 105, 42, 0.2, 0.65, 0.32);
+      const c = v.noise('white', t + 0.03, t + D + 0.04, 1, crnd());
+      const bp = v.filter('bandpass', 3100, 1.1);
+      const cg = v.gain(0);
+      cspikes(cg.gain, t + 0.03, D * 0.85, 14, 0.34, 0.002, 0.01, 0.7);
+      c.connect(bp).connect(cg).connect(v.out);
+    },
+  },
+
+  /** Guttural ember-cough bark before the wyrm spits/lobs orbs & cinders. */
+  wyrmCough: {
+    prio: 4, rev: 0.25, gap: 0.32, falloff: 0.6, gain: 0.72,
+    play(v, t) {
+      const D = 0.28;
+      const f0 = 78 * (0.94 + 0.12 * crnd());
+      const o = v.osc('sawtooth', f0, t, t + D + 0.04);
+      env(o.frequency, t, [[0, f0 * 0.9], [0.045, f0 * 1.45], [D, f0 * 0.68]]);
+      const bp = v.filter('bandpass', 480, 2.2);
+      env(bp.frequency, t, [[0, 360], [0.05, 920], [D, 320]]);
+      const sh = v.shaper(14);
+      const g = v.gain(0);
+      env(g.gain, t, [[0, 0], [0.022, 0.34], [0.1, 0.22], [D, 0]]);
+      o.connect(bp).connect(sh).connect(g).connect(v.out);
+      thump(v, t, 118, 46, 0.12, 0.55, 0.18);
+      cburst(v, t + 0.025, 'white', 'bandpass', 2400, 1.3, 0.26, 0.07, 0.001);
     },
   },
 };

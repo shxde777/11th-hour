@@ -6447,13 +6447,13 @@ exposes audio/visual/shake sliders/steppers, keybind link, JSON export/import, a
 
 ## Event catalogue (exact names — producers → consumers)
 Player → hud/audio/fx/flow:
-- `player:attack {kind:'light'|'heavy'|'slam'|'cleave'|'thrust', combo, charge, name}` (swing starts; combo 1–5 = the chain hit, slam = hit 5, the sprint slash and the roll cut report 1; heavy = a heavy branch, combo 0–4 = the light it followed (ADR-115; the Earthbreaker after the fourth is kind slam); cleave = the charge's release, thrust = the execution against a duelist; name = the attack's data name, combat.js),
+- `player:attack {kind:'light'|'heavy'|'slam'|'cleave'|'thrust', combo, charge, name, quick}` (swing starts; combo 1–5 = the chain hit, slam = hit 5, the sprint slash and the roll cut report 1; heavy = a heavy branch, combo 0–4 = the light it followed (ADR-115; the Earthbreaker after the fourth is kind slam); cleave = the charge's release, thrust = the execution against a duelist; name = the attack's data name, combat.js; quick = true for post-deflect Counter-Cut riposte),
   `player:charge {t}` (charge start; t = seconds to full charge), `player:slam {x, z}` (the slam meets the ground: shard burst),
   `player:hitDragon {damage, part, point, heavy, crit, kind, guarded, combo, weight, shards}` (heavy = slam / cleave / thrust / plunge; kind 'plunge' = the
   head-stab, crit on an execution; guarded = a duelist's guard turned it: damage 0; point = where the cut is drawn
   (on a duelist: after his shove, where he is drawn in the held frame);
   combo = the chain hit 1-5 (1 outside the chain); weight = the cut's look and sound tier, the attack's contact:
-  light, sweep, point, slam, cleave or execute; the plunge's has neither; shards = true when only the slam's ground
+  light, sweep, point, slam, cleave, execute or trample (mounted charge); the plunge's has neither; shards = true when only the slam's ground
   shards hit (the blade is in the ground: weight null, no cut drawn, no blade sound)), `player:hurt {damage, kind, hp}`,
   `player:bounced {heavy}` (a duelist's guard deflected the hero's strike: his blade is thrown back),
   `player:block {damage, tell}`, `player:parry {tell, attack, chain, clash, light, perfect, last, flare}` (clash = the clash dance's run this parry makes on a duelist, 0 with the dance off (`?clash=0`) or no duelist's blade / body, ADR-247; flare = the blow was a parry moment, a blue flare blow: the counter follows; last = false for a string's non-final blow; chain = the hero's parries in rhythm, ≤ 1.1 s
@@ -6476,13 +6476,20 @@ Player → hud/audio/fx/flow:
   `player:subweapon {id, name, sigil, phase, uses, maxUses, guardRestore}`,
   `player:exp {gained, exp, next, level, source}` (EXP awarded from mob/boss kills or sandbox),
   `player:levelUp {level, levelsGained, statPoints, skillPoints}` (level threshold crossed; grants +1 Stat Point and +1 Skill Point),
+  `player:skillPoints {gained, skillPoints, source}` (skill points granted outside level-up, e.g. Remembrance consumption),
   `player:echoes {gained, echoes, source}` (Echoes resonance currency awarded or spent at Forge/Merchant),
   `player:weaponUpgrade {weaponLevel, spent, echoes}` (Blacksmith weapon forging upgrade +1..+10),
+  `player:unlock {id, kind}` (milestone / unlock chime trigger in audio.js),
+  `player:stanceChange {id, name, short, desc, idx}` (Blade Stance cycled [B] between Still Ash, Pale Moon, Crimson Rift; `bladeStances.js` → `hud.js`),
+  `player:masteryUp {weaponId, family, weaponRank, familyRank, skillId, skillRank, kind}` (Weapon or Technique Mastery rank up in `mastery.js` → `hud.js`),
   `player:mount {mounted}` (Spectral Warhorse summon/dismount toggle `[G]`),
   `player:mountUnlock {mountUnlocked}` (Warhorse bridle unlocked by completing Fallen Knight quest),
   `player:mountHurt {damage, hp, maxHp}` (mounted damage applied to Warhorse health),
   `player:mountDowned {hp, maxHp}` (Warhorse reduced to 0 HP; forced to walk until Campfire rest),
   `player:mountRevive {hp, maxHp}` (Warhorse restored at a Campfire or respawn),
+  `player:mountStep {x, z, sprint}` (Spectral Warhorse hoof touchdown SFX cue in `horse.js` → `audio.js`),
+  `player:mountJump {x, z}` (Spectral Warhorse leap SFX cue in `horse.js` → `audio.js`),
+  `player:mountLand {x, z, heavy}` (Spectral Warhorse landing impact SFX cue in `horse.js` → `audio.js`),
   `player:footstep {x, z, sprint}` (a planted foot's touchdown while moving, and a dash's
   two bounding steps; also the plunge's and the flurry's touchdowns. With the living world's steps piece on
   the payload carries surface too (string, optional: grass, earth, stone, ash, obsidian, sand or leaf, what
@@ -6620,7 +6627,14 @@ Dragon (any attacker; the BOSS SLOT: the wyrm or the level's boss, e.g. the Ash 
   = it stands again) and `dragon:domain {state, x, z}` (the phase-3 transition, untouched/domain.js: state sign
   = the hand sign, escape = the hero dodged through the closing wall, caught = he is held, void = the scene is
   the void, break = his death broke it). His set's scenes emit `world:scene` as the Hall's do.
-- Co-op / Sanctuary audio hooks: `coop:updated {roomId, connected, peerCount}` (`coopClient.js` -> `hud.js`), `world:bell {x, z, power}` and `dragon:bell {power}` (`audio.js` cathedral bell chimes).
+- Co-op / Sanctuary audio hooks: `coop:updated {roomId, connected, peerCount}` (`coopClient.js` -> `hud.js`), `world:bell {x, z, power}` and `dragon:bell {power}` (`audio.js` cathedral bell chimes), `dragon:voidFx {kind, name, x, z}` (`audio.js` void grip / dark star / void thunder cues).
+- Buildcraft, Codex & Living World relics:
+  `remembrance:obtained {id, isFirst, held, def}` (`remembrances.js`),
+  `relic:chime {kind, id, label, x, z}` (`remembrances.js`, `openWorldDirector.js`, `openWorldBounties.js`, `openWorldShrines.js`, `memoryEchoes.js` -> `audio.js`, `hud.js`),
+  `relic:equipped {action, slot, id, sealId}` (`talismans.js`),
+  `oath:changed {active, heat}` (`oaths.js`),
+  `codex:unlocked {id, tier, kills, kind}` (`codex.js` -> `hud.js`),
+  `world:event {id, name, sub, variant, kind}` (`openWorldWeather.js`, `openWorldBounties.js`, `openWorldShrines.js` -> `audio.js`, `hud.js`).
 Flow → hud/audio:
 - `state {from, to}`, `bonfire:rest`, `game:retry`, `game:victory`, `area {name}`, `subtitle {text, speaker, dur}`,
   `game:record {kind, record, newBestTime, newBestGrade}` (a run record was stored: an eligible won fight, or a finished boss rush, ADR-179; record = the run record of "Records" below; HUD: the title's bests; the seam a future uploader subscribes to),

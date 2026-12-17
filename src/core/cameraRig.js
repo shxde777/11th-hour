@@ -74,9 +74,10 @@ export class CameraRig {
     this.distScale = 1;
     this.t = 0;
     this.extraZoom = 0; // gameplay may push the camera out (e.g. boss framing), in meters
-    // a cinematic moment (flow.cinematic): `zoom` m added to the distance (negative = in close) and
-    // the follow focus leaned `w` (0..1) toward (x, z); flow eases them in and out
-    this.cine = { zoom: 0, x: 0, z: 0, w: 0 };
+    // a cinematic moment (flow.cinematic): `zoom` m added to the distance (negative = in close),
+    // `yaw` rad horizontal orbit around focus (for optional Orbit Deathblow cam), and the follow focus
+    // leaned `w` (0..1) toward (x, z); flow eases them in and out
+    this.cine = { zoom: 0, x: 0, z: 0, w: 0, yaw: 0 };
     // a held pull-back (hold()): metres of distance (desktop metres, scaled for the phone like a
     // cinematic's) a module asks for every frame it needs it (the Howl's fox and the hero both in frame);
     // `held` eases toward the frame's largest request, back to 0 when nobody asks. Not capped on the phone
@@ -315,7 +316,10 @@ export class CameraRig {
     const sx = (Math.sin(t * 1.13) + Math.sin(t * 2.71 + 1.3) * 0.5) * s * 0.55;
     const sz = (Math.sin(t * 1.31 + 2.1) + Math.sin(t * 2.37 + 0.4) * 0.5) * s * 0.55;
 
-    this._off.set(0, Math.sin(this.pitch), Math.cos(this.pitch)).multiplyScalar(D);
+    const yaw = Number.isFinite(this.cine?.yaw) ? this.cine.yaw : 0;
+    const sp = Math.sin(this.pitch), cp = Math.cos(this.pitch);
+    const sy = yaw ? Math.sin(yaw) : 0, cy = yaw ? Math.cos(yaw) : 1;
+    this._off.set(sy * cp, sp, cy * cp).multiplyScalar(D);
     this.camera.position.copy(this.focus).add(this._off);
     this.camera.position.x += sx;
     this.camera.position.z += sz;
@@ -328,8 +332,8 @@ export class CameraRig {
     const K = this.kickOff;
     K.set(0, 0, 0);
     if (this.kickX || this.kickY) {
-      const cpi = Math.cos(this.pitch), spi = Math.sin(this.pitch);
-      K.set(this.kickX, this.kickY * cpi, -this.kickY * spi);
+      const rx = this.kickX, ry = this.kickY * cp, rz0 = -this.kickY * sp;
+      K.set(rx * cy + rz0 * sy, ry, -rx * sy + rz0 * cy);
       this.camera.position.add(K);
       this._look.add(K);
     }
@@ -360,10 +364,12 @@ export class CameraRig {
     let tx = 0, tz = 0, tzoom = 0, lambda = FIT.lambda;
     const n = this._n, cam = this.camera;
     if (n > 0 && cam) {
+      const yaw = Number.isFinite(this.cine?.yaw) ? this.cine.yaw : 0;
       const sp = Math.sin(this.pitch), cp = Math.cos(this.pitch);
+      const sy = yaw ? Math.sin(yaw) : 0, cy = yaw ? Math.cos(yaw) : 1;
       const D = this.distance + this.fitZoom;
       const fx = this._base.x + this.fitX, fy = this._base.y, fz = this._base.z + this.fitZ + this.lead;
-      const cx = fx, cy = fy + sp * D, cz = fz + cp * D;
+      const cx = fx + sy * cp * D, cyP = fy + sp * D, cz = fz + cy * cp * D;
       const tanV = Math.tan(((Number.isFinite(cam.fov) ? cam.fov : CONFIG.camera.fov) * Math.PI) / 360);
       const asp = Number.isFinite(cam.aspect) && cam.aspect > 0.1 ? cam.aspect : 16 / 9;
       let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -371,7 +377,9 @@ export class CameraRig {
       let depthSum = 0, mDepth = 0, nm = 0;
       for (let i = 0; i < n; i++) {
         const S = this._subj[i];
-        const qx = S.x - cx, qy = S.y - cy, qz = S.z - cz;
+        const qx0 = S.x - cx, qy = S.y - cyP, qz0 = S.z - cz;
+        const qx = yaw ? qx0 * cy - qz0 * sy : qx0;
+        const qz = yaw ? qx0 * sy + qz0 * cy : qz0;
         const depth = Math.max(FIT.near, -sp * qy - cp * qz);
         const up = cp * qy - sp * qz;
         const ny = up / (depth * tanV), nx = qx / (depth * tanV * asp);

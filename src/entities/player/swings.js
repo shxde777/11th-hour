@@ -105,6 +105,7 @@ export const FH = {
   wingLo: { l: [0.4, -0.3, -0.14], lp: [0.3, -0.45, -0.85], ld: [110, -35], pn: [0, -1, 0], lk: 0 }, // low, out to his left
   tail: { l: [0.22, -0.38, -0.22], lp: [0.75, -0.3, -0.6], ld: [170, -58], pn: [-1, 0, 0], lk: 0 }, // behind the hip, the fingers back and down
   high: { l: [0.2, 0.3, -0.1], lp: [0.85, -0.3, 0.4], ld: [-10, 75], pn: [0.2, 0, 1], lk: 0 }, // RARE (the low sweep only): beside the head, never over the crown
+  // (the stand's own rest, anim.js: the sword fingers low by the left hip, ahead and down, the palm down and back, the elbow by the ribs)
   rest: { l: [0.07, -0.5, 0.06], lp: [0.36, -0.2, -0.9], ld: [14, -50], pn: [-0.35, -0.6, -0.72], lk: 0 },
 };
 
@@ -560,6 +561,130 @@ export const SWINGS = {
       { u: 2.85, h: [-0.53, -0.05, 0.06], a: [-118, 28], f: [0, 1, 0], fh: 'chest', by: -0.24, bz: 0.04, hip: -0.36, sy: -0.4, sx: 0.04 },
     ],
   },
+};
+
+SWINGS.cleaveHold = {
+  ...SWINGS.cleave,
+  keys: SWINGS.cleave.keys.map(({ fh, l, ld, ...k }) => (k.u >= 2.25 ? { ...k, two: 1, hs: 0 } : { ...k, ...(fh ? { fh } : {}), ...(l ? { l } : {}), ...(ld ? { ld } : {}) })),
+};
+
+SWINGS.heavyThrustGrip = {
+  ...SWINGS.heavyThrust,
+  keys: [...SWINGS.heavyThrust.keys, { u: 0.65, h: [-0.02, -0.36, 0.22], a: [6, 4], two: 1, lp: [0.7, -0.6, 0.3], hs: 0 }],
+};
+
+SWINGS.fallingBackhandRest = {
+  ...SWINGS.fallingBackhand,
+  ownHand: true,
+  keys: SWINGS.fallingBackhand.keys.map(({ l, ...k }) => (k.u >= 2 ? { ...k, fh: 'rest' } : l ? { ...k, l } : k)),
+};
+
+for (const [id, el] of [['A', 40], ['B', 55], ['C', 70]]) {
+  SWINGS['dbIaiDraw' + id] = { ...SWINGS.dbIaiDraw, keys: SWINGS.dbIaiDraw.keys.map((k) => (k.u > 2.1 && Array.isArray(k.a) ? { ...k, a: [k.a[0], el] } : k)) };
+}
+
+{
+  const D = SWINGS.dbIaiDraw.keys, HOLD = { h: [-0.58, -0.1, 0.1], a: [-108, 6], f: [0, 1, 0], fh: 'rest', by: -0.34, bz: 0.08, hip: -0.38, sy: -0.42, sx: 0.14 };
+  SWINGS.dbIaiDrawW = {
+    ...SWINGS.dbIaiDraw,
+    home: 0.95,
+    stow: [2.84, 2.93],
+    keys: [
+      ...D.filter((k) => k.u < 2),
+      { u: 2.0, ...HOLD, by: -0.32 },
+      { u: 2.15, ...HOLD },
+      { u: 2.71, ...HOLD, by: -0.35 },
+      { u: 2.74, h: [-0.5, -0.24, 0.2], a: [-96, -42], f: [0, 1, 0], fh: 'rest', by: -0.36, bz: 0.08, hip: -0.36, sy: -0.4, sx: 0.16 },
+      { u: 2.76, h: [-0.48, -0.26, 0.22], a: [-94, -44], f: [0, 1, 0], by: -0.36 },
+      { u: 2.785, h: [0.06, -0.36, 0.34], a: [30, -24], f: [1, 0, 0], by: -0.33, hip: -0.05, sy: -0.05, sx: 0.16 },
+      { u: 2.81, h: [0.32, -0.4, 0.08], rp: [0.15, -0.45, 0.88], a: [166, -4], f: [1, 0, 0], fh: 'rest', by: -0.3, hip: 0.22, sy: 0.16, sx: 0.2 },
+      { u: 2.93, h: [0.33, -0.41, -0.04], rp: [0.15, -0.45, 0.88], a: [166, -4], f: [1, 0, 0], by: -0.26, hip: 0.2, sy: 0.14, sx: 0.16 },
+      { u: 3.0, h: [0.3, -0.42, -0.02], a: [166, -4], f: [1, 0, 0], fh: 'rest', by: -0.14, hip: 0.1, sy: 0.06, sx: 0.08 },
+    ],
+  };
+}
+
+{
+  const W = SWINGS.dbIaiDrawW, D = SWINGS.dbIaiDraw.keys;
+  const SET_BODY = { by: -0.38, bz: -0.04, hip: 0.58, sy: 0.32, sx: 0.36 };
+  const HOLD = { h: [-0.5, -0.02, 0.32], a: [-72, 8], f: [0, 1, 0], fh: 'rest', by: -0.36, bz: 0.14, hip: -0.36, sy: -0.4, sx: 0.24 };
+  SWINGS.dbIaiDrawWS = {
+    ...W,
+    rF: [-0.16, 0.42], lF: [0.2, -0.36],
+    keys: [
+      { ...D[0], by: -0.3, hip: 0.5, sy: 0.3, sx: 0.3 },
+      { ...D[1], ...SET_BODY },
+      { ...D[2], h: [0.04, -0.2, 0.52], a: [10, -2], by: -0.34, bz: 0.04, hip: 0.1, sy: 0.05, sx: 0.28 },
+      { u: 1.8, h: [-0.36, -0.06, 0.44], a: [-55, 6], fh: 'rest', by: -0.35, bz: 0.1, hip: -0.3, sy: -0.34, sx: 0.24 },
+      { u: 2.0, ...HOLD, by: -0.34 },
+      { u: 2.15, ...HOLD },
+      { u: 2.71, ...HOLD, by: -0.37 },
+      { u: 2.74, h: [-0.46, -0.14, 0.36], a: [-62, -40], f: [0, 1, 0], fh: 'rest', by: -0.37, bz: 0.12, hip: -0.34, sy: -0.38, sx: 0.22 },
+      { u: 2.76, h: [-0.44, -0.16, 0.38], a: [-60, -42], f: [0, 1, 0], by: -0.37 },
+      ...W.keys.filter((k) => k.u > 2.77),
+    ],
+  };
+}
+
+const rg = (az, el) => [((az + 360) % 360) - 180, -el];
+const RG_GUARD = Object.freeze({ h: [-0.22, 0.0, 0.42], a: rg(-160, -35), by: -0.12, bz: 0.02, bx: 0, hip: -0.12, sy: -0.14, sx: 0.08, fh: 'chest' });
+const rgGuard = (u) => ({ u, ...RG_GUARD });
+SWINGS.rgOut = {
+  line: 'flat',
+  grip: 'reverse',
+  lF: [0.2, 0.36], fy: [0.7, -0.55],
+  keys: [
+    { u: 0.6, by: -0.18, bz: -0.06, bx: -0.05, hip: 0.44, sy: 0.52, sx: 0.16, fh: 'chest' },
+    { u: 1.0, h: [0.2, 0.0, 0.2], a: rg(-50, -30), by: -0.2, bz: -0.06, bx: -0.05, hip: 0.46, sy: 0.54, sx: 0.18, fh: 'chest' },
+    { u: 1.25, h: [0.08, -0.03, 0.36], a: rg(-75, -22) },
+    { u: 1.5, h: [-0.06, -0.05, 0.42], a: rg(-105, -18), by: -0.22, bz: 0.08, bx: 0.01, hip: -0.08, sy: 0.0, sx: 0.22, fh: 'wing' },
+    { u: 1.75, h: [-0.18, -0.04, 0.42], a: rg(-135, -20) },
+    { u: 2.0, h: [-0.26, -0.04, 0.36], a: rg(-158, -24), by: -0.2, bz: 0.1, bx: 0.05, hip: -0.4, sy: -0.4, sx: 0.12, fh: 'wing' },
+    { u: 2.25, h: [-0.24, -0.03, 0.4], a: rg(-162, -30), by: -0.18, bz: 0.08, bx: 0.04, hip: -0.32, sy: -0.34, sx: 0.12 },
+    rgGuard(2.45),
+  ],
+};
+SWINGS.rgHook = {
+  line: 'flat',
+  grip: 'reverse',
+  lF: [0.18, 0.4], fy: [0.55, -0.6],
+  keys: [
+    { u: 0.6, by: -0.18, bz: -0.06, bx: -0.05, hip: -0.46, sy: -0.52, sx: 0.2, fh: 'chest' },
+    { u: 1.0, h: [-0.36, -0.02, 0.3], a: rg(-150, -14), by: -0.2, bz: -0.06, bx: -0.05, hip: -0.42, sy: -0.48, sx: 0.22, fh: 'chest' },
+    { u: 1.25, h: [-0.24, -0.06, 0.46], a: rg(-120, -12) },
+    { u: 1.5, h: [-0.04, -0.06, 0.56], a: rg(-90, -10), by: -0.24, bz: 0.08, bx: 0.01, hip: 0.12, sy: 0.04, sx: 0.28, fh: 'chest' },
+    { u: 1.75, h: [0.14, -0.06, 0.5], a: rg(-62, -10) },
+    { u: 2.0, h: [0.24, -0.06, 0.36], a: rg(-38, -12), by: -0.22, bz: 0.11, bx: 0.05, hip: 0.4, sy: 0.42, sx: 0.24, fh: 'chest' },
+    { u: 2.25, h: [0.18, -0.08, 0.32], a: rg(-55, -15), by: -0.2, bz: 0.08, bx: 0.04, hip: 0.3, sy: 0.32, sx: 0.18 },
+    rgGuard(2.45),
+  ],
+};
+const RG_TOSS_BODY = Object.freeze({ by: -0.12, bz: 0.02, bx: 0, hip: -0.16, sy: -0.18, sx: 0.08 });
+const RG_TOSS = Object.freeze([
+  { u: 0.08, h: [-0.22, -0.12, 0.34], a: [-28, -6], ...RG_TOSS_BODY, by: -0.14, fh: 'chest' },
+  { u: 0.18, h: [-0.3, 0.02, 0.32], a: [-40, 55], ...RG_TOSS_BODY, sy: -0.22, fh: 'chest' },
+  { u: 0.3, h: [-0.28, -0.06, 0.34], a: [-60, 10] },
+  { u: 0.52, h: [-0.26, 0.08, 0.38], a: rg(-165, -68), ...RG_TOSS_BODY },
+  { u: 0.64, h: [-0.25, 0.07, 0.39], a: rg(-165, -68) },
+  { u: 0.76, h: [-0.23, -0.04, 0.4], a: rg(-162, -48), ...RG_TOSS_BODY, by: -0.15 },
+]);
+const rgFirst = (c) => ({ ...c, ownWind: true, keys: [...RG_TOSS, ...c.keys.filter((k) => k.u >= 1)] });
+SWINGS.rgOut1 = rgFirst(SWINGS.rgOut);
+SWINGS.rgHook1 = rgFirst(SWINGS.rgHook);
+SWINGS.rgRise = {
+  line: 'right',
+  grip: 'reverse',
+  lF: [0.15, 0.48], rF: [-0.17, -0.46], fy: [0.15, -0.75], drag: 0.14,
+  keys: [
+    { u: 0.6, by: -0.22, bz: -0.06, bx: -0.05, hip: -0.36, sy: -0.4, sx: 0.24, fh: 'wingLo' },
+    { u: 1.0, h: [-0.3, -0.3, 0.18], a: rg(-150, -40), by: -0.26, bz: -0.04, bx: -0.05, hip: -0.34, sy: -0.4, sx: 0.26, fh: 'wingLo' },
+    { u: 1.25, h: [-0.18, -0.2, 0.44], a: rg(-115, -45) },
+    { u: 1.5, h: [-0.04, -0.1, 0.52], a: rg(-100, -45), by: -0.16, bz: 0.08, bx: 0.01, hip: 0.06, sy: 0.06, sx: 0.16, fh: 'wingLo' },
+    { u: 1.75, h: [0.1, -0.02, 0.46], a: rg(-105, -42) },
+    { u: 2.0, h: [0.2, 0.02, 0.36], a: rg(-115, -40), by: -0.1, bz: 0.08, bx: 0.04, hip: 0.32, sy: 0.36, sx: 0.04, fh: 'wingLo' },
+    { u: 2.25, h: [0.12, 0.0, 0.38], a: rg(-135, -34), by: -0.1, bz: 0.06, bx: 0.03, hip: 0.22, sy: 0.24, sx: 0.06 },
+    rgGuard(2.45),
+  ],
 };
 
 SWINGS.heavyThrustGrip = {

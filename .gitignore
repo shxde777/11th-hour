@@ -8,5 +8,6 @@ __pycache__/
 output/
 scratch/
 *.zip
+3d-engine-studio/
 assets/weapons/
 assets/costumes/

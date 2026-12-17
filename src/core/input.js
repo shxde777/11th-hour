@@ -21,7 +21,7 @@
 import { Bindings, installActions } from './bindings.js';
 
 const PREVENT = new Set(['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'F1']);
-const MOUSE_CODE = { Mouse0: 0, Mouse1: 1, Mouse2: 2 };
+const MOUSE_CODE = { Mouse0: 0, Mouse1: 1, Mouse2: 2, Mouse3: 3, Mouse4: 4 };
 const TOUCH_MOUSE_GUARD = 1000; // ms after a touch during which mouse events are treated as synthetic
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
@@ -32,21 +32,21 @@ export class Input {
     this.keys = new Set();
     this.pressedKeys = new Set();
     this.releasedKeys = new Set();
-    this.buttons = [false, false, false];
-    this.pressedButtons = [false, false, false];
-    this.releasedButtons = [false, false, false];
+    this.buttons = [false, false, false, false, false];
+    this.pressedButtons = [false, false, false, false, false];
+    this.releasedButtons = [false, false, false, false, false];
     this.mouse = { x: 0, y: 0, ndcX: 0, ndcY: 0, inside: false };
     this.wheel = 0;
     this.anyPressed = false;
     this.enabled = true;
     // virtual (touch) sources
     this.vKeys = new Set();
-    this.vButtons = [false, false, false];
+    this.vButtons = [false, false, false, false, false];
     this.vAxis = { x: 0, y: 0 };
     this.dodgeAim = { x: 0, y: 0, set: false }; // a direction for this frame's dodge press (touch swipe; ADR-271)
     // virtual (gamepad) source
     this.pKeys = new Set();
-    this.pButtons = [false, false, false];
+    this.pButtons = [false, false, false, false, false];
     this.pAxis = { x: 0, y: 0 };
     this.kbmT = -Infinity; // performance.now() of the last real keyboard / mouse event
     this.lastTouch = -Infinity; // performance.now() of the last touch pointer event
@@ -73,13 +73,17 @@ export class Input {
     });
     addEventListener('blur', () => {
       this.keys.clear();
-      this.buttons = [false, false, false];
+      this.buttons = [false, false, false, false, false];
       this.releaseVirtual();
       this.releasePad();
     });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    addEventListener('auxclick', (e) => {
+      if (e.button === 3 || e.button === 4) e.preventDefault?.();
+    });
     addEventListener('mousedown', (e) => {
-      if (e.button > 2 || this._fromTouch()) return;
+      if (e.button === 3 || e.button === 4) e.preventDefault?.();
+      if (e.button < 0 || e.button > 4 || this._fromTouch()) return;
       this.kbmT = now();
       if (e.target !== canvas && !e.target.closest?.('[data-passthrough]')) return;
       this.buttons[e.button] = true;
@@ -88,7 +92,8 @@ export class Input {
       if (e.button === 1) e.preventDefault();
     });
     addEventListener('mouseup', (e) => {
-      if (e.button > 2 || this._fromTouch()) return;
+      if (e.button === 3 || e.button === 4) e.preventDefault?.();
+      if (e.button < 0 || e.button > 4 || this._fromTouch()) return;
       this.buttons[e.button] = false;
       this.releasedButtons[e.button] = true;
     });
@@ -195,7 +200,7 @@ export class Input {
   /** Release every virtual key / button (with their `released` edges) and centre the stick. */
   releaseVirtual() {
     for (const code of [...this.vKeys]) this.setVirtual(code, false);
-    for (let b = 0; b < 3; b++) if (this.vButtons[b]) this.setVirtual(`Mouse${b}`, false);
+    for (let b = 0; b < 5; b++) if (this.vButtons[b]) this.setVirtual(`Mouse${b}`, false);
     this.vAxis.x = this.vAxis.y = 0;
   }
 
@@ -231,7 +236,7 @@ export class Input {
   /** Release every gamepad key / button (with their `released` edges) and centre its stick. */
   releasePad() {
     for (const code of [...this.pKeys]) this.setPad(code, false);
-    for (let b = 0; b < 3; b++) if (this.pButtons[b]) this.setPad(`Mouse${b}`, false);
+    for (let b = 0; b < 5; b++) if (this.pButtons[b]) this.setPad(`Mouse${b}`, false);
     this.pAxis.x = this.pAxis.y = 0;
   }
 
@@ -239,8 +244,8 @@ export class Input {
     this.pressedKeys.clear();
     this.dodgeAim.set = false;
     this.releasedKeys.clear();
-    this.pressedButtons = [false, false, false];
-    this.releasedButtons = [false, false, false];
+    this.pressedButtons = [false, false, false, false, false];
+    this.releasedButtons = [false, false, false, false, false];
     this.wheel = 0;
     this.anyPressed = false;
   }

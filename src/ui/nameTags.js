@@ -183,7 +183,14 @@ export class NameTags {
     else if (locked) this.lockT += num(dt, 0);
     this._locked = locked;
     const M = LOCK_MARK;
-    const a = locked ? M.peak * Math.min(1, Math.max(0, 1 - (this.lockT - M.hold) / M.fade)) : 0;
+    const ringOn = !!this.game?.lockOnRing;
+    this.reticle.node.classList.toggle('lock-ring-on', ringOn);
+    if (this._ringGlyph !== ringOn) {
+      this._ringGlyph = ringOn;
+      this.reticle.label.textContent = ringOn ? '◉' : '◇';
+    }
+    const baseA = locked ? M.peak * Math.min(1, Math.max(0, 1 - (this.lockT - M.hold) / M.fade)) : 0;
+    const a = locked && ringOn ? Math.max(0.75, baseA) : baseA;
     if (visible && a > 0.004 && targetable && lockOk) {
       this._place(this.reticle, this.lock.x, this.lock.y, this.lock.z);
       if (Math.abs(a - this._lockA) > 0.008) {

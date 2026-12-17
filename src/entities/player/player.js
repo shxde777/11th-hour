@@ -18,6 +18,7 @@ import { parryMoveDef } from './parryMove.js';
 import { DEFAULT_LOADOUT, SWORD_PARAM, swordFromUrl } from './gear/index.js';
 import { DEFAULT_METAL, getMetal } from './gear/metals.js';
 import { CLASH, clashBurst, clashGrind, closestOnSegments } from '../../combat/clashFx.js';
+import { crossingFx } from '../../combat/duelContact.js';
 import { CUT_LOOK } from '../../combat/cutFx.js';
 import { CONTACT, ContactBody, contactOn, findContact, newPin, pinAt, pinStep } from '../../combat/contact.js';
 import { HitReact } from '../enemies/duelist/react.js';
@@ -37,6 +38,9 @@ import { SwordMystic } from './swordMystic.js';
 import { CinemaEnchantFx } from './cinemaEnchantFx.js';
 import { CinemaCombatVfx } from './cinemaCombatVfx.js';
 import { PlayerWeaponEffects } from './weaponFx.js';
+import { BladeStanceController } from './bladeStances.js';
+import { createDefaultBuildModifiers, computeBuildModifiers } from '../../game/buildModifiers.js';
+import { armorResonanceFromLoadout } from '../../game/talismans.js';
 import { SamuraiV1System } from './samuraiV1Vfx.js';
 import { resolveWeaponMoveset } from './weaponAbilities.js';
 import { MountController, MOUNT_TUNE } from '../mount/horse.js';
@@ -45,6 +49,7 @@ import { ELDEN_LOOKS } from './gear/eldenSets.js';
 import { LEGENDARY_LOOKS } from './gear/legendarySets.js';
 import { REF11_LOOKS } from './gear/ref11.js';
 import { GRAND_LOOKS } from './gear/grandLooks.js';
+import { tripoGuard } from './tripoPose.js';
 import { Presence } from './presence.js';
 
 const ALL_LOOKS = { ...HERO_LOOKS, ...MAGE_LOOKS, ...ELDEN_LOOKS, ...LEGENDARY_LOOKS, ...GRAND_LOOKS, ...REF11_LOOKS };
@@ -431,6 +436,7 @@ export class Player {
     this.sub = new PlayerSubWeapon(this);
     this.weaponFx = new PlayerWeaponEffects(this);
     this.mount = new MountController(this);
+    this.stances = new BladeStanceController(this);
     this.presence = new Presence(this);
     this._onMountKey = (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -460,7 +466,7 @@ export class Player {
     globalThis.addEventListener?.('keydown', this._onMountKey);
     // camera lean (model.js LEAN): visual only; hits and the dragon's aim use unleaned positions
     this.lean = installLean(this.object3d, this.drawScale);
-    this.sweep = new SwordSweep(this.rig.sword, (v) => this.unlean(v), this.rig.weaponDims);
+    this.sweep = new SwordSweep(this.rig.blade ?? this.rig.sword, (v) => this.unlean(v), this.rig.weaponDims);
     // CONTACT (?contact=a): his body answers where a blow met it (the duelists' HitReact, drawn only: after
     // the sword's sweep is read, off again before the animator runs)
     this.hitReact = new HitReact(this);
@@ -472,17 +478,100 @@ export class Player {
     const s = CONFIG.world.playerSpawn;
     this.respawn(s.x, s.z);
     this.progMod = null;
+    this.buildMod = createDefaultBuildModifiers();
+    this._tempTonic = null;
     this.progressionDmgMult = 1;
     this.syncProgression(true);
   }
 
+  /** Buildcraft layers apply in Open World, Testing Sandbox, and unit-test stubs (never in ranked 11 Boss Rush LEVELS). */
+  isBuildcraftAllowed() {
+    const g = this.game;
+    if (!g || g.rush?.active) return false;
+    const lvl = g.level;
+    return !lvl || Boolean(lvl.isOpenWorld || lvl.isTesting);
+  }
+
+  /** Temporary Open World Ember Tonic buff (e.g. from Vesper the Distiller). */
+  applyTempTonic(tonic = {}) {
+    if (!this.isBuildcraftAllowed()) return false;
+    const dur = fin(tonic.dur, 90);
+    if (!(dur > 0)) {
+      this._tempTonic = null;
+    } else {
+      this._tempTonic = {
+        id: tonic.id ?? 'ember_tonic',
+        name: tonic.name ?? 'Ember Tonic',
+        t: dur,
+        mods: tonic.mods ?? {},
+      };
+    }
+    this.syncBuildModifiers(false);
+    return true;
+  }
+
+  /** Aggregate Progression + Armor Resonance + Tempering + Talismans + Seals + Mastery + Oaths + Stance into `this.buildMod`. */
+  syncBuildModifiers(initial = false, progOverride = undefined) {
+    const out = this.buildMod ?? (this.buildMod = createDefaultBuildModifiers());
+    if (!this.isBuildcraftAllowed()) {
+      computeBuildModifiers({}, out);
+      this.weaponFx?.syncRig?.();
+      this.mount?.syncStats?.();
+      this.sub?.reset?.(true);
+      return out;
+    }
+    const g = this.game;
+    const pm = progOverride !== undefined ? progOverride : (this.progMod ?? g?.progression?.derived?.() ?? null);
+    const loadout = this.rig?.loadout ?? null;
+    const ar = armorResonanceFromLoadout(loadout, this.metal);
+    const tm = g?.talismans?.derived?.() ?? null;
+    const sm = tm?.seal ?? null;
+    const techId = this.tech?.activeId?.() ?? null;
+    const subId = this.sub?.activeId?.() ?? null;
+    const wId = this.rig?.weaponItem?.id ?? loadout?.weapon ?? null;
+    const mm = g?.mastery?.derived?.(wId, techId, subId) ?? null;
+    const ascTier = g?.openWorld?.ascensionTier ?? 0;
+    const om = g?.oaths?.derived?.(ascTier) ?? null;
+    const st = this.stances?.mods?.() ?? null;
+    const tb = this._tempTonic && this._tempTonic.t > 0 ? this._tempTonic.mods : null;
+    computeBuildModifiers({
+      progMod: pm,
+      magePieces: this.weaponFx?.stats?.magePieces ?? 0,
+      armorResonance: ar,
+      talismanMods: tm,
+      sealMods: sm,
+      masteryMod: mm,
+      oathMod: om,
+      stanceMod: st,
+      tempBuffs: tb,
+    }, out);
+    const targetMaxGuard = Math.round((GUARD.max + (pm?.maxGuardBonus ?? 0)) * (out.guardMaxMult ?? 1));
+    const targetMaxFlasks = Math.max(1, Math.round((TUNE.maxFlasks + (pm?.flaskBonus ?? 0)) * (out.flaskCapMult ?? 1)));
+    if (this.maxGuard !== targetMaxGuard) {
+      const gRatio = this.maxGuard > 0 ? this.guard / this.maxGuard : 1;
+      this.maxGuard = targetMaxGuard;
+      this.guard = initial || gRatio >= 0.999 ? targetMaxGuard : Math.min(targetMaxGuard, targetMaxGuard * gRatio);
+    }
+    if (this.maxFlasks !== targetMaxFlasks) {
+      const diff = targetMaxFlasks - this.maxFlasks;
+      this.maxFlasks = targetMaxFlasks;
+      this.flasks = initial ? targetMaxFlasks : Math.max(0, Math.min(targetMaxFlasks, this.flasks + Math.max(0, diff)));
+    }
+    this.weaponFx?.syncRig?.();
+    this.mount?.syncStats?.();
+    this.sub?.reset?.(true);
+    return out;
+  }
+
   /** Apply Attributes & Skill Tree bonuses cleanly without altering Lv 1 baseline defaults. */
   syncProgression(initial = false) {
-    const D = this.game?.progression?.derived?.() ?? null;
+    const allowed = this.isBuildcraftAllowed();
+    const D = allowed ? (this.game?.progression?.derived?.() ?? null) : null;
     this.progMod = D;
+    const B = this.syncBuildModifiers(initial, D);
     const targetMaxHp = TUNE.maxHp + (D?.maxHpBonus ?? 0);
-    const targetMaxGuard = GUARD.max + (D?.maxGuardBonus ?? 0);
-    const targetMaxFlasks = TUNE.maxFlasks + (D?.flaskBonus ?? 0);
+    const targetMaxGuard = Math.round((GUARD.max + (D?.maxGuardBonus ?? 0)) * (B?.guardMaxMult ?? 1));
+    const targetMaxFlasks = Math.max(1, Math.round((TUNE.maxFlasks + (D?.flaskBonus ?? 0)) * (B?.flaskCapMult ?? 1)));
     if (this.maxHp !== targetMaxHp) {
       const ratio = this.maxHp > 0 ? this.hp / this.maxHp : 1;
       this.maxHp = targetMaxHp;
@@ -498,7 +587,7 @@ export class Player {
       this.maxFlasks = targetMaxFlasks;
       this.flasks = initial ? targetMaxFlasks : Math.max(0, Math.min(targetMaxFlasks, this.flasks + Math.max(0, diff)));
     }
-    this.progressionDmgMult = (D?.meleeMult ?? 1) * (D?.weaponMult ?? 1);
+    this.progressionDmgMult = (D?.meleeMult ?? 1) * (D?.weaponMult ?? 1) * (B?.dmgMult ?? 1);
     this.mount?.syncStats?.();
   }
 
@@ -565,7 +654,7 @@ export class Player {
     if (this.iframeT > 0) return true; // Ghostep / the plunge's landing
     if (this.state === 'roll') {
       const R = this._rollTune();
-      return this.stateT >= R.iframes[0] && this.stateT <= R.iframes[1];
+      return this.stateT >= R.iframes[0] && this.stateT <= R.iframes[1] + (this.buildMod?.iframeBonus ?? 0);
     }
     if (this.state === 'jumpKick' && this.jmp.hit && this.stateT <= 0.22) return true;
     if (this.state === 'knockdown') return this.stateT >= TUNE.knockdownDur - TUNE.getUpIframes;
@@ -684,14 +773,19 @@ export class Player {
     // (d) parry: RMB pressed shortly before impact, attacker in the front arc; pressed within
     // perfectParryWindow it is a perfect parry (deflect.perfect: the attacker and its bullets read it)
     // (a blow may carry its own window, hit.parryWindow: the wyrm's blue blows open it at their flash, ?blueTiming=a)
-    const pWin = Number.isFinite(hit.parryWindow) && hit.parryWindow > 0 ? hit.parryWindow : DEFENSE.parryWindow;
+    const bm = this.buildMod;
+    const baseWin = Number.isFinite(hit.parryWindow) && hit.parryWindow > 0 ? hit.parryWindow : DEFENSE.parryWindow;
+    const pWin = baseWin * (bm?.parryWindowMult ?? 1);
+    const perfectWin = baseWin > DEFENSE.parryWindow ? pWin : perfectParryWindow() * (bm?.parryWindowMult ?? 1);
+    const parryDt = this.time - this.rmb.parryT;
+    const canParry = bm?.perfectParryOnly ? parryDt <= perfectWin : parryDt <= pWin;
     if (
       parryable &&
       this._canGuard() &&
-      this.time - this.rmb.parryT <= pWin &&
+      canParry &&
       (hit.around || this._inArc(DEFENSE.parryArc, hasFrom, fx, fz, hasAtk ? ap : null))
     ) {
-      const perfect = this.time - this.rmb.parryT <= (pWin > DEFENSE.parryWindow ? pWin : perfectParryWindow()); // (?parry=one, the default: every parry; ADR-279)
+      const perfect = parryDt <= perfectWin;
       this._parry(tell, attack, hasSrc ? sx : NaN, hasSrc ? sz : NaN, !!hit.light, perfect, hit);
       return RESULT.PARRIED;
     }
@@ -754,6 +848,7 @@ export class Player {
     const met = this._strikeMet(attacker, big || tell === TELL.BLUE, false, this._v) || (hit.melee === true && this._pointMet(hit.point, hasSrc ? sx : NaN, hasSrc ? sz : NaN, this._v));
     if (!met) this.getChestPos(this._v, true);
     this.fx.hurt(this._v.x, this._v.y, this._v.z, nx, nz, big);
+    if (hit.steel && !hit.bullet && !knockdown && attacker === this.game.dragon) this.game.duelContact?.hit(this, nx, nz, big);
     if (met) this._reactTo(this._v, this.struck, nx, nz, big || tell === TELL.BLUE);
     this._emit('player:hurt', { damage: dmg, kind, hp: this.hp });
 
@@ -778,7 +873,7 @@ export class Player {
         this._setKb(nx, nz, Math.max(kb, 1.2));
         this._enter('knockdown', 'knockdown', hot ? 0.1 : 0.06);
       }
-    } else if ((kb > 0 && !stunned) || (dmg >= TUNE.minStaggerDamage && !guarded)) {
+    } else if ((kb > 0 && !stunned) || (dmg >= TUNE.minStaggerDamage + (this.buildMod?.poiseResistBonus ?? 0) && !guarded)) {
       if (this.state !== 'knockdown' && this.state !== 'guardBreak') {
         const kept = stun > 0 ? this.buf.action : null, keptT = this.buf.t;
         this._interrupt();
@@ -1001,19 +1096,31 @@ export class Player {
     this._applyTint(rig);
     const root = this.object3d, old = this.rig;
     this.batch?.dispose(); // the old rig's rigid batches (their bone slots are reused below)
-    for (const c of [...root.children]) root.remove(c);
+    const gone = [...root.children];
+    for (const c of gone) root.remove(c);
     for (const c of [...rig.root.children]) root.add(c);
     rig.root = root;
     old.body?.traverse((o) => {
       if (o.isMesh) o.geometry?.dispose();
     });
+    // (the body skinned on the GPU, `?tripoSkin=`, gear/tripoBodySkin.js: its meshes hang on the root, not the body, and
+    // share one skeleton, whose bone texture is freed once)
+    const skels = new Set();
+    for (const c of gone) {
+      c.traverse((o) => {
+        if (!o.isSkinnedMesh) return;
+        o.geometry?.dispose();
+        if (o.skeleton) skels.add(o.skeleton);
+      });
+    }
+    for (const k of skels) k.dispose();
     for (const m of old.mats) m.dispose();
     this.rig = rig;
     const onFootstep = this.anim.onFootstep;
     this.anim = new HeroAnimator(rig, this, null, { freeHand: true });
     this.anim.onFootstep = onFootstep;
     this.fx.rig = rig;
-    this.sweep.sword = rig.sword;
+    this.sweep.sword = rig.blade ?? rig.sword;
     this.sweep.dims = rig.weaponDims ?? DIM;
     this.sweep.valid = false;
     this.weaponFx?.syncRig();
@@ -1022,6 +1129,7 @@ export class Player {
     this._updateMaterials(0);
     root.updateMatrixWorld(true);
     this.samuraiV1?.onEquipmentChanged?.();
+    this.syncBuildModifiers?.(false);
     return rig.loadout;
   }
 
@@ -1081,6 +1189,7 @@ export class Player {
     const metalTint = getMetal(this.metal)?.tint;
     if (metalTint) tintHero(M, metalTint);
     this.samuraiV1?.onEquipmentChanged?.();
+    this.syncBuildModifiers?.(false);
   }
 
   /** Switch armor metal coating live without rebuilding geometry. Throws on unknown id. */
@@ -1138,7 +1247,7 @@ export class Player {
     // regenDelay s (the owner's note 2026-12-04; ADR-guard-stakes)
     if (guardStakes() && (this.blocking || this.state === 'attack' || this.state === 'heavy')) this.guardWait = Math.max(fin(this.guardWait), guardTune().regenDelay);
     if (this.guardWait > 0) this.guardWait -= dt;
-    else if (this.guard < this.maxGuard && this.alive) this.guard = Math.min(this.maxGuard, this.guard + guardTune().regenRate * (this.progMod?.guardRegenMult ?? 1) * dt);
+    else if (this.guard < this.maxGuard && this.alive) this.guard = Math.min(this.maxGuard, this.guard + guardTune().regenRate * (this.buildMod?.guardRegenMult ?? this.progMod?.guardRegenMult ?? 1) * dt);
     if (this.streak > 0 && DEFENSE.flurry.keepStreak > 0) {
       this.streakT += dt;
       if (this.streakT > DEFENSE.flurry.keepStreak) this._streakEnd();
@@ -1156,6 +1265,14 @@ export class Player {
     this.sub?.update(dt);
     this.weaponFx?.update(dt);
     this.samuraiV1?.update(dt, this.time);
+    this.stances?.update?.(dt);
+    if (this._tempTonic) {
+      this._tempTonic.t -= dt;
+      if (this._tempTonic.t <= 0) {
+        this._tempTonic = null;
+        this.syncBuildModifiers?.(false);
+      }
+    }
     this.mount?.update(dt);
     this.presence?.update(dt);
     if (this.hp <= 0 && this.state !== 'dead') this._die(); // hp zeroed from outside: never stuck half-dead
@@ -1261,6 +1378,7 @@ export class Player {
     } else if (inp.actPressed('lockOn')) this._toggleLock();
     if (inp.actPressed('technique')) this._buffer('technique');
     if (inp.actPressed('subweapon')) this._buffer('subweapon');
+    if (inp.actPressed('bladeStance')) this.stances?.cycle?.(1);
 
     // attack (LMB / R1 / ATTACK): a press starts a light attack at once. heavy (RMB / R2 / HEAVY): a
     // press starts the chain's heavy branch (combat.js heavyAfter); held past CHARGE.hold it is the
@@ -1617,6 +1735,9 @@ export class Player {
 
   // --- block / parry -------------------------------------------------
   _startBlock(blend = 0.08) {
+    // (`?tripoGuard=a|b`, tripoPose.js: on the Tripo hero the hands rise over a little longer; the block itself is up at once)
+    const TG = tripoGuard(this.anim?.rig);
+    if (TG) blend = Math.max(blend, TG.blend);
     this.atk = null;
     this.chargeK = 0;
     if (this.buf.action === 'light' || this.buf.action === 'heavy') this.buf.action = null;
@@ -1707,6 +1828,7 @@ export class Player {
     // (the knock, ?parryMove, is a blow's: a deflected bullet keeps the small snap, `light`)
     const M = this._meetBlade(!light && hit?.steel ? hit.attacker : null, hit?.last !== false, nx, nz, !light);
     const cv = this._v, e1 = M.e1, e2 = M.e2, spray = M.spray, met = M.met;
+    const meetX = cv.x, meetY = cv.y, meetZ = cv.z;
     const last = hit?.last !== false; // (a string's non-final blow says `last: false`)
     const big = tell === TELL.BLUE;
     const ret = light && !!perfect; // a bullet sent back (bullets.js reads deflect.perfect)
@@ -1717,7 +1839,11 @@ export class Player {
     // today | sharp | cinema); `PM.T` null = today's numbers below. Nothing of the rules moves
     // (a parry moment ends his string: it counts as its last blow for cinema's full beat)
     const PM = perfect && !light ? this.fx.perfectMoment?.('parry', last || moment, fin(this.streak) + 1) : null, PT = PM?.T ?? null;
-    this.fx.parry(cv.x, cv.y, cv.z, big, D.n, -nx, -nz, { e1, e2, spray, perfect: !!perfect && !light, light, ring: light ? 0 : perfect || big ? 2 : last ? 1 : 0, met, feel: PM, last: !!last, streak: db ? this.parryRun + (perfect ? 1 : 0) : light ? undefined : fin(this.streak) + 1 });
+    const chain = D.n;
+    crossingFx(g, met && !light ? hit?.attacker : null, 'parry', cv.x, cv.y, cv.z,
+      { e1, e2, spray, perfect: !!perfect && !light, light, ring: light ? 0 : perfect || big ? 2 : last ? 1 : 0,
+        met, feel: PM, last: !!last, streak: db ? this.parryRun + (perfect ? 1 : 0) : light ? undefined : fin(this.streak) + 1 },
+      (x, y, z, o) => this.fx.parry(x, y, z, big, chain, -nx, -nz, o));
     if (moment) this.fx.flareParry?.(cv.x, cv.y, cv.z, -nx, -nz);
     if (ret) this.fx.perfectParry?.(cv.x, cv.y, cv.z, -nx, -nz);
     if (light) {
@@ -1738,12 +1864,13 @@ export class Player {
     }
     this.samuraiV1?.triggerParryCounter?.(cv, -nx, -nz, perfect);
     // every parry gives guard back at once (GUARD.parry)
-    this._guardGain((light ? GUARD.parryLight : GUARD.parry[tell] ?? GUARD.parry.normal) + (perfect ? GUARD.perfect : 0) + (this.weaponFx?.parryPostureBonus ?? 0));
-    if (!light && (this.progMod?.parryHeal ?? 0) > 0 && this.alive) {
-      this.hp = Math.min(this.maxHp, this.hp + this.progMod.parryHeal);
+    this._guardGain((light ? GUARD.parryLight : GUARD.parry[tell] ?? GUARD.parry.normal) + (perfect ? GUARD.perfect : 0) + (this.weaponFx?.parryPostureBonus ?? 0) + (this.buildMod?.parryPostureBonus ?? 0));
+    const pHeal = (this.buildMod?.parryHealBonus ?? 0) || (this.progMod?.parryHeal ?? 0);
+    if (!light && pHeal > 0 && this.alive) {
+      this.hp = Math.min(this.maxHp, this.hp + pHeal);
     }
     // a perfect parry of a blow (not a bullet) readies the counter cut (DEFENSE.perfectParry)
-    if (perfect && !light) this.quickUntil = this.time + DEFENSE.perfectParry.cutWindow;
+    if (perfect && !light) this.quickUntil = this.time + DEFENSE.perfectParry.cutWindow + (this.buildMod?.counterWindowAdd ?? 0);
     // (deathblow mode: a parried last blow recoils him and opens the counter cut's window, perfect or not)
     if (db && last) this.quickUntil = this.time + DEFENSE.perfectParry.cutWindow;
     if (!light) {
@@ -1768,7 +1895,8 @@ export class Player {
     // screen reads them: flow.js). `clash`: the clash dance's run this parry makes on a duelist (his
     // clashPeek, before his onParried counts it; 0: off, or no blade / body of a duelist's: audio.js rings it)
     const clash = !light && typeof hit?.attacker?.clashPeek === 'function' ? hit.attacker.clashPeek() | 0 : 0;
-    this._emit('player:parry', { tell, attack, chain: D.n, clash, light, perfect: !!perfect, last, flare: moment, feel: PM?.mode ?? 'today', beat: PM?.beat ?? '' });
+    // (x / y / z: where the blades met, the clash's crossing: the clash gust's ring starts there, ADR-clash-gust)
+    this._emit('player:parry', { tell, attack, chain: D.n, clash, light, perfect: !!perfect, last, flare: moment, feel: PM?.mode ?? 'today', beat: PM?.beat ?? '', x: meetX, y: meetY, z: meetZ });
     this.tech?.gain((light ? (perfect ? TECHNIQUE_TUNE.gain.parryBulletPerfect : TECHNIQUE_TUNE.gain.parryBullet) : (perfect ? TECHNIQUE_TUNE.gain.perfectParry : TECHNIQUE_TUNE.gain.parry)) + (this.weaponFx?.parrySpiritBonus ?? 0));
   }
 
@@ -1936,7 +2064,7 @@ export class Player {
     const B = this._cBody ?? (this._cBody = new ContactBody(THREE));
     this.object3d.updateMatrixWorld(true);
     if (!B.fromRig(this.rig, this.drawScale || 1)) return false;
-    const s = this.rig.sword, G0 = (this._cG0 ??= new THREE.Vector3()), G1 = (this._cG1 ??= new THREE.Vector3());
+    const s = this.rig.blade ?? this.rig.sword, G0 = (this._cG0 ??= new THREE.Vector3()), G1 = (this._cG1 ??= new THREE.Vector3());
     G0.set(0, 0, DIM.bladeBase).applyMatrix4(s.matrixWorld);
     G1.set(0, 0, DIM.drawnTip).applyMatrix4(s.matrixWorld);
     this._cGuard = !!guard;
@@ -2043,7 +2171,7 @@ export class Player {
     if (N.k > 0) {
       this._poseNow();
       this.object3d.updateMatrixWorld(true);
-      const s = this.rig.sword;
+      const s = this.rig.blade ?? this.rig.sword;
       G0.set(0, 0, DIM.bladeBase).applyMatrix4(s.matrixWorld);
       G1.set(0, 0, DIM.drawnTip).applyMatrix4(s.matrixWorld);
       closestOnSegments(G0, G1, limb ? t : h, t, C[0], C[1]);
@@ -2181,7 +2309,9 @@ export class Player {
       e1 = M.e1;
       e2 = M.e2;
     }
-    clashBurst(g, cv.x, Math.max(0.75, cv.y), cv.z, { pal: counter ? CLASH.perfect : CLASH.trade, power: counter ? 2 : heavy ? 1.6 : 1.35, e1, e2, ring: 2 });
+    crossingFx(g, counter || crush ? null : att, 'trade', cv.x, cv.y, cv.z,
+      { pal: counter ? CLASH.perfect : CLASH.trade, power: counter ? 2 : heavy ? 1.6 : 1.35, e1, e2, ring: 2 },
+      (x, y, z, effects) => clashBurst(g, x, Math.max(0.75, y), z, effects));
     this._hitstop(counter ? K.stop : TUNE.tradeStop * (heavy ? 1.2 : 1), 0.02);
     g.shake?.(counter ? K.shake : heavy ? 0.5 : 0.4);
     g.punch?.(counter ? K.punch : TUNE.tradePunch);
@@ -2208,7 +2338,7 @@ export class Player {
       }
       // the crit window: the plain counter's, or the chain's last link (before it he strikes back at once)
       const last = !links || link >= links;
-      if (!drawK && last) this.critTimer = Math.max(fin(this.critTimer), DEFENSE.ghostep.critWindow);
+      if (!drawK && last) this.critTimer = Math.max(fin(this.critTimer), DEFENSE.ghostep.critWindow * (this.buildMod?.critWinMult ?? 1));
       this.bladeFlare = Math.max(this.bladeFlare, TUNE.bladeFlare.hit[1]);
       this._emit('player:counter', { attack: o.attack ?? null, damage: dealt, draw: drawK, link, links, last });
     } else if (!crush) this._bounce(att, TUNE.tradePush);
@@ -2267,12 +2397,17 @@ export class Player {
     // a blow costs guard and no HP (GUARD); a contact stream (the breath's ticks, a bullet) is no
     // blow: it keeps its HP chip and leaves the meter alone
     const red = DEFENSE.blockReduction[tell] ?? DEFENSE.blockReduction.normal;
-    const taken = chip ? dmg * (1 - clamp(fin(red, 0.8), 0, 1)) : 0;
+    const chipFrac = !chip && !guardStakes() ? clamp(fin(this.buildMod?.chipBlockFrac, 0), 0, 0.45) : 0;
+    const taken = chip ? dmg * (1 - clamp(fin(red, 0.8), 0, 1)) : (chipFrac > 0 ? dmg * chipFrac : 0);
     let open = false;
     if (chip) this._damage(taken);
-    else if (!this.debug.god) {
-      const cost = Number.isFinite(guardCost) && guardCost >= 0 ? guardCost : clamp(dmg * (GUARD.cost[tell] ?? GUARD.cost.normal), GUARD.costMin, GUARD.costMax);
-      this.guard = Math.max(0, fin(this.guard) - cost);
+    else {
+      if (taken > 0) this._damage(taken);
+      if (!this.debug.god) {
+        const baseCost = Number.isFinite(guardCost) && guardCost >= 0 ? guardCost : clamp(dmg * (GUARD.cost[tell] ?? GUARD.cost.normal), GUARD.costMin, GUARD.costMax);
+        const cost = baseCost * (this.buildMod?.guardCostMult ?? 1);
+        this.guard = Math.max(0, fin(this.guard) - cost);
+      }
       this.guardWait = Math.max(this.guardWait, guardTune().regenDelay);
       open = this.guard <= 0;
     }
@@ -2289,7 +2424,8 @@ export class Player {
     } else {
       this.recoil = heavy ? 1 : 0.7;
       if (heavy) this.blockStunT = TUNE.blockStun;
-      this.fx.block(this._v.x, this._v.y, this._v.z, nx, nz, heavy);
+      crossingFx(g, this._blowBy, 'guard', this._v.x, this._v.y, this._v.z, null,
+        (x, y, z) => this.fx.block(x, y, z, nx, nz, heavy));
       g.shake?.(heavy ? 0.28 : 0.14);
       this._hitstop(heavy ? 0.07 : 0.04);
     }
@@ -2315,7 +2451,7 @@ export class Player {
     this.guardWait = Math.max(this.guardWait, guardTune().regenDelay);
     this.hurtN++;
     this._damage(dmg);
-    if (this.mount?.mounted && dmg > 0 && !chip) {
+    if (this.mount?.mounted && dmg > 0) {
       this.mount.damageMount(Math.max(12, Math.round(dmg * 0.85)));
     }
     if (burn > 0) this.burnT = Math.max(this.burnT, burn);
@@ -2420,7 +2556,7 @@ export class Player {
     this.chargeK = 0;
     this.buf.action = null;
     this.iframeT = TUNE.ghostepIframes;
-    this.critTimer = Math.max(fin(this.critTimer), crit);
+    this.critTimer = Math.max(fin(this.critTimer), crit * (this.buildMod?.critWinMult ?? 1));
     this.assist.target = hasAtk ? attacker : null;
     this.assist.t = hasAtk ? TUNE.ghostepAssist : 0;
     this.ghostFx = 1;
@@ -2673,7 +2809,7 @@ export class Player {
     }
     this.deflect.nx = this.deflect.ny = this.deflect.nz = 0;
     if (won) {
-      this.critTimer = DEFENSE.ghostep.critWindow;
+      this.critTimer = DEFENSE.ghostep.critWindow * (this.buildMod?.critWinMult ?? 1);
       this.iframeT = 0.3;
     }
     this._toLoco(0.1);
@@ -2708,7 +2844,7 @@ export class Player {
     if (ap && Number.isFinite(ap.x + ap.z)) this.yaw = Math.atan2(ap.x - p.x, ap.z - p.z);
     this.object3d.rotation.y = this.yaw;
     this.iframeT = TUNE.mikiriDur;
-    this.critTimer = DEFENSE.ghostep.critWindow;
+    this.critTimer = DEFENSE.ghostep.critWindow * (this.buildMod?.critWinMult ?? 1);
     this.deflect.side = -this.deflect.side;
     this.deflect.high = this.deflect.nx = this.deflect.ny = this.deflect.nz = 0;
     this._enter('mikiri', 'parry', 0.03);
@@ -3124,7 +3260,7 @@ export class Player {
     const B = this._cFoe ?? (this._cFoe = new ContactBody(THREE, 48));
     if (!(att.rig?.pelvis && typeof att.drawnPoint === 'function' ? B.fromRig(att.rig, fin(att.drawScale, 1)) : B.fromSpheres(att.hurtSpheres))) return null;
     this.object3d.updateMatrixWorld(true);
-    const s = this.rig.sword, A0 = (this._cK0 ??= new THREE.Vector3()), A1 = (this._cK1 ??= new THREE.Vector3()), P = (this._cK2 ??= new THREE.Vector3());
+    const s = this.rig.blade ?? this.rig.sword, A0 = (this._cK0 ??= new THREE.Vector3()), A1 = (this._cK1 ??= new THREE.Vector3()), P = (this._cK2 ??= new THREE.Vector3());
     A0.set(0, 0, DIM.bladeBase).applyMatrix4(s.matrixWorld);
     A1.set(0, 0, DIM.drawnTip).applyMatrix4(s.matrixWorld);
     // (the entry: walk the steel from the hilt to the first point inside the body)
@@ -3200,7 +3336,7 @@ export class Player {
     p.y = 0;
     const tx = pl.pt.x - p.x, tz = pl.pt.z - p.z;
     if (Number.isFinite(tx + tz) && tx * tx + tz * tz > 0.04) this.yaw = Math.atan2(tx, tz);
-    this.critTimer = DEFENSE.ghostep.critWindow;
+    this.critTimer = DEFENSE.ghostep.critWindow * (this.buildMod?.critWinMult ?? 1);
     this.iframeT = P.landIframes;
     const tgt = this._plungeable(pl.att) ? pl.att : null;
     this.assist.target = tgt;
@@ -3564,7 +3700,7 @@ export class Player {
 
   /** A swing really starts (a held light only once it is released): announce it, glint the gem. */
   _swingStarted(def, charge) {
-    this._emit('player:attack', { kind: def.kind, combo: def.combo ?? 0, charge, name: def.name ?? null });
+    this._emit('player:attack', { kind: def.kind, combo: def.combo ?? 0, charge, name: def.name ?? null, quick: !!this.atk?.quick });
     this.weaponFx?.onSwingStarted(def, charge, this.atk);
     if (def.kind !== 'light') this.anim.kickCoat(def.dash ? 0.5 + 0.5 * charge : 0.45);
     if (def.kind !== 'light') this._kickCloak(def.dash ? 1 + 0.4 * charge : 1.2);
@@ -3766,7 +3902,7 @@ export class Player {
     if (t < W && !d.keepYaw) this.yaw = turnToward(this.yaw, this._aimYaw(this.yaw), TUNE.windupSteer * dt);
     // lunge forward through the strike (stretched by the step-in assist); a dashing heavy's root
     // travel (the cleave, the execution's thrust) is front-loaded through its active frames
-    let lv = 0, shaped = false;
+    let lv = 0, sv = 0, shaped = false;
     if (d.dash) {
       if (t >= W && t <= W + A) lv = (a.travel / A) * (1.5 - (t - W) / A);
     } else if (a.travel > 0) {
@@ -3782,6 +3918,8 @@ export class Player {
       if (!a.pending && t > l0 && t - dt < l1 && dt > 1e-6) {
         if (a.lunge === null) a.lunge = this._lungeFor(d);
         lv = (a.lunge * (smoothstep(l0, l1, t) - smoothstep(l0, l1, t - dt))) / dt;
+        // (a step to the side on the same shape, m to his right: the deathblow's reverse grip steps round him)
+        if (a.slide) sv = (a.slide * (smoothstep(l0, l1, t) - smoothstep(l0, l1, t - dt))) / dt;
       }
     }
     if (this.mounted) {
@@ -3792,8 +3930,9 @@ export class Player {
       this.want.z = I.len > 0.05 ? I.z * spM : Math.cos(this.yaw) * lv * sp * 0.4;
       a.shaped = false;
     } else {
-      this.want.x = Math.sin(this.yaw) * lv * sp;
-      this.want.z = Math.cos(this.yaw) * lv * sp;
+      // (his right: (-cos yaw, sin yaw) for a facing of (sin yaw, cos yaw))
+      this.want.x = (Math.sin(this.yaw) * lv - Math.cos(this.yaw) * sv) * sp;
+      this.want.z = (Math.cos(this.yaw) * lv + Math.sin(this.yaw) * sv) * sp;
       a.shaped = shaped; // (_integrate lands the root's velocity on this step's shape)
     }
 
@@ -3859,7 +3998,7 @@ export class Player {
     if (!this.healApplied && t >= H.at) {
       this.healApplied = true;
       const before = this.hp;
-      const healAmt = (H.amount + (this.progMod?.flaskHealBonus ?? 0)) * (this.progMod?.healMult ?? 1);
+      const healAmt = (H.amount + (this.progMod?.flaskHealBonus ?? 0)) * (this.progMod?.healMult ?? 1) * (this.buildMod?.flaskHealMult ?? 1);
       this.hp = Math.min(this.maxHp, this.hp + healAmt);
       this._emit('player:heal', { amount: this.hp - before, flasks: this.flasks });
       const p = this.position;
@@ -4605,15 +4744,21 @@ export class Player {
     const d = a.def, heavy = !!d.heavy;
     const wfx = this.weaponFx;
     const part = typeof h.sphere.part === 'string' ? h.sphere.part : 'body';
+    const bm = this.buildMod;
+    const allowed = this.isBuildcraftAllowed();
+    const targetCodexId = h?.sphere?._mob?.spec?.id ?? h?.sphere?._mob?.id ?? dr?.speciesId ?? dr?.id ?? this.game?.level?.id;
+    const bane = allowed ? this.game?.codex?.baneBonusFor?.(targetCodexId) : null;
     const crit = this.critTimer > 0 || !!a.crit;
-    const critMult = DEFENSE.ghostep.critMult + (wfx?.critMultBonus ?? 0) + (this.progMod?.critAdd ?? 0);
+    const critMult = DEFENSE.ghostep.critMult + (wfx?.critMultBonus ?? 0) + (this.progMod?.critAdd ?? 0) + (bm?.critAdd ?? 0);
     const thrustMult = d.kind === 'thrust' ? (wfx?.thrustMult ?? 1) : 1;
-    const pMult = (this.progMod?.meleeMult ?? 1) * (this.progMod?.weaponMult ?? 1) * (heavy ? (this.progMod?.heavyMult ?? 1) : 1);
+    const pMult = (this.progMod?.meleeMult ?? 1) * (this.progMod?.weaponMult ?? 1) * (heavy ? (this.progMod?.heavyMult ?? 1) * (bm?.heavyMult ?? 1) : 1);
+    const counterMult = a.quick ? (bm?.counterDmgMult ?? 1) : 1;
+    const buildDmg = (bm?.dmgMult ?? 1) * (bane?.dmgMult ?? 1) * counterMult;
     const mSp = this.mounted ? Math.hypot(fin(this.groundVel?.x), fin(this.groundVel?.z)) : 0;
-    const mBonus = this.mounted ? 1 + Math.min(0.28, (mSp / 12.8) * 0.28) : 1;
-    const rawDmg = a.damage * (wfx?.dmgMult ?? 1) * (this.samuraiV1?.getDamageMultiplier?.() ?? 1) * thrustMult * pMult * mBonus * (this._sandboxDmgMult ?? 1);
+    const mBonus = this.mounted ? (1 + Math.min(0.28, (mSp / 12.8) * 0.28)) * (bm?.mountDmgMult ?? 1) : 1;
+    const rawDmg = a.damage * (wfx?.dmgMult ?? 1) * (this.samuraiV1?.getDamageMultiplier?.() ?? 1) * thrustMult * pMult * buildDmg * mBonus * (this._sandboxDmgMult ?? 1);
     const damage = a.rip ? a.rip.damage : rawDmg * (crit ? critMult : 1); // raw: the dragon applies part multipliers
-    const rawPoise = (a.poise * (wfx?.poiseMult ?? 1) + (heavy ? (wfx?.guardCrushBonus ?? 0) : (wfx?.guardCrushBonus ?? 0) * 0.5)) * (this.progMod?.poiseMult ?? 1) * (this.progMod?.weaponPoiseMult ?? 1) * mBonus;
+    const rawPoise = (a.poise * (wfx?.poiseMult ?? 1) + (heavy ? (wfx?.guardCrushBonus ?? 0) : (wfx?.guardCrushBonus ?? 0) * 0.5)) * (this.progMod?.poiseMult ?? 1) * (this.progMod?.weaponPoiseMult ?? 1) * (bm?.poiseDmgMult ?? 1) * (bane?.poiseDmgMult ?? 1) * mBonus;
     const dir = { x: Math.sin(this.yaw), z: Math.cos(this.yaw) }; // the facing: the shove
     const C = !viaShards && this._contactPoint(dr, d.kind, this._cut) ? this._cut : null;
     const point = C ? { x: C.x, y: C.y, z: C.z } : { x: h.x, y: h.y, z: h.z };
@@ -4664,9 +4809,16 @@ export class Player {
     // turned by a guard: the guard draws the clash and sets its own freeze; no cut, no sparks of his
     if (guarded) return;
     if (dealt > 0) {
-      this._guardGain((heavy ? GUARD.hit.heavy : GUARD.hit.light) + fin(d.swapHitGuard, 0));
+      this._guardGain((heavy ? GUARD.hit.heavy : GUARD.hit.light) + fin(d.swapHitGuard, 0) + (a.quick && guardStakes() ? (this.buildMod?.guardStakesRestoreBonus ?? 0) : 0));
       this.tech?.gain(TECHNIQUE_TUNE.gain.hit);
       wfx?.onHit(dealt, point, dir, heavy, d, dr);
+      if (this.isBuildcraftAllowed()) {
+        const wId = this.rig?.weaponItem?.id ?? this.rig?.loadout?.weapon ?? 'today';
+        this.game?.mastery?.recordCombat?.(wId, heavy ? 16 : 10, heavy ? 'heavy' : 'light');
+        if (a.rip?.db && (this.buildMod?.execFlaskRestore ?? 0) > 0 && this.flasks < this.maxFlasks) {
+          this.flasks = Math.min(this.maxFlasks, this.flasks + this.buildMod.execFlaskRestore);
+        }
+      }
     }
     // (the steel flares at its own contact: not when the shards hit and the blade is in the ground)
     if (!viaShards && !deathblowBareHit(this)) this.bladeFlare = Math.max(this.bladeFlare, heavy || crit ? TUNE.bladeFlare.hit[1] : TUNE.bladeFlare.hit[0]);
@@ -4701,7 +4853,7 @@ export class Player {
     const B = this._cFoe ?? (this._cFoe = new ContactBody(THREE, 48));
     const ok = dr.rig?.pelvis && typeof dr.drawnPoint === 'function' ? B.fromRig(dr.rig, fin(dr.drawScale, 1), dx, dy, dz) : B.fromSpheres(dr.hurtSpheres);
     if (!ok) return null;
-    const s = this.rig.sword, K = CONTACT.hero;
+    const s = this.rig.blade ?? this.rig.sword, K = CONTACT.hero;
     const A0 = (this._cK0 ??= new THREE.Vector3()), A1 = (this._cK1 ??= new THREE.Vector3()), P = (this._cK2 ??= new THREE.Vector3());
     const H0 = (this._cK3 ??= new THREE.Vector3()), H1 = (this._cK4 ??= new THREE.Vector3()), C = this._cp;
     // his steel (a guard): his blade as drawn, shifted with him
@@ -4753,7 +4905,7 @@ export class Player {
     if (!contactOn() || !dr?.rig?.pelvis || typeof dr.drawnPoint !== 'function') return null;
     const B = this._cFoe ?? (this._cFoe = new ContactBody(THREE, 48));
     if (!B.fromRig(dr.rig, fin(dr.drawScale, 1))) return null;
-    const s = this.rig.sword, A0 = (this._cK0 ??= new THREE.Vector3()), A1 = (this._cK1 ??= new THREE.Vector3());
+    const s = this.rig.blade ?? this.rig.sword, A0 = (this._cK0 ??= new THREE.Vector3()), A1 = (this._cK1 ??= new THREE.Vector3());
     A0.set(0, 0, DIM.bladeBase).applyMatrix4(s.matrixWorld);
     A1.set(0, 0, DIM.drawnTip).applyMatrix4(s.matrixWorld);
     return Number.isFinite(B.gap(A0, A1, CONTACT.edge)) ? B.struck : null;
@@ -5186,7 +5338,7 @@ export class Player {
   /** The crystal blade's sparkle (bladeLook.js `sparkle` [every s, size m]): now and then a tiny white glint on the
    *  steel at a point along it, riding with the hilt. Its own random stream (a look must never move the seeded sims). */
   _crystalSparkle(dt, gv) {
-    const S = bladeLook()?.sparkle, s = this.rig?.sword;
+    const S = bladeLook()?.sparkle, s = this.rig?.blade ?? this.rig?.sword;
     if (!S || !s || !(dt > 0)) return;
     const r = () => (this._sparkSeed = (Math.imul(this._sparkSeed ?? 0x2545f491, 1664525) + 1013904223) >>> 0) / 4294967296;
     this._sparkT = (this._sparkT ?? S[0]) - dt;

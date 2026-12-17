@@ -142,7 +142,7 @@ export class MountController {
   }
 
   syncStats() {
-    const mult = fin(this.p?.progMod?.mountMult, 1);
+    const mult = fin(this.p?.progMod?.mountMult, 1) * (this.p?.isBuildcraftAllowed?.() ? fin(this.p?.buildMod?.mountHpMult, 1) : 1);
     const nextMax = Math.round(100 * mult);
     if (nextMax !== this.maxHp) {
       const ratio = this.maxHp > 0 ? this.hp / this.maxHp : 1;
@@ -246,6 +246,7 @@ export class MountController {
     this.vy = MOUNT_TUNE.jumpVel * (isAir ? 0.96 : 1.0);
     this.jumpsLeft--;
     const p = this.p;
+    p?._emit?.('player:mountJump', { air: isAir, jumpsLeft: this.jumpsLeft });
     this._spawnBurst(
       fin(p?.position?.x),
       Math.max(0.15, fin(p?.position?.y) + 0.25),
@@ -289,6 +290,7 @@ export class MountController {
         this.y = 0;
         this.vy = 0;
         this.jumpsLeft = 2;
+        p?._emit?.('player:mountLand', { speed: this.speed });
         this._spawnBurst(fin(p.position.x), 0.1, fin(p.position.z), 8, [0.55, 0.85, 1.15]);
         g?.water?.emitMountLanding?.(fin(p.position.x), fin(p.position.z), 1.0);
         if (this._cinemaPhysicsOn()) {
@@ -523,6 +525,7 @@ export class MountController {
         const hx = fin(p.position.x) - sy * 0.42 + cy * side;
         const hz = fin(p.position.z) - cy * 0.42 - sy * side;
         const fast = this.speed >= 9.0;
+        p?._emit?.('player:mountStep', { x: hx, z: hz, speed: this.speed, gallop: fast });
         if (this._cinemaPhysicsOn()) {
           g?.world?.trail?.press?.(hx, hz, fast ? 1.65 : 1.25);
           if (fast) g?.world?.gust?.(hx, hz, 0.26, 3.6);
@@ -558,7 +561,7 @@ export class MountController {
     if (!Array.isArray(spheres) || !spheres.length) return;
     const now = fin(p.time, 0);
     const px = fin(p.position.x), pz = fin(p.position.z);
-    const mult = p.progMod?.mountMult ?? 1;
+    const mult = fin(p.progMod?.mountMult, 1) * (p?.isBuildcraftAllowed?.() ? fin(p?.buildMod?.mountDmgMult, 1) : 1);
     const dmg = Math.round(MOUNT_TUNE.trampleDamage * mult);
     const poise = Math.round(MOUNT_TUNE.tramplePoise * mult);
 

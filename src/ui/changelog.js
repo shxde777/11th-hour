@@ -26,6 +26,26 @@ export const RELEASES = [
     entries: [
       ...FROM_CHANGES,
       {
+        date: '2026-12-17',
+        title: 'GOTY Buildcraft Expansion: Blade Stances, Remembrances, Talismans, Mastery, Cursed Oaths, Bestiary Codex & Living Open World',
+        notes: [
+          'Added live Blade Stances (Still Ash, Pale Moon, Crimson Rift via B, LB+Y, or touch STANCE) and post-deflect Counter-Cut ripostes with chromatic shockwaves.',
+          'Added Keeper Remembrances, Talismans, Sacred Seals, Armor Set Resonance, Weapon Mastery, Cursed Oaths, and the Bestiary Codex while keeping ranked Boss Rush strictly isolated at baseline stats.',
+          'Added Open World Bounty Contracts, Memory Echo Remnants, Ancient Echo Wisps, Shrines of Trial, biome-weighted weather, and seventeen deterministic combat and mount audio effects.',
+          'Fixed cross-input UI parity across Settings Controls, Pause Menu panels, Gamepad modal focus, side mouse buttons, optional orbit deathblow camera, lock-on ring, and cinema HUD mode.',
+        ],
+      },
+      {
+        date: '2026-12-14',
+        title: 'Selective Combat, Audio & Duel Contact Port: Sword Contact, Reverse-Grip Deathblow, ElevenLabs SFX & Lu Wusheng Model',
+        notes: [
+          'Blades and bodies now align at parries, blocks, and sword clashes with localized crossing sparks across Ashfall, the Obsidian Throne, and the Windless Grove.',
+          'Added the reverse-grip toss and close-circle fourth deathblow, cleave free-hand hold, and square heavy-charge footing.',
+          'Added the ElevenLabs combat sound effect set as the default SFX bank alongside the looping heavy-charge hum while keeping the 3-track intro music intact.',
+          'Added the rigged Tripo body option for Lu Wusheng plus updated Lab toggles while preserving Vaelgrim, Open World, Armory, Skills, and Co-op.',
+        ],
+      },
+      {
         date: '2026-12-06',
         title: 'Polish P1-P4: Sweep Jump-Kick, Bilateral Split Cuts, Wyrm/Duelist Motion, Far Skylines & House Style Sheet',
         notes: [

@@ -124,5 +124,28 @@ export const DEFAULT_SUB_WEAPON = 'cinderFang';
 export const SUB_WEAPON_IDS = Object.freeze(SUB_WEAPONS.map((w) => w.id));
 export const SUB_WEAPON_BY_ID = Object.freeze(Object.fromEntries(SUB_WEAPONS.map((w) => [w.id, w])));
 
+const LEVEL_ALIAS_TO_SUB = Object.freeze({
+  wyrm: 'cinderwood',
+  forest: 'cinderwood',
+  hollow: 'cinderwood',
+  ashfall: 'ash',
+  disciple: 'ash',
+  courtyard: 'ash',
+  lord: 'starless',
+  throne: 'starless',
+});
+
+/** Reward tags & metadata for Keepers whose signature bounty is a Remembrance / Talisman / Seal rather than a Swap Sub-Weapon. */
+export const KEEPER_NON_SUB_TAGS = Object.freeze({
+  ring: Object.freeze({ levelId: 'ring', tag: 'ascendantVow', talismanId: 'ascendantStormRing', relicId: 'grand.boltOfGransax' }),
+  foundry: Object.freeze({ levelId: 'foundry', tag: 'glassCovenant', talismanId: 'saintGlassCrucible', sealId: 'foundrySaintSeal' }),
+  interchange: Object.freeze({ levelId: 'interchange', tag: 'chronoOverride', talismanId: 'chronoHaulerGear', sealId: 'interchangeChronoSeal' }),
+});
+
 export const getSubWeapon = (id) => (typeof id === 'string' && Object.hasOwn(SUB_WEAPON_BY_ID, id) ? SUB_WEAPON_BY_ID[id] : null);
-export const subWeaponForLevel = (levelId) => SUB_WEAPONS.find((w) => w.levelId === levelId) ?? null;
+export const subWeaponForLevel = (levelId) => {
+  if (typeof levelId !== 'string' || !levelId) return null;
+  const k = levelId.trim().toLowerCase();
+  const norm = LEVEL_ALIAS_TO_SUB[k] ?? k;
+  return SUB_WEAPONS.find((w) => w.levelId === norm) ?? null;
+};

@@ -9,4 +9,5 @@ To support clean commercial/storefront distribution free of external franchise t
 ## 2. Procedural WebAudio Synthesis vs External Audio Files
 - All core gameplay sound effects (`src/audio/sfx.js`, `src/audio/fire.js`, `src/audio/deathblowSfx.js`, `src/audio/streakSound.js`, including `cathedralBell`, `stoneThrow`, and `treeCatch`) are generated **100% procedurally via WebAudio oscillators, biquad filters, and noise generators** — zero external third-party audio samples required.
 - Music playback (`src/audio/music.js`, `src/audio/tracks.js`) falls back seamlessly to procedural dark synthesis when running offline (`file://`) or without optional `.mp3` assets in `assets/audio/`.
-- **Release Gate Reminder:** Any external music tracks kept in `assets/audio/` for storefront distribution must retain verified CC0/commercial provenance logs in the repository prior to paid Steam/mobile store submission.
+- All 11 second-hand uploader (`MedicineStorm`) combat `.mp3` clips have been replaced with **in-house procedurally synthesized DSP clips (`11th hour`)** matching exact loudness/peak timing specs (`src/audio/sampleFiles.js`, `assets/audio/CREDITS.md`).
+- **Release Gate Reminder:** Any external music tracks kept in `assets/audio/music/` retain verified CC0 1.0 attribution links in `assets/audio/CREDITS.md` prior to paid store submission.

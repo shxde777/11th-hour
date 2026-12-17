@@ -8,6 +8,19 @@
 const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
 const lerp = (a, b, k) => a + (b - a) * k;
 
+let owSeed = 0x39c1f827;
+const owRnd = () => (owSeed = (Math.imul(owSeed, 1664525) + 1013904223) >>> 0) / 4294967296;
+
+const BIOME_WEATHER_POOLS = Object.freeze({
+  ring: ['snow', 'snow', 'mist', 'storm', 'clear'],
+  ash: ['clear', 'clear', 'storm', 'mist'],
+  starless: ['clear', 'storm', 'mist'],
+  interchange: ['storm', 'clear', 'mist', 'drizzle'],
+  veil: ['mist', 'mist', 'drizzle', 'storm', 'clear'],
+  fox: ['clear', 'mist', 'drizzle', 'clear'],
+  grove: ['mist', 'drizzle', 'clear', 'snow'],
+});
+
 export const DAY_NIGHT_PHASES = Object.freeze([
   { id: 'midnight', label: 'Midnight', hour: 0.0, moon: [0.22, 0.27, 0.40], amb: [0.16, 0.19, 0.28], fog: [0.04, 0.05, 0.08], near: 42, far: 175 },
   { id: 'dawn', label: 'Dawn', hour: 6.0, moon: [0.85, 0.56, 0.36], amb: [0.42, 0.34, 0.32], fog: [0.14, 0.10, 0.10], near: 48, far: 190 },
@@ -122,6 +135,8 @@ export class OpenWorldWeatherController {
       fogNear: 42,
       fogFar: 175,
     };
+    this._audioParams = { rain: 0, wind: 0.22, thunder: 0, event: null };
+    this._moteAcc = 0;
 
     this._applyUrlOverrides();
   }
@@ -176,8 +191,24 @@ export class OpenWorldWeatherController {
       game.hud.banner?.(`WORLD EVENT · ${def.name}`, 'phase', { sub: def.sub });
       game.hud.logPanel?.add?.(`[WORLD EVENT] ${def.name}: ${def.sub}`, 'lore');
     }
+    game?.events?.emit?.('world:event', { id, name: def.name, sub: def.sub });
     game?.audio?.playUiTick?.();
     return def;
+  }
+
+  getWeatherParams() {
+    const wA = OW_WEATHER_SPELLS[this.weatherId] ?? OW_WEATHER_SPELLS.clear;
+    const wB = OW_WEATHER_SPELLS[this._nextWeatherId] ?? OW_WEATHER_SPELLS.clear;
+    const kW = this._weatherBlend;
+    const rain = lerp(wA.rain, wB.rain, kW);
+    const mist = lerp(wA.mist, wB.mist, kW);
+    const ev = this.activeEvent?.id ?? null;
+    const out = this._audioParams;
+    out.rain = rain;
+    out.wind = clamp01(0.2 + rain * 0.55 + mist * 0.2 + (ev === 'wandering_calamity' ? 0.28 : 0));
+    out.thunder = this._nextWeatherId === 'storm' || this.weatherId === 'storm' ? clamp01(rain * 0.85) : 0;
+    out.event = ev;
+    return out;
   }
 
   clearEvent() {
@@ -235,8 +266,10 @@ export class OpenWorldWeatherController {
     } else {
       this._weatherHoldT -= dt;
       if (this._weatherHoldT <= 0) {
-        this._weatherIdx = (this._weatherIdx + 1) % WEATHER_ORDER.length;
-        this.forceWeather(WEATHER_ORDER[this._weatherIdx], false);
+        const regId = game?.openWorld?.currentRegionId ?? null;
+        const pool = BIOME_WEATHER_POOLS[regId] ?? WEATHER_ORDER;
+        this._weatherIdx = (this._weatherIdx + 1) % pool.length;
+        this.forceWeather(pool[this._weatherIdx], false);
       }
     }
 
@@ -246,7 +279,9 @@ export class OpenWorldWeatherController {
       if (this.activeEvent.id === 'guardians_echo' && game?.player) {
         const p = game.player;
         if (Number.isFinite(p.guard) && Number.isFinite(p.maxGuard)) p.guard = Math.min(p.maxGuard, p.guard + dt * 5);
-        if (Number.isFinite(p.spirit) && Number.isFinite(p.maxSpirit)) p.spirit = Math.min(p.maxSpirit, p.spirit + dt * 4);
+        if (Number.isFinite(p.spirit) && Number.isFinite(p.maxSpirit) && typeof p.tech?.setSpirit === 'function') {
+          p.tech.setSpirit(Math.min(p.maxSpirit, p.spirit + dt * 4), true);
+        }
       }
       if (this.eventTimer <= 0) {
         this.activeEvent = null;
@@ -313,12 +348,12 @@ export class OpenWorldWeatherController {
       let budget = 8;
       while (this._fxAcc >= 1 && budget-- > 0) {
         this._fxAcc -= 1;
-        const rx = pos.x + (Math.random() - 0.5) * 28;
-        const rz = pos.z + (Math.random() - 0.5) * 24;
-        if (this.activeEvent && Math.random() < 0.35 && add?.spawn) {
+        const rx = pos.x + (owRnd() - 0.5) * 28;
+        const rz = pos.z + (owRnd() - 0.5) * 24;
+        if (this.activeEvent && owRnd() < 0.35 && add?.spawn) {
           add.spawn({
-            x: rx, y: 0.4 + Math.random() * 5.2, z: rz,
-            vx: (Math.random() - 0.5) * 0.8, vy: 1.4 + Math.random() * 1.4, vz: (Math.random() - 0.5) * 0.8,
+            x: rx, y: 0.4 + owRnd() * 5.2, z: rz,
+            vx: (owRnd() - 0.5) * 0.8, vy: 1.4 + owRnd() * 1.4, vz: (owRnd() - 0.5) * 0.8,
             life: 0.85, size: 0.34, sizeEnd: 0.08,
             glyph: this.activeEvent.glyph,
             color: this.activeEvent.color,
@@ -326,12 +361,12 @@ export class OpenWorldWeatherController {
             alpha: 0.85,
             alphaEnd: 0,
           });
-        } else if (rainAmt > 0.1 && Math.random() < rainAmt && alpha?.spawn) {
+        } else if (rainAmt > 0.1 && owRnd() < rainAmt && alpha?.spawn) {
           alpha.spawn({
-            x: rx, y: 7.5 + Math.random() * 2.5, z: rz,
+            x: rx, y: 7.5 + owRnd() * 2.5, z: rz,
             vx: -0.9, vy: -10.5, vz: 0.4,
             life: 0.65, size: 0.28, sizeEnd: 0.22,
-            glyph: Math.random() < 0.5 ? "'" : ',',
+            glyph: owRnd() < 0.5 ? "'" : ',',
             color: [0.46, 0.56, 0.72],
             colorEnd: [0.35, 0.44, 0.58],
             alpha: 0.38,
@@ -339,10 +374,10 @@ export class OpenWorldWeatherController {
           });
         } else if (snowAmt > 0.1 && alpha?.spawn) {
           alpha.spawn({
-            x: rx, y: 6.5 + Math.random() * 2.5, z: rz,
-            vx: (Math.random() - 0.5) * 0.7, vy: -1.6, vz: (Math.random() - 0.5) * 0.7,
+            x: rx, y: 6.5 + owRnd() * 2.5, z: rz,
+            vx: (owRnd() - 0.5) * 0.7, vy: -1.6, vz: (owRnd() - 0.5) * 0.7,
             life: 2.2, size: 0.28, sizeEnd: 0.16,
-            glyph: Math.random() < 0.5 ? '*' : '.',
+            glyph: owRnd() < 0.5 ? '*' : '.',
             color: [0.78, 0.84, 0.94],
             colorEnd: [0.52, 0.58, 0.68],
             alpha: 0.42,

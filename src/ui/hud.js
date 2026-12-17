@@ -18,6 +18,9 @@ import { WorldMapPanel } from './worldMapPanel.js';
 import { BonfirePanel } from './bonfirePanel.js';
 import { NpcDialogPanel } from './npcDialog.js';
 import { ArmorStandPanel } from './armorStandPanel.js';
+import { CodexPanel } from './codexPanel.js';
+import { TalismansPanel } from './talismansPanel.js';
+import { OathsPanel } from './oathsPanel.js';
 import { MoveListPanel } from './moveList.js';
 import { HelpPanel, PauseMenu, StatsPanel, TitleScreen } from './screens.js';
 import { TestingPanel } from './testingPanel.js';
@@ -66,7 +69,7 @@ export class Hud {
     this.game = game;
     injectHudStyle();
     // key chips ("[@dodge]") read the bindings and the device in use (ui/dom.js); relabel on a remap
-    setChipSource({ bindings: game.input?.bindings ?? null, padActive: () => !!game.gamepad?.active, layout: () => game.gamepad?.layout ?? 'xbox' });
+    setChipSource({ bindings: game.input?.bindings ?? null, padActive: () => !!(game.gamepad?.active || game.gamepad?.preferred), layout: () => game.gamepad?.layout ?? 'xbox' });
     game.input?.bindings?.onChange?.(() => relabelChips());
     const host = document.getElementById('ui') ?? document.body;
     this.root = el('div', 'ab-root', null, host);
@@ -128,6 +131,9 @@ export class Hud {
     this.bonfireUi = new BonfirePanel(game, this.root);
     this.npcDialogUi = new NpcDialogPanel(game, this.root);
     this.armorStandUi = new ArmorStandPanel(game, this.root, gear);
+    this.codexUi = new CodexPanel(game, this.root);
+    this.talismansUi = new TalismansPanel(game, this.root);
+    this.oathsUi = new OathsPanel(game, this.root);
     this.coopUi = new CoopPanel(game, this.root);
     this.movesUi = new MoveListPanel(game, this.root);
     this.questEl = el('div', 'ab-subtitles ab-play ab-quest', '', this.root);
@@ -197,6 +203,27 @@ export class Hud {
     on('player:subweapon', (d) => {
       this._subKey = '';
       if (d?.phase === 'strike' && d.name) this.feed?.log?.(`${d.name} (+${Math.round(d.guardRestore ?? 0)} Guard)`, 'lore');
+    });
+    on('player:stanceChange', (d) => {
+      this._stanceKey = '';
+      if (d?.name) {
+        this.feed?.log?.(`Stance: ${d.name} — ${d.desc}`, 'lore');
+        this.calls.banner(d.name.toUpperCase(), d.desc || '');
+      }
+    });
+    on('player:masteryUp', (d) => {
+      const rank = d?.weaponRank || d?.skillRank || d?.familyRank || d?.tier;
+      if (rank) {
+        const subject = d.skillId ? `SKILL ${String(d.skillId).toUpperCase()}` : String(d.weaponId || d.family || 'BLADE').toUpperCase();
+        this.calls.banner('WEAPON MASTERY', `${subject} · RANK ${rank}`);
+        this.feed?.log?.(`${subject} Mastery Rank ${rank} reached`, 'lore');
+      }
+    });
+    on('codex:unlocked', (d) => {
+      if (d?.name) this.feed?.log?.(`Codex Entry: ${d.name} Tier ${d.tier ?? 1}`, 'lore');
+    });
+    on('relic:chime', (d) => {
+      if (d?.label) this.feed?.log?.(d.label, 'lore');
     });
     on('player:guardBreak', () => this.calls.call('gbreak'));
     on('player:guardOpen', () => {
@@ -344,9 +371,14 @@ export class Hud {
     this.spiritBar = new GlyphBar(spRow, 'spirit', { cells: 24, hold: 0.15, drain: 6, rise: 14, full: '*', lost: '+' });
     this.techBadge = el('span', 'ab-tech', '', spRow);
     this.subBadge = el('span', 'ab-tech ab-sub', '', spRow);
+    this.stanceBadge = el('button', 'ab-tech ab-stance-badge', '◈ ASH [B]', spRow);
+    this.stanceBadge.type = 'button';
+    this.stanceBadge.title = 'Cycle Blade Stance [B]';
+    this.stanceBadge.addEventListener('click', () => this.game?.player?.stances?.cycle?.(1));
     this._sp = -1;
     this._techKey = '';
     this._subKey = '';
+    this._stanceKey = '';
 
     // crit window cue (after a Ghostep): a glowing cyan label + a run of '>' that shrinks to nothing
     this.critRow = el('div', 'ab-row ab-crit', null, pf);
@@ -514,6 +546,16 @@ export class Hud {
     this.titleUi.hide();
   }
 
+  setLockOnRing(on) {
+    if (this.game) this.game.lockOnRing = !!on;
+    this.root?.classList?.toggle('lock-ring-on', !!on);
+  }
+
+  setCinemaHud(on) {
+    if (this.game) this.game.cinemaHud = !!on;
+    this.root?.classList?.toggle('cinema-hud', !!on);
+  }
+
   showPause(on) {
     if (!on) {
       this.settingsUi.close();
@@ -522,6 +564,9 @@ export class Hud {
       this.bonfireUi?.close?.();
       this.npcDialogUi?.close?.();
       this.armorStandUi?.close?.();
+      this.codexUi?.close?.();
+      this.talismansUi?.close?.();
+      this.oathsUi?.close?.();
       this.coopUi?.close?.();
       this.remapUi.close();
       this.newsUi.close();
@@ -722,6 +767,19 @@ export class Hud {
           this.subBadge.classList.toggle('ready', readySub);
           this.subBadge.classList.toggle('off', !sDef);
           this.subBadge.textContent = !sDef ? '' : this.compact ? `${sDef.sigil}${uses}` : `${sDef.sigil} ${sDef.name} ${uses}/${maxU} [X]`;
+        }
+      }
+
+      if (this.stanceBadge) {
+        const st = p.stances?.current ?? null;
+        const stKey = `${st?.id ?? ''}:${this.compact ? 1 : 0}`;
+        if (stKey !== this._stanceKey) {
+          this._stanceKey = stKey;
+          this.stanceBadge.classList.toggle('off', !st);
+          if (st) {
+            this.stanceBadge.dataset.stance = st.id;
+            this.stanceBadge.textContent = this.compact ? `${st.sigil} ${st.short}` : `${st.sigil} ${st.name.toUpperCase()} [B]`;
+          }
         }
       }
 

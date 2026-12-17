@@ -113,16 +113,101 @@ export const TRIPO_RUN_SWORD = Object.freeze({
   b: Object.freeze({ bend: 0.8, game: true }),
 });
 
+// ---------------------------------------------------------------- out of the guard into the heavy (ADR-guard-charge)
+// The owner, 2026-12-07: "while holding guard and pressing into heavy charge attack, the sword gets all messed up". Measured
+// (headless, the guard held 0.65 s, the heavy pressed and held): in the heavy's first 7 frames the sword rolls round its own
+// line 102°, 40°, 34°, 45°, 45°, 29°, 13° (~310°; from the stand: at most 28° a frame) and the sword hand drops 93 cm (27 cm
+// in one frame; from the stand at most 4.5). Two causes: the swing clip sets the blade's flat to its own at once (anim.js
+// swingPose: a 90° flip from the guard's flat, which faces the foe), and the guard's half turn of the sword in the hand
+// (tripoClip.js GUARD_HAND) unwinds 180° over 0.12 s on top of it; and the held press plays Piercing Gale's windup to its
+// gather at the belly (heavyEntry.js), from hands up before his chest, before the charge lifts them back up.
+// carry: s over which the hand and the blade roll from the guard's hold to the heavy's, the shorter way round (tripoClip.js
+// TripoGrip: one roll of what is left, instead of a flip and a half turn); hold: a held press from the guard keeps the
+// guard's hands until it is let go (a tap: the windup then runs the rest of its time) or becomes the charge (rises from
+// the guard), instead of dropping to the gather (anim.js update; the blow lands on the frames it did); ease: a tap's windup
+// out of the held guard runs over the time it has left as u^ease (1: evenly, the hands left the guard at 38 cm a frame; 2:
+// at most 18, today's tap 27).
+//     a  the short roll only
+//     b  a, and the hands held up from the guard into the charge (the default, the owner's pick 2026-12-07)
+export const GUARD_CHARGE = Object.freeze({
+  a: Object.freeze({ carry: 0.08, hold: false }),
+  b: Object.freeze({ carry: 0.15, hold: true, ease: 2 }),
+});
+
+// ---------------------------------------------------------------- the diagonal run (ADR-diag-run)
+// The owner, 2026-12-07: "when you hold forward and left or forward and right at the same time and you run diagonally, gcd
+// looks like he's running straight and the run animation looks awkward". Measured (the move sheet, W+A with the cursor up
+// the screen): he faces the cursor (yaw 180°, player.js _tickLoco: outside a sprint the aim) and travels at -135°, 45° off
+// it; the model's run clip (tripoClip.js TripoClip, forward only) plays at full weight from 0 to ~50° off (FWD), so the hips
+// swing ±20° round his facing and the planted foot slides 5.5 cm a frame sideways (3.3 m/s at a 4.6 m/s run).
+// The turn toward the way he goes, θ (up to max rad, eased at rate 1/s), is shared out: body: the share the whole figure
+// turns (his heading as drawn; the gameplay yaw and the aim are untouched); the hips and the legs always run along θ; chest:
+// the share of θ the chest keeps on the aim (turning back on the hips); head: the share the head keeps on the aim. In the
+// fight stance (locked on, refStance.js: the guard held through the run) the chest and head keep the aim whatever the option.
+//     a  the hips lead: the legs and hips on the line he runs, the chest 60 % and the head 90 % still on the aim
+//     b  he turns to run where he goes: the whole figure along θ, the head 40 % back toward the aim (the default, the
+//        owner's pick 2026-12-07)
+export const DIAG_RUN = Object.freeze({
+  a: Object.freeze({ body: 0, chest: 0.6, head: 0.9, max: 1.3, rate: 10 }),
+  b: Object.freeze({ body: 1, chest: 0, head: 0.4, max: 1.3, rate: 10 }),
+});
+
+// ---------------------------------------------------------------- the run's sword swing (ADR-run-swing)
+// The owner, 2026-12-08: "i don't like how the sword moves left and right left and right while gcd is running, especially
+// while running down towards the camera. the sword should be moving front and back based on the arm motions of the running
+// animation". Measured (`?tripoRunSword=a`, headless, the run straight ahead, body axes): each stride the sword hand swings
+// 48 cm fore and aft AND 26 cm across him (ahead it comes in to his middle, back it goes out past his hip: the clip's
+// free arm swings across the chest), the blade's heading 14° side to side, the point 34 cm side to side.
+// Joint space, on the clip's sword arm (tripoClip.js TripoClip, `?tripoRunSword=a` only): of each arm joint's swing about
+// its mean only the turn round the shoulder's (the elbow's) side-to-side axis is kept (a pendulum along his side: the hand
+// stays beside his hip, the arm swings front and back), arm of it (today's a: 0.35), the upper arm first turned back by
+// steady of the chest's twist on the hips (the clip's chest turns ±16° a stride and carried the arm with it); the blade's carry pitched with the
+// upper arm, pitch of its turn (the point rises as the arm comes forward, drops behind as it goes back), its heading kept,
+// held hold of the way (today's a: 0.75, the clip hand's own sway the rest).
+//     a  the pendulum: the arm along his side, the blade pitching with it, rigid in the fist (the wrist 24 cm side to side
+//        → 6, the point 37 → 6; the hand 45 cm fore and aft → 62, the blade pitching 48° → 66°)
+// (the owner, 2026-12-08, picked a, with a note: "the right hand arm and forearm in the front view angle and animation is
+// stiff and looks unnatural. the left arm motion and animation looks natural so try to get the right arm to move like
+// that". Measured on a: the sword elbow bends 41° .. 57° a stride, the free elbow 20° .. 90°; the free wrist rises and
+// falls 37 cm, the sword wrist 22.) mirror: the sword arm plays the free arm's own motion (the clip's left arm, mirrored,
+// shift of the cycle on: the clips' two arms match best a quarter cycle apart), arm of the upper arm's swing about its
+// mean and fore of the elbow's, side of the turn across him; the blade's carry pitched with the FOREARM, pitch of its
+// swing about its running mean, never lower than low deg below level, the carry raised lift deg; held hold of the way.
+//     b  the free arm's motion at 0.7 (the elbow 15° .. 77°, the wrist rising and falling 34 cm); the blade's heading held
+//        (within 8°), pitching with the forearm (48° below level .. 40° above: front and back with the arm); its point
+//        14 cm off the ground at the lowest (today 13); the glove 27° off its forearm at most (a 25, today 20). Like the
+//        free hand the sword hand comes in across him as the arm swings forward: 33 cm side to side (a 6, today 24).
+//        (the owner's pick, 2026-12-08: the default)
+// (tried: all of the free arm's swing (1): the wrist could not hold the blade on a forearm swinging ~140° a stride, the
+// glove 52° off its forearm (tripohands' limit 35) and the blade flipped back; the arm held against the chest's twist
+// (a's steady): across him 48 cm, worse; a third of the swing across him: 34 cm, no gain (it is the elbow's hinge, which
+// brings the fist in as it bends); the elbow flared out as the fist comes forward, to keep the hand on a line (18 cm):
+// the wrist could not hold the blade on that forearm, it swung 35° and popped 23° in two frames; the blade pitched with
+// the upper arm (as a): its whole swing stood the point on the ground; a blade lagging the arm 0.07 s: as a at the game
+// camera)
+export const RUN_SWING = Object.freeze({
+  a: Object.freeze({ arm: 0.45, steady: 1, pitch: 1.0, hold: 1 }),
+  b: Object.freeze({ mirror: true, shift: 0.25, arm: 0.7, fore: 0.7, side: 1, pitch: 0.7, low: 55, lift: 12, hold: 1 }),
+});
+
 // the owner's picks, 2026-12-07 (the decision page): guard b, run sword a; neither charge (a new one is being made)
 export const TRIPO_GUARD_ID = pick('tripoGuard', TRIPO_GUARD, 'b');
 export const TRIPO_CHARGE_ID = pick('tripoCharge', TRIPO_CHARGE);
 export const TRIPO_RUN_SWORD_ID = pick('tripoRunSword', TRIPO_RUN_SWORD, 'a');
+// the owner's picks, 2026-12-07 (the decision page): guard into the charge b, the diagonal run b (`=0` the motion before)
+export const GUARD_CHARGE_ID = pick('guardCharge', GUARD_CHARGE, 'b');
+export const DIAG_RUN_ID = pick('diagRun', DIAG_RUN, 'b');
+// the owner's pick, 2026-12-08 (round 2 of the decision page): the run's sword swing b (`=a` the pendulum, `=0` the swing before)
+export const RUN_SWING_ID = pick('runSwing', RUN_SWING, 'b');
 /** A rig wearing the Tripo model. */
 export const isTripoRig = (rig) => rig?.loadout?.waist === 'tripo.coat';
 /** The guard / charge / run-sword option for this rig, or null (today's motion). */
 export const tripoGuard = (rig) => (isTripoRig(rig) ? TRIPO_GUARD[TRIPO_GUARD_ID] ?? null : null);
 export const tripoCharge = (rig) => (isTripoRig(rig) ? TRIPO_CHARGE[TRIPO_CHARGE_ID] ?? null : null);
 export const tripoRunSword = (rig) => (isTripoRig(rig) ? TRIPO_RUN_SWORD[TRIPO_RUN_SWORD_ID] ?? null : null);
+export const diagRun = (rig) => (isTripoRig(rig) ? DIAG_RUN[DIAG_RUN_ID] ?? null : null);
+export const guardCharge = (rig) => (isTripoRig(rig) ? GUARD_CHARGE[GUARD_CHARGE_ID] ?? null : null);
+export const runSwing = (rig) => (isTripoRig(rig) ? RUN_SWING[RUN_SWING_ID] ?? null : null);
 
 // THE SWORD ARM OUT OF HIS CHEST IN THE CHARGE (ADR-tripo-guard-run, round 10; the owner, 2026-12-07: "during the heavy
 // charge up, the right arm like disappears and clips"). In today's charge (no `?tripoCharge=`) the arm solver (tripoClip.js

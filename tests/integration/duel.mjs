@@ -4700,6 +4700,7 @@ async function scenarioDeathblow() {
         if (t.hits.length && !t.end) t.flashMax = Math.max(t.flashMax, d.flash ?? 0);
         if (t.end && t.tEnd < 0) { t.tEnd = game.time; t.brokenAtEnd = d.broken; }
         if (!isFinite(p.position.x + p.position.z)) t.nan = true;
+        o.each?.();
       }
     }, o.until ?? (() => !!t.end && game.time > t.tEnd + 1.2 && p.state !== 'attack' && p.state !== 'heavy'));
     G.watch = null;
@@ -4912,6 +4913,34 @@ async function scenarioDeathblow() {
     assert(t.ghost < 0.05, `(w) no cold cast on the screen (grade.ghost ${t.ghost.toFixed(2)})`);
     assert(t.cine && t.cine.zoom === W.zoom && W.zoom >= -4, `(w) the camera leans at most 4 m in, the letters keep their size (zoom ${t.cine?.zoom})`);
     DBFX.setDbFx('b');
+  }
+  // (rgrip) THE FOURTH DEATHBLOW (ADR-deathblow-rgrip): toss into reverse grip, backhand cuts, flip back to thrust
+  {
+    const m0 = DR0.dbMovesMode();
+    DR0.setDbMoves('rgrip');
+    const rg = { max: 0, tip: 9, tip11: 9, tipAt: '', at: [], revHit: [], air: 0, flew: 0 };
+    const _rgTip = new THREE.Vector3();
+    const tipZ = p.rig.weaponDims?.drawnTip ?? 0.93;
+    const t = take('deathblow', { near: true, run: 6, secs: 9, each: () => {
+      const S = p.db;
+      if (S?.phase === 'combo') {
+        const k = p.anim.bladeRev || 0, bl = p.rig.blade;
+        rg.max = Math.max(rg.max, k);
+        const ts = p.anim.revToss, flying = Number.isFinite(ts) && ts > 0 && ts < 1;
+        if (flying && bl) { bl.updateWorldMatrix(true, false); p.rig.sword.updateWorldMatrix(true, false); rg.flew++; rg.air = Math.max(rg.air, _rgTip.setFromMatrixPosition(bl.matrixWorld).distanceTo(new THREE.Vector3().setFromMatrixPosition(p.rig.sword.matrixWorld))); }
+        if ((k > 0.5 || flying) && bl) { bl.updateWorldMatrix(true, false); const ty = _rgTip.set(0, 0, tipZ).applyMatrix4(bl.matrixWorld).y, ty11 = _rgTip.set(0, 0, 1.1).applyMatrix4(bl.matrixWorld).y; if (ty < rg.tip) (rg.tip = ty), (rg.tipAt = `${p.atk?.def?.anim?.clip ?? p.atk?.def?.name} t ${(p.atk?.t ?? 0).toFixed(2)}`); if (ty11 < rg.tip11) rg.tip11 = ty11; }
+        if (p.atk?.hit && rg.at.length === S.i) (rg.at.push(Math.round(Math.atan2(p.position.x - d.position.x, p.position.z - d.position.z) * 57.3))), rg.revHit.push(+k.toFixed(2));
+      }
+    } });
+    const n = t.hits.length, cuts = t.clips.slice(0, -1), turn = rg.at.slice(0, -1).map((b, i, A) => (i ? ((b - A[i - 1] + 540) % 360) - 180 : 0));
+    out(`   (rgrip) toss ${rg.flew} frames, ${rg.air.toFixed(2)} m · flip ${rg.max.toFixed(2)} · hit rev ${rg.revHit.join(' ')} · tip ${rg.tip.toFixed(2)} m (at ${tipZ}: ${rg.tipAt}; at 1.1: ${rg.tip11.toFixed(2)} m) · ${t.clips.join(' ')}`);
+    assert(n === 7 && t.hurt === 0 && !t.nan && t.end?.art === 'deathblow', `(rgrip) 7 blows end cleanly (${n})`);
+    assert(cuts.every((c, i) => (i ? /^rg(Out|Hook|Rise)$/ : /^rg(Out|Hook)1$/).test(c)) && cuts.every((c, i) => !i || c.replace(/1$/, '') !== cuts[i - 1].replace(/1$/, '')) && t.clips[n - 1] === 'thrust', `(rgrip) backhand cuts then forward thrust (${t.clips.join(' ')})`);
+    assert(rg.flew >= 10 && rg.air > 0.15 && rg.air < 0.8, `(rgrip) first cut tosses blade (${rg.flew} frames, ${rg.air.toFixed(2)} m)`);
+    assert(rg.max > 0.99 && rg.revHit.slice(0, -1).every((k) => k > 0.99) && rg.revHit[n - 1] < 0.01, `(rgrip) cuts reversed, thrust forward (${rg.revHit.join(' ')})`);
+    assert(rg.tip > 0.05 && rg.tip11 > 0, `(rgrip) reversed point above floor (drawn ${rg.tip.toFixed(2)} m, 1.1m ${rg.tip11.toFixed(2)} m)`);
+    assert(turn.slice(2).every((x) => Math.abs(x) > 15) && Math.abs(rg.at[n - 2] - rg.at[0]) > 50, `(rgrip) steps round him (${rg.at.join(' ')})`);
+    DR0.setDbMoves(m0);
   }
   DBFX.setDbFx(DBFX.DBFX_DEFAULT);
   RC.setRiposteMode(RC.RIPOSTE_DEFAULT);

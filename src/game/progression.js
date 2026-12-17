@@ -40,6 +40,51 @@ export const SKILL_TREE = Object.freeze([
 const SKILL_BY_ID = Object.freeze(Object.fromEntries(SKILL_TREE.map((s) => [s.id, s])));
 const fin = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
+export const LEDGER_RANKS = Object.freeze(['F', 'E', 'D', 'C', 'B', 'A', 'S', 'EX']);
+const LEDGER_THRESHOLDS = Object.freeze([
+  ['EX', 320],
+  ['S', 235],
+  ['A', 155],
+  ['B', 95],
+  ['C', 55],
+  ['D', 28],
+  ['E', 10],
+  ['F', 0],
+]);
+
+/** Compare Ledger Rank order ('F'=0 .. 'EX'=7). */
+export function ledgerRankIndex(rank) {
+  const idx = LEDGER_RANKS.indexOf(rank);
+  return idx < 0 ? 0 : idx;
+}
+
+/**
+ * Compute Wanderer Ledger Rank ('F' | 'E' | 'D' | 'C' | 'B' | 'A' | 'S' | 'EX')
+ * from level, total kills, conquered Keepers, weapon upgrades, and skills.
+ */
+export function computeLedgerRank(state = {}, conqueredCount = 0) {
+  const lv = Math.max(1, Math.round(fin(state.level, 1)));
+  const wLv = Math.max(0, Math.round(fin(state.weaponLevel, 0)));
+  const kills = state.kills ?? {};
+  const mobs = Math.max(0, fin(kills.mobs, 0));
+  const elites = Math.max(0, fin(kills.elites, 0));
+  const minibosses = Math.max(0, fin(kills.minibosses, 0));
+  const bosses = Math.max(0, fin(kills.bosses, 0), fin(conqueredCount, 0), fin(state.conqueredCount, 0));
+  const skills = Array.isArray(state.skills) ? state.skills.length : 0;
+
+  const levelScore = (lv - 1) * 2;
+  const weaponScore = wLv * 4;
+  const killScore = Math.min(60, mobs * 0.4 + elites * 2 + minibosses * 5);
+  const bossScore = bosses * 12;
+  const skillScore = skills * 2;
+  const total = levelScore + weaponScore + killScore + bossScore + skillScore;
+
+  for (const [rank, minScore] of LEDGER_THRESHOLDS) {
+    if (total >= minScore) return rank;
+  }
+  return 'F';
+}
+
 export function xpForLevel(level) {
   const lv = Math.max(1, Math.round(fin(level, 1)));
   if (lv <= 10) return Math.round(110 * Math.pow(1.26, lv - 1));
@@ -92,6 +137,8 @@ function defaultState() {
     mountUnlocked: false,
     statPoints: 0,
     skillPoints: 0,
+    bonusSkillPoints: 0,
+    conqueredCount: 0,
     attrs,
     skills: [],
     kills: { mobs: 0, elites: 0, minibosses: 0, bosses: 0 },
@@ -109,6 +156,8 @@ function sanitizeState(raw) {
   d.mountUnlocked = !!raw.mountUnlocked;
   d.statPoints = Math.max(0, Math.round(fin(raw.statPoints, 0)));
   d.skillPoints = Math.max(0, Math.round(fin(raw.skillPoints, 0)));
+  d.bonusSkillPoints = Math.max(0, Math.round(fin(raw.bonusSkillPoints, 0)));
+  d.conqueredCount = Math.max(0, Math.round(fin(raw.conqueredCount, 0)));
   for (const a of ATTRIBUTE_DEFS) {
     d.attrs[a.id] = clamp(Math.round(fin(raw.attrs?.[a.id], a.base)), a.base, a.max);
   }
@@ -182,6 +231,25 @@ export class Progression {
   get mountUnlocked() { return !!this.state.mountUnlocked; }
   get statPoints() { return this.state.statPoints; }
   get skillPoints() { return this.state.skillPoints; }
+  get rank() { return computeLedgerRank(this.state, this.state.conqueredCount ?? 0); }
+
+  setConqueredCount(count) {
+    const n = Math.max(0, Math.round(fin(count, 0)));
+    if (n === this.state.conqueredCount) return this.rank;
+    this.state.conqueredCount = n;
+    this._save();
+    return this.rank;
+  }
+
+  addSkillPoints(amount = 1, source = 'remembrance') {
+    const gain = Math.max(0, Math.round(fin(amount, 0)));
+    if (!(gain > 0)) return { gained: 0, skillPoints: this.state.skillPoints };
+    this.state.skillPoints += gain;
+    this.state.bonusSkillPoints = Math.max(0, fin(this.state.bonusSkillPoints, 0)) + gain;
+    this._save();
+    this.events?.emit?.('player:skillPoints', { gained: gain, skillPoints: this.state.skillPoints, source });
+    return { gained: gain, skillPoints: this.state.skillPoints };
+  }
 
   unlockMount() {
     if (this.state.mountUnlocked) return false;
@@ -289,7 +357,7 @@ export class Progression {
     for (const a of ATTRIBUTE_DEFS) s.attrs[a.id] = a.base;
     s.skills = [];
     s.statPoints = earned;
-    s.skillPoints = earned;
+    s.skillPoints = earned + Math.max(0, fin(s.bonusSkillPoints, 0));
     this._save();
     return true;
   }
@@ -319,6 +387,7 @@ export class Progression {
       weaponMult: 1 + wLv * 0.12,
       weaponPoiseMult: 1 + wLv * 0.03,
       maxHpBonus: vig * 14,
+      poiseResist: vig * 0.4,
       maxGuardBonus: end * 8,
       flaskBonus: has('shd_flask') ? 1 : 0,
       flaskHealBonus: vig * 3 + (has('shd_flask') ? 18 : 0),
@@ -358,6 +427,7 @@ export class Progression {
       mountUnlocked: !!s.mountUnlocked,
       statPoints: s.statPoints,
       skillPoints: s.skillPoints,
+      rank: this.rank,
       attrs: { ...s.attrs },
       skills: [...s.skills],
       kills: { ...s.kills },

@@ -1,5 +1,5 @@
 import {
-  OPEN_LANDMARKS, OPEN_PONDS, OPEN_REGIONS, OPEN_WATERWAYS, OPEN_BRIDGES,
+  OPEN_LANDMARKS, OPEN_PONDS, OPEN_REGIONS, OPEN_WATERWAYS, OPEN_BRIDGES, OPEN_WATERFALLS, OPEN_ROADS,
   mapSvgToWorld, sampleOpenWorld, worldToMapSvg,
 } from '../world/openWorldLayout.js';
 
@@ -620,17 +620,27 @@ export function paintWorldMapCanvas(canvas) {
     ctx.stroke();
   }
 
-  // 6. Subtle Cascading Waterfalls
-  const wfs = [
-    [-195, -162, 15], [-620, -645, 20], [-355, 155, 13], [430, -380, 18], [545, 105, 16],
-  ];
-  for (const [wx, wz, h] of wfs) {
-    const p = worldToMapSvg(wx, wz);
-    const wg = ctx.createLinearGradient(p.x, p.y - h, p.x, p.y + 4);
+  // 6. Subtle Cascading Waterfalls & Real Spine-and-Spur Kingdom Highways
+  for (const wf of OPEN_WATERFALLS) {
+    const p = worldToMapSvg(wf.x, wf.z);
+    const wg = ctx.createLinearGradient(p.x, p.y - wf.h, p.x, p.y + 4);
     wg.addColorStop(0, 'rgba(182, 228, 250, 0.85)');
     wg.addColorStop(1, 'rgba(56, 138, 188, 0.18)');
     ctx.fillStyle = wg;
-    ctx.fillRect(p.x - 3.2, p.y - h, 6.4, h + 4);
+    ctx.fillRect(p.x - 3.2, p.y - wf.h, 6.4, wf.h + 4);
+  }
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const rd of OPEN_ROADS) {
+    const rPts = rd.pts.map(([wx, wz]) => worldToMapSvg(wx, wz));
+    smoothPath(ctx, rPts);
+    ctx.strokeStyle = 'rgba(20, 18, 16, 0.72)';
+    ctx.lineWidth = Math.max(2.6, rd.w * 0.65);
+    ctx.stroke();
+    smoothPath(ctx, rPts);
+    ctx.strokeStyle = 'rgba(162, 134, 96, 0.56)';
+    ctx.lineWidth = Math.max(1.2, rd.w * 0.32);
+    ctx.stroke();
   }
 
   // 7. Bridges across Waterways (OPEN_BRIDGES)

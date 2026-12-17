@@ -218,7 +218,17 @@ export class TitleMenu {
   _syncDeviceBadge() {
     if (!this.deviceBadgeBtn) return;
     const mode = this.stage?.game?.deviceMode ?? getDeviceChoice() ?? 'pc';
-    this.deviceBadgeBtn.textContent = mode === 'mobile' ? 'PLATFORM: MOBILE · TOUCH [SWITCH]' : 'PLATFORM: PC · KB/M [SWITCH]';
+    this.deviceBadgeBtn.textContent =
+      mode === 'mobile'
+        ? 'PLATFORM: MOBILE · TOUCH [SWITCH]'
+        : mode === 'controller'
+          ? 'PLATFORM: CONTROLLER · PAD [SWITCH]'
+          : 'PLATFORM: PC · KB/M [SWITCH]';
+    if (this._deviceCards) {
+      for (const [m, card] of Object.entries(this._deviceCards)) {
+        card?.classList?.toggle?.('active', m === mode);
+      }
+    }
   }
 
   _buildDevicePrompt() {
@@ -244,17 +254,26 @@ export class TitleMenu {
     el('span', 'gm-dev-t', t('devicePcTitle', 'PC · KEYBOARD & MOUSE'), pcBtn);
     el('span', 'gm-dev-d', t('devicePcDesc'), pcBtn);
 
+    const ctrlBtn = button(row, 'gm-dev-card', () => pick('controller'));
+    ctrlBtn.dataset.devicePick = 'controller';
+    el('span', 'gm-dev-k', 'GAMEPAD / DECK', ctrlBtn);
+    el('span', 'gm-dev-t', t('deviceControllerTitle', 'CONTROLLER · GAMEPAD'), ctrlBtn);
+    el('span', 'gm-dev-d', t('deviceControllerDesc'), ctrlBtn);
+
     const mobBtn = button(row, 'gm-dev-card', () => pick('mobile'));
     mobBtn.dataset.devicePick = 'mobile';
     el('span', 'gm-dev-k', 'PHONE / TABLET', mobBtn);
     el('span', 'gm-dev-t', t('deviceMobileTitle', 'MOBILE · TOUCH CONTROLS'), mobBtn);
     el('span', 'gm-dev-d', t('deviceMobileDesc'), mobBtn);
 
+    this._deviceCards = { pc: pcBtn, controller: ctrlBtn, mobile: mobBtn };
     this.devicePromptEl = D;
+    this._syncDeviceBadge();
   }
 
   openDevicePrompt(on) {
     this.devicePromptOn = !!on;
+    if (this.devicePromptOn) this._syncDeviceBadge();
     this.devicePromptEl?.classList?.toggle?.('on', this.devicePromptOn);
   }
 

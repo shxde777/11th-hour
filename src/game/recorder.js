@@ -96,6 +96,7 @@ export class Recorder {
         }
       })(),
       style: typeof p?.moveStyle === 'string' ? p.moveStyle : null,
+      ...(this.elig?.recordMeta?.(g) ?? null),
     };
     const rec = buildRecord({
       ...common,

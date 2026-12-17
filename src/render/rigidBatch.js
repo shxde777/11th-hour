@@ -131,12 +131,14 @@ class RigidBones {
     for (let s = 0; s < S.length; s++) {
       const set = S[s], root = set.root, B = set._batches;
       if (root.visible === false) continue; // three skips the whole actor
-      let cast = false, moved = false;
+      let cast = false, moved = false, maxDissolve = 0;
       set.vacatedN = 0;
       // (a root that says `userData.batchUnseen` keeps its bones, its box and its shadow but draws no batch)
       const unseen = !!root.userData?.batchUnseen;
       for (let b = 0; b < B.length; b++) {
         const batch = B[b], slots = batch.slots, sources = batch.sources;
+        const mDis = batch.mesh.material?.uniforms?.uDissolve?.value;
+        if (typeof mDis === 'number' && Number.isFinite(mDis) && mDis > maxDissolve) maxDissolve = mDis;
         let world = false, shown = false;
         for (let i = 0; i < slots.length; i++) {
           const src = sources[i], at = slots[i] * 16;
@@ -177,7 +179,13 @@ class RigidBones {
       }
       const shadow = set.shadow;
       if (shadow) {
-        if (moved || shadow.visible !== cast) shadow.userData.rigidStamp = (shadow.userData.rigidStamp ?? 0) + 1;
+        const dis = Math.min(1, Math.max(0, maxDissolve));
+        if (dis >= 0.995) cast = false;
+        const prevDis = shadow.userData._prevShadowDissolve ?? 0;
+        const disChanged = Math.abs(dis - prevDis) > 0.004 || ((dis === 0) !== (prevDis === 0));
+        shadow.userData.shadowDissolve = dis;
+        if (disChanged) shadow.userData._prevShadowDissolve = dis;
+        if (moved || disChanged || shadow.visible !== cast) shadow.userData.rigidStamp = (shadow.userData.rigidStamp ?? 0) + 1;
         shadow.visible = cast;
         shadow.layers.mask = cast ? RIGID_CASTER_BIT : 0;
         if (cast) casting = true;

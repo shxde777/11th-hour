@@ -331,6 +331,7 @@ export class FramePacer {
     this.n = 1;
     this._raw = [];
     this._lastNow = null;
+    this._lastFps = fps;
     this._count = 0;
   }
   /** A rAF callback at `now` (ms): true when this refresh is drawn. */
@@ -345,14 +346,18 @@ export class FramePacer {
     this._lastNow = now;
     if (!this.on) {
       this.n = 1;
+      this._lastFps = this.fps;
       return true;
     }
-    if (this._raw.length >= 10 && (this._count % 30) === 0) {
+    const fpsChanged = this._lastFps !== this.fps;
+    if (this._raw.length >= 10 && (fpsChanged || (this._count % 30) === 0)) {
+      this._lastFps = this.fps;
       const s = [...this._raw].sort((a, b) => a - b);
       const refresh = s[s.length >> 1]; // ms
       const hz = 1000 / refresh;
-      // 105 Hz and up: every n-th refresh, n the largest that keeps at least `fps`
-      this.n = hz >= 105 ? Math.max(1, Math.floor(hz / this.fps + 0.08)) : 1;
+      // 105 Hz and up (or 42+ Hz when running at a 30 fps battery/eco target): every n-th refresh
+      const minHz = this.fps <= 45 ? this.fps * 1.4 : 105;
+      this.n = hz >= minHz ? Math.max(1, Math.floor(hz / this.fps + 0.08)) : 1;
     }
     const draw = this._count % this.n === 0;
     this._count++;
@@ -366,6 +371,12 @@ export function fpsCapOn(game) {
   const v = game?.settings?.fpsCap;
   if (v === true || v === false) return v;
   return !!(CONFIG.fpsCap?.touch && game?.touch?.active);
+}
+
+/** Target FPS limit when pacing frames: 30 (battery/eco), CONFIG.fpsCap.fps (60), or 0 (uncapped). */
+export function targetFpsLimit(game) {
+  if (game?.settings?.ecoMode) return 30;
+  return fpsCapOn(game) ? (CONFIG.fpsCap?.fps ?? 60) : 0;
 }
 
 /** The quality's name for the menus and the fps readout: 'AUTO 1.25x' or the preset's. */

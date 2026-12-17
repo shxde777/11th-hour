@@ -10,4 +10,4 @@
 ## Audio (Music & SFX)
 All external music and sound effect files bundled in `assets/audio/` are used under **CC0 1.0 Universal (Public Domain Dedication)**. See [assets/audio/CREDITS.md](../assets/audio/CREDITS.md) for the complete track-by-track attribution table and source URLs:
 - Composers: HaelDB, Nikke, KarateStudios, Ruskerdax, Umplix, G_P, Zodik, cynicmusic, Centurion_of_war, nene, Joth
-- Sound effects: NenadSimic, qubodup, artisticdude, Ogrebane, untamedpixels / Kenney, MedicineStorm, plus procedural WebAudio & custom designed effects built for 11th hour.
+- Sound effects: NenadSimic, qubodup, artisticdude, Ogrebane, untamedpixels / Kenney, plus procedural WebAudio & original in-repo DSP designed effects built for 11th hour (all second-hand uploader clips replaced).

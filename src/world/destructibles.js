@@ -1906,12 +1906,12 @@ export class Destructibles {
   }
 
   _emit(kind, b, x, y, z, power, by) {
-    this._emitAt(kind, b.mat, x, y, z, power, by, b.id);
+    this._emitAt(kind, b.mat, x, y, z, power, by, b.id, !!b.slice);
   }
 
-  _emitAt(kind, mat, x, y, z, power, by, id = -1) {
+  _emitAt(kind, mat, x, y, z, power, by, id = -1, slice = false) {
     const e = this._ev;
-    e.kind = kind; e.mat = mat; e.x = x; e.y = y; e.z = z; e.power = power; e.by = by; e.id = id;
+    e.kind = kind; e.mat = mat; e.x = x; e.y = y; e.z = z; e.power = power; e.by = by; e.id = id; e.slice = slice;
     this.game.events?.emit?.('world:impact', e);
   }
 

@@ -15,9 +15,6 @@ import { SAMURAI_V1_COSTUME_ID, KATANA_V1_WEAPON_ID } from '../entities/player/g
 import { LIGHTING_PRESETS, LIGHTING_PRESET_IDS } from '../render/lightingPresets.js';
 import { STORY_NPCS } from '../entities/npc/npcs.js';
 import { button, el } from './dom.js';
-import { SandboxEditorUi } from './sandboxEditor.js';
-import { WorldCreatorUi } from './worldCreatorUi.js';
-import { Engine3dMakerModal } from './engine3dMakerModal.js';
 
 const WEATHER_MODES = Object.freeze([
   ['auto', 'AUTO'],
@@ -55,8 +52,7 @@ export class TestingPanel {
     this.on = false;
     this._weaponCat = 'all';
     this._lookCat = 'all';
-    this._workspace = 'combat'; // 'combat' | 'studio'
-    this._buttons = { weather: [], ai: [], foeLevel: [], bosses: [], weapons: [], looks: [], techs: [], speed: [], profiles: [], charStyles: [], camPresets: [], reflections: [], waterToggles: [], waterDebugs: [], circularModes: [], enchants: [], spells: [], weaponCats: [], lookCats: [], workspaceTabs: [], samuraiBtns: [], samuraiVfxToggles: [], windPresets: [], lightPresets: [] };
+    this._buttons = { weather: [], ai: [], foeLevel: [], bosses: [], weapons: [], looks: [], techs: [], speed: [], profiles: [], charStyles: [], camPresets: [], reflections: [], waterToggles: [], waterDebugs: [], circularModes: [], enchants: [], spells: [], weaponCats: [], lookCats: [], samuraiBtns: [], samuraiVfxToggles: [], windPresets: [], lightPresets: [] };
 
     this.toggleBtn = button(parent, 'ab-sbx-toggle ab-play', () => {
       this.toggle();
@@ -76,25 +72,8 @@ export class TestingPanel {
     closeBtn.textContent = 'CLOSE [T]';
     closeBtn.dataset.sandbox = 'close';
 
-    const tabStrip = el('div', 'ab-sbx-grid', null, this.panel);
-    tabStrip.style.padding = '6px 10px 0';
-    for (const [wid, lbl] of [['combat', 'COMBAT & GEAR'], ['studio', 'ASSET STUDIO']]) {
-      const tb = button(tabStrip, 'ab-sbx-btn', () => {
-        this.setWorkspace(wid);
-        tb.blur?.();
-      });
-      tb.textContent = lbl;
-      tb.dataset.sbxWorkspace = wid;
-      this._buttons.workspaceTabs.push([wid, tb]);
-    }
-
     this.body = el('div', 'ab-sbx-body', null, this.panel);
-    this._combatWrap = el('div', 'ab-sbx-sec', null, this.body);
-    this._studioWrap = el('div', 'ab-sbx-sec', null, this.body);
-    this._studioWrap.style.display = 'none';
 
-    this.bodyOrig = this.body;
-    this.body = this._combatWrap;
     this._buildTelemetry();
     this._buildSamuraiV1LabSection();
     this._buildJapaneseWindLightSection();
@@ -104,61 +83,6 @@ export class TestingPanel {
     this._buildMobSection();
     this._buildWeaponSection();
     this._buildAssistsSection();
-    this.body = this.bodyOrig;
-
-    this.engine3dUi = !game?.level?.isCinemaWorld
-      ? new Engine3dMakerModal(game, parent, {
-          onPlaceTesting: (spec) => {
-            const sbx = game?.dragon?.getOrCreateSandbox?.();
-            if (sbx && spec?.id) {
-              sbx.spawnAsset(spec.id);
-              this.toggle(true);
-              this.setWorkspace('studio');
-              if (this.studioUi) {
-                this.studioUi.selectedAssetId = spec.id;
-                this.studioUi.refresh();
-              }
-            }
-          },
-          onPlaceCreator: (spec) => {
-            if (this.creatorUi && spec?.id) {
-              this.close();
-              if (!this.creatorUi.on) this.creatorUi.open('original_grass');
-              this.creatorUi.selectedPaletteAsset = spec.id;
-              this.creatorUi.assetCat = 'custom_3d';
-              if (this.creatorUi.catSel) this.creatorUi.catSel.value = 'custom_3d';
-              this.creatorUi.refresh();
-            }
-          },
-        })
-      : null;
-
-    this.creatorUi = !game?.level?.isCinemaWorld
-      ? new WorldCreatorUi(game, parent, {
-          onExit: () => {
-            this.toggle(true);
-            this.setWorkspace('studio');
-          },
-          onOpenEngine3d: () => {
-            this.engine3dUi?.open?.();
-          },
-        })
-      : null;
-
-    this.studioUi = new SandboxEditorUi(
-      game,
-      this._studioWrap,
-      () => {
-        if (this.creatorUi) {
-          this.close();
-          this.creatorUi.open('original_grass');
-        }
-      },
-      () => {
-        this.close();
-        this.engine3dUi?.open?.();
-      }
-    );
 
     this._onKey = (e) => {
       if (e.code !== 'KeyT' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1024,15 +948,32 @@ export class TestingPanel {
     mapBtn.textContent = 'WORLD MAP [N]';
     mapBtn.dataset.sandboxAction = 'openWorldMap';
 
+    if (this.game?.level?.isOpenWorld) {
+      el('div', 'ab-sbx-sub', 'OPEN WORLD LOCATION WARPS', sec);
+      const owRow = el('div', 'ab-sbx-grid cols2', null, sec);
+      for (const [wid, label, wx, wz, wyaw] of [
+        ['wilds', 'WILDS SPAWN', -858, 566, Math.PI],
+        ['refuge', 'LAST REFUGE HUB', 0, -10, Math.PI],
+        ['oakvale', 'OAKVALE HAMLET', -545, 372, Math.PI],
+        ['sanctuary', 'MOONLIT SANCTUARY', -176, -108, Math.PI],
+        ['abbey', 'SUNKEN ABBEY', 332, -82, Math.PI],
+      ]) {
+        const b = button(owRow, 'ab-sbx-btn', () => {
+          this._warpOpenWorld(wx, wz, wyaw);
+          b.blur?.();
+        });
+        b.textContent = `WARP · ${label}`;
+        b.dataset.owWarp = wid;
+      }
+    }
+
     const npcRow = el('div', 'ab-sbx-grid cols2', null, sec);
     for (const npc of STORY_NPCS) {
       const b = button(npcRow, 'ab-sbx-btn', () => {
-        const p = this.game?.player?.position;
-        if (p) {
-          p.x = npc.pos.x + Math.sin(npc.yaw) * 2.1;
-          p.z = npc.pos.z + Math.cos(npc.yaw) * 2.1;
-          this.game?.world?.resolve?.(p, 0.55, 24, true);
-        }
+        const isOw = !!this.game?.level?.isOpenWorld;
+        const pSrc = isOw && npc.openPos ? npc.openPos : npc.pos;
+        const nYaw = isOw && Number.isFinite(npc.openYaw) ? npc.openYaw : npc.yaw;
+        this._warpOpenWorld(pSrc.x + Math.sin(nYaw) * 2.1, pSrc.z + Math.cos(nYaw) * 2.1, nYaw + Math.PI);
         this.game?.hud?.npcDialogUi?.open?.(npc);
         b.blur?.();
       });
@@ -1053,6 +994,24 @@ export class TestingPanel {
     }
   }
 
+  _warpOpenWorld(x, z, yaw = Math.PI) {
+    const g = this.game;
+    const p = g?.player;
+    if (!p?.position) return;
+    p.debug?.teleport?.(x, z);
+    const gy = g.world?.groundHeightAt?.(p.position.x, p.position.z, 0) ?? 0;
+    const y = Number.isFinite(gy) ? gy : 0;
+    p._groundY = y;
+    p.position.y = y;
+    p.yaw = yaw;
+    if (p.mount?.mounted && p.mount.rig?.root) {
+      p.mount.rig.root.position.set(p.position.x, y + (p.mount.y ?? 0), p.position.z);
+    }
+    g.world?.resolve?.(p.position, 0.55, g.level?.isOpenWorld ? 1200 : 24, true);
+    g.world?.forest?.openWorld?.update?.(0, g);
+    g.cameraRig?.snap?.(p.position);
+  }
+
   toggle(force) {
     const next = force === undefined ? !this.on : !!force;
     if (next === this.on) return this.on;
@@ -1060,27 +1019,16 @@ export class TestingPanel {
     this.panel.classList.toggle('on', next);
     this.toggleBtn.classList.toggle('on', next);
     if (next) {
-      if (this._combatWrap) this._combatWrap.scrollTop = 0;
+      if (this.body) this.body.scrollTop = 0;
       this.refresh();
     }
     return next;
-  }
-
-  setWorkspace(mode) {
-    this._workspace = mode === 'studio' ? 'studio' : 'combat';
-    this.panel?.classList?.toggle('studio-wide', this._workspace === 'studio');
-    if (this._combatWrap) this._combatWrap.style.display = this._workspace === 'combat' ? 'flex' : 'none';
-    if (this._studioWrap) this._studioWrap.style.display = this._workspace === 'studio' ? 'flex' : 'none';
-    for (const [wid, b] of this._buttons.workspaceTabs) b.classList.toggle('on', wid === this._workspace);
-    if (this._workspace === 'studio') this.studioUi?.refresh?.();
-    return this._workspace;
   }
 
   open() { return this.toggle(true); }
   close() { return this.toggle(false); }
 
   refresh() {
-    for (const [wid, b] of this._buttons.workspaceTabs) b.classList.toggle('on', wid === this._workspace);
     const g = this.game;
     const w = this._weather();
     const wMode = w?.tune ? (w?.mode ?? 'auto') : (this._weatherUiMode ?? 'auto');
@@ -1252,17 +1200,12 @@ export class TestingPanel {
   }
 
   update() {
-    if (this.creatorUi?.on) this.creatorUi.refresh();
     if (!this.on) return;
     this._syncReadout();
-    if (this._workspace === 'studio') this.studioUi?.refresh?.();
   }
 
   dispose() {
     globalThis.removeEventListener?.('keydown', this._onKey);
-    this.studioUi?.dispose?.();
-    this.creatorUi?.dispose?.();
-    this.engine3dUi?.dispose?.();
     this.toggleBtn?.remove?.();
     this.panel?.remove?.();
   }

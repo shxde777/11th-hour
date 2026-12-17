@@ -43,8 +43,8 @@ export function newRunId() {
 
 /**
  * The run record. `o`: { kind, level, timeMs, deaths, damageTaken, maxHp, flasksUsed, stats, device,
- * techniques, style, rush, splits, gameVersion, id?, at? }. The grade and marks come from rankRun on
- * the clean-play inputs (a rush: its totals).
+ * techniques, style, rush, splits, gameVersion, id?, at?, oathHeat?, tags? }. The grade and marks
+ * come from rankRun on the clean-play inputs (a rush: its totals).
  */
 export function buildRecord(o = {}) {
   const deaths = Math.max(0, Math.floor(fin(o.deaths)));
@@ -52,6 +52,8 @@ export function buildRecord(o = {}) {
   const maxHp = Math.max(1, Math.round(fin(o.maxHp, 1)));
   const flasksUsed = Math.max(0, Math.floor(fin(o.flasksUsed)));
   const { grade, marks } = rankRun({ deaths, damageTaken, maxHp, flasksUsed });
+  const oathHeat = Math.max(0, Math.min(10, Math.round(fin(o.oathHeat, 0))));
+  const tags = Array.isArray(o.tags) ? o.tags.filter((t) => typeof t === 'string') : [];
   const rec = {
     v: RECORD_VERSION,
     id: typeof o.id === 'string' && o.id ? o.id : newRunId(),
@@ -71,6 +73,8 @@ export function buildRecord(o = {}) {
     techniques: Array.isArray(o.techniques) ? o.techniques.filter((t) => typeof t === 'string') : [],
     style: typeof o.style === 'string' ? o.style : null,
     rush: typeof o.rush === 'string' ? o.rush : null,
+    oathHeat,
+    tags,
   };
   if (rec.kind === 'rush') rec.splits = Array.isArray(o.splits) ? o.splits.map((s) => ({ ...s })) : [];
   return rec;

@@ -3,7 +3,8 @@ import { DEFENSE } from '../combat/rules.js';
 import { createNoiseBuffers, createImpulse, limiterCurve, holdAt, num, arand } from './dsp.js';
 import { Voice } from './voice.js';
 import { SFX, bladeWhooshPeak, CUT_SND, cutPitch, RX_FIRE } from './sfx.js';
-import { SampleBank, sfxMode, chainMode } from './samples.js';
+import { SampleBank, ElevenBank, sfxMode, recOn, chainMode } from './samples.js';
+import { elevenKey, elevenFile, ELEVEN, DRAGON_VOICE, DRAGON_FINISH, CUT_HEAVY, CUT_BLEND, cutMix, cutLayers } from './elevenList.js';
 import { SLOT, HEAVY, BLOWS, HERO, BEAST, blowSlot, HERO_SLOT, HURT, HIT_HEAVY, CUT_SLOT, CUT_REF, FLURRY, EXEC, GUARD_HEAVY, CLASH_HEAVY } from './sampleList.js';
 import { PARRY_CHAIN, chainRate, chainGain, chainLayers } from './parryChain.js';
 import { clashRing } from '../combat/clashDance.js';
@@ -12,6 +13,7 @@ import { Air } from './air.js';
 import { ChargeHum } from './charge.js';
 import { createMusic } from './music.js';
 import { FIRE_SFX, subscribeFire } from './fire.js';
+import { SCORE } from './trackList.js';
 import { TrackBank, TrackLoop } from './tracks.js';
 import { THUMP_SFX, Thump } from './thump.js';
 import { LIFE_SFX } from './lifeSfx.js';
@@ -98,6 +100,8 @@ const GRUNT_GAP = 0.5; // s: rapid fire-contact ticks only grunt this often (siz
 const DUCK_HZ = 650;
 const EMPTY = Object.freeze({});
 const RX_OWN_SOUND = /breath|fire|flame|ball|bite|roar|inferno|blaze|meteor|strafe|dive|barrage|erupt|nova/i;
+const VOID_FX = new Set(['voidThunder', 'voidGrip', 'darkStar', 'ashFlit', 'ashKindle', 'wyrmCough']);
+const WYRM_COUGH_SPELLS = new Set(['emberStorm', 'fanVolley', 'cinderSpit', 'emberRain']);
 // the wyrm's claw / tail attacks by name (sampleList.js BEAST) → their recorded slot
 const BEAST_SLOT = new Map([...BEAST.claw.map((n) => [n, 'beast-claw']), ...BEAST.tail.map((n) => [n, 'beast-tail'])]);
 
@@ -144,6 +148,16 @@ export class AudioEngine {
     this._smpStart = { from: 0, fadeIn: 0, cut: 0, fadeOut: 0, dest: null }; // reused SampleBank.start opts
     this._musicPhase = 0; // the boss phase whose track is playing (0: not a boss mode)
     this._phaseHint = 1; // the latest phase a dragon:phase* event announced (the wyrm sets its own number later)
+    this._musicLevelOverride = null; // Open World dynamic region/boss/event track override
+    this._musicSuppressed = false;
+    this._owWeather = { active: false, rain: 0, wind: 0, mist: 0, snow: 0, thunder: 0, event: null };
+    this._owLast = { region: null, boss: null, bossRef: null, bossDead: false, duelist: false, event: null };
+    this._postureFrac = 0;
+    this._lastMountStepAt = -10;
+    this._lastMountJumpAt = -10;
+    this._lastMountLandAt = -10;
+    this._owMount = { hoofStep: -1, y: 0, jumpsLeft: 2, mounted: false };
+    this._mntOpts = { x: undefined, z: undefined, gallop: false, air: false };
     this._fading = []; // layers crossfading out
     this._musicSince = 0;
     this.pools = { sfx: [], music: [], amb: [] };
@@ -219,7 +233,7 @@ export class AudioEngine {
       this.master = this.duck = this.sfxBus = this.musicBus = this.ambientBus = this.uiBus = null;
       this.sfxPref = this.cuePref = this.musicPref = null;
       this.cueBus = this.slowLp = this.slowGain = this.musicDip = this.thumpDip = null;
-      this.reverbIn = this.reverb = this.reverbOut = this._irCache = this.ambience = this.breath = this.charge = this.music = this.tracks = this.samples = null;
+      this.reverbIn = this.reverb = this.reverbOut = this._irCache = this.ambience = this.breath = this.charge = this.music = this.tracks = this.samples = this.eleven = null;
       this._fading.length = 0;
       for (const l of this._poolLists) l.length = 0;
       return;
@@ -233,8 +247,15 @@ export class AudioEngine {
       const st = this.game.state;
       if (st !== this._seenState) this._trackState(this._seenState, st);
       if (this.ctx && this.ctx.state !== 'closed') this._tick(realDt);
-      if (this.music && this._shouldSuppressMusic()) {
-        this._stopActiveMusic();
+      const suppressed = this._shouldSuppressMusic();
+      if (suppressed) {
+        this._musicSuppressed = true;
+        if (this.music) this._stopActiveMusic();
+      } else if (this._musicSuppressed) {
+        this._musicSuppressed = false;
+        if (this.ctx && this.ctx.state !== 'closed' && this.musicMode && this.musicMode !== 'none' && this._auto === null) {
+          this._setMusic(this.musicMode, true);
+        }
       }
       if (this._auto !== null) {
         if (this._explicitFrame !== this._autoFrame) this._setMusic(this._auto);
@@ -260,6 +281,15 @@ export class AudioEngine {
     }
     if (!def) return false;
     const now = ctx.currentTime;
+    // ?sfx=eleven: the ElevenLabs pick that stands in for this recipe, when it has loaded (elevenList.js)
+    if (this.eleven && o.elev !== false && sfxMode() === 'eleven') {
+      const k = elevenKey(name, o, this._wyrm());
+      if (k && ELEVEN[k]?.silent) return true;
+      if (k) {
+        const r = this.eleven.pick(k);
+        if (r) return this._playEleven(name, def, k, r, o, now);
+      }
+    }
     if (def.gap) {
       const last = this._last.get(name);
       if (last !== undefined && now - last < def.gap && now >= last) return false;
@@ -285,6 +315,80 @@ export class AudioEngine {
     return true;
   }
 
+  /** Is the boss the Cinder Wyrm (the wyrm's sounds of ?sfx=eleven are its own)? */
+  _wyrm() {
+    const g = this.game;
+    const dr = g.level?.isOpenWorld ? g.dragon?.activeBoss : g.dragon;
+    const id = g.level?.isOpenWorld ? (g.dragon?.activeBossRegion?.levelId ?? g.dragon?.activeBoss?.bossId) : (g.level?.id ?? 'cinderwood');
+    return !!dr && dr.kind !== 'duelist' && id === 'cinderwood';
+  }
+
+  _bossScoreId() {
+    const g = this.game;
+    if (g?.level?.isOpenWorld) return g.dragon?.activeBossRegion?.levelId || g.dragon?.activeBoss?.bossId || this._musicLevelOverride || null;
+    return g?.level?.id ?? 'cinderwood';
+  }
+
+  /**
+   * ?sfx=eleven: play the ElevenLabs file `r` of sound `k` in place of synth recipe `name` (def): the
+   * recipe's gap, bus, pan, distance and reverb, the file at ELEVEN[k]'s level; the wyrm's voice through the
+   * shared finish (DRAGON_FINISH). Returns true (handled: played, or dropped by the gap / a full pool).
+   */
+  _playEleven(name, def, k, r, o, now) {
+    if (def.gap) {
+      const last = this._last.get(name);
+      if (last !== undefined && now - last < def.gap && now >= last) return false;
+      this._last.set(name, now);
+    }
+    const C = ELEVEN[k] || EMPTY;
+    let pan = clamp(num(o.pan, 0), -1, 1);
+    let gain = Math.max(0, num(o.gain, 1)) * (def.gain ?? 1) * num(C.gain, 1);
+    if (o.x !== undefined && o.z !== undefined) {
+      const sp = this._spatial(o.x, o.z, def.falloff ?? 1);
+      pan = sp.pan;
+      gain *= sp.gain;
+    }
+    const voice = DRAGON_VOICE.has(k);
+    const bus = def.bus === 'ui' ? this.uiBus : def.bus === 'cue' ? this.cueBus || this.sfxBus : this.sfxBus;
+    const v = this._voice('sfx', { bus, pan, gain, rev: voice ? DRAGON_FINISH.rev : def.rev ?? 0.12, prio: def.prio ?? 2 });
+    if (!v) return true;
+    const bank = this.eleven;
+    // rate: the pick played lower (< 1) or higher; jitter: a small random spread round it
+    let rate = num(C.rate, 1) * (1 + (bank.rand() * 2 - 1) * num(C.jitter, 0));
+    if (C.combo) rate *= 1 + C.combo * clamp(num(o.combo, 1) - 1, 0, 4);
+    if (C.flurry) {
+      const n = clamp(num(o.n, 1), 1, 8);
+      rate *= Math.min(2, o.f > 0 && o.base > 0 ? o.f / o.base : Math.pow(2, (2 * (n - 1)) / 12));
+    }
+    try {
+      let so = null;
+      if (voice) {
+        // the shared finish: a low shelf, an eased upper mid, the top rolled off (in the voice: killed with it)
+        const F = DRAGON_FINISH, c = v.ctx;
+        const lo = c.createBiquadFilter(), mid = c.createBiquadFilter(), top = c.createBiquadFilter();
+        lo.type = 'lowshelf'; lo.frequency.value = F.lowHz; lo.gain.value = F.lowDb;
+        mid.type = 'peaking'; mid.frequency.value = F.midHz; mid.Q.value = F.midQ; mid.gain.value = F.midDb;
+        top.type = 'lowpass'; top.frequency.value = F.topHz;
+        lo.connect(mid).connect(top).connect(v.out);
+        v.nodes.push(lo, mid, top);
+        so = this._smpStart;
+        so.from = 0; so.fadeIn = 0; so.cut = 0; so.fadeOut = 0.01; so.dest = lo;
+      } else if (o.cut > 0) {
+        // cut short (?cutMix=c: the scale's thud under the blade's)
+        so = this._smpStart;
+        so.from = 0; so.fadeIn = 0; so.cut = o.cut; so.fadeOut = num(o.fadeOut, 0.01); so.dest = null;
+      }
+      bank.start(v, now + 0.006 + Math.max(0, num(o.delay, 0)), r, 1, Math.max(0.25, rate), so);
+      if (so) { so.dest = null; so.cut = 0; }
+      // the hero's light whoosh, so a blended landed cut can fade it at the contact (?cutMix=c)
+      if (k === 'swing') this._swingV = v;
+    } catch (err) {
+      v.kill(now);
+      this._warn(`eleven:${k}`, err);
+    }
+    return true;
+  }
+
   /**
    * A recorded one-shot of `slot` (sampleList.js). False when the slot has nothing ready (no file, not
    * loaded, failed, no fetch, `?sfx=old`): the caller plays its synth recipe. True when it is handled,
@@ -301,7 +405,7 @@ export class AudioEngine {
    */
   _sample(slot, o, gainMul = 1, rateMul = 1, who, layer) {
     const ctx = this.ctx, bank = this.samples, C = SLOT[slot];
-    if (!ctx || ctx.state === 'closed' || !bank || !C || sfxMode() === 'old') return false;
+    if (!ctx || ctx.state === 'closed' || !bank || !C || !recOn()) return false;
     const r = bank.pick(slot);
     if (!r) return false;
     const now = ctx.currentTime;
@@ -413,7 +517,7 @@ export class AudioEngine {
    * two sign-off), the synth `parry` with its old chain value until the file loads and with `?sfx=old`.
    */
   _parryAlso(o) {
-    if (sfxMode() !== 'old' && this._sample('parry-blue', null)) return true;
+    if (recOn() && this._sample('parry-blue', null)) return true;
     return this.play('parry', o);
   }
 
@@ -428,7 +532,7 @@ export class AudioEngine {
   }
 
   /** A landed cut's body sound: the wyrm's scales recorded (not a wing), a duelist's cloth the synth. */
-  _hit(d, x, z, beast) {
+  _hit(d, x, z, beast, blend = null) {
     if (beast && d.part !== 'wing') {
       const heavy = !!d.heavy;
       if (this._sample('hit-scale', this._at(x, z), heavy ? HIT_HEAVY.gain : 1, heavy ? HIT_HEAVY.rate : 1)) {
@@ -436,7 +540,22 @@ export class AudioEngine {
         return;
       }
     }
-    this.play('hit', { heavy: d.heavy, crit: d.crit, part: d.part, damage: d.damage, body: beast ? 'scale' : 'cloth', x, z });
+    const dr = this.game.level?.isOpenWorld ? (this.game.dragon?.activeBoss || this.game.dragon?.activeTarget || this.game.dragon) : this.game.dragon;
+    const bossLvl = this._bossScoreId();
+    const plate = !beast && (bossLvl === 'starless' || bossLvl === 'veil' || /starless|abbot|warden/i.test(dr?.name ?? ''));
+    const o = { heavy: d.heavy, crit: d.crit, part: d.part, damage: d.damage, kind: d.kind, body: beast ? 'scale' : (plate ? 'plate' : 'cloth'), x, z };
+    if (blend) Object.assign(o, blend);
+    this.play('hit', o);
+  }
+
+  /** ?cutMix=c: the scale's thud under the blade's, their peaks together (the later one's lead), cut short. */
+  _cutBlend() {
+    const B = CUT_BLEND;
+    const dp = (num(elevenFile('cut-light')?.peak_ms, 0) - num(elevenFile('hit')?.peak_ms, 0)) / 1000;
+    return {
+      scale: { gain: B.scaleGain, cut: B.scaleCut + Math.max(0, dp), fadeOut: B.scaleFade, delay: Math.max(0, dp) },
+      blade: { delay: Math.max(0, -dp) },
+    };
   }
 
   /** A landed cut's blade layer: recorded per weight (CUT_SLOT), at the synth's pitch up the chain. */
@@ -456,6 +575,24 @@ export class AudioEngine {
     this.play('flurryCut', o);
   }
 
+  /** Short UI tick blip; safe no-op without an active AudioContext or on headless mocks. */
+  playUiTick(opts) {
+    try {
+      return this.play('blip', opts ? { kind: 'select', ...opts } : { kind: 'select' });
+    } catch {
+      return false;
+    }
+  }
+
+  /** UI confirmation blip; safe no-op without an active AudioContext or on headless mocks. */
+  playUiConfirm(opts) {
+    try {
+      return this.play('blip', opts ? { kind: 'start', ...opts } : { kind: 'start' });
+    } catch {
+      return false;
+    }
+  }
+
   /** 'none' | 'ambient' | 'boss' | 'boss2' | 'victory' | 'death' (1.5 s crossfade). */
   setMusic(mode) {
     this._explicitFrame = this._frame;
@@ -466,10 +603,82 @@ export class AudioEngine {
     }
   }
 
+  /** Open-World-only music score override (e.g. region/Keeper/eclipse track switching). */
+  setMusicLevelOverride(id, _fromAuto = false) {
+    if (!this.game?.level?.isOpenWorld) return null;
+    const next = typeof id === 'string' && id.trim() ? id.trim() : null;
+    if (!_fromAuto) this._snapshotOpenWorld();
+    if (next === this._musicLevelOverride) return this._musicLevelOverride;
+    this._musicLevelOverride = next;
+    if (this.inGameMusic) this.tracks?.load?.();
+    if (this.ctx && this.ctx.state !== 'closed' && !this._shouldSuppressMusic() && this.musicMode && this.musicMode !== 'none' && this.musicMode !== 'death') {
+      const spec = this.tracks?.track(this.musicMode, this._musicPhase || 1) ?? null;
+      const cur = this.music;
+      if (spec && (!cur || cur.kind !== 'track' || cur.spec.file !== spec.file)) {
+        this._setMusic(this.musicMode, true);
+      }
+    }
+    return this._musicLevelOverride;
+  }
+
+  /** Open-World-only weather intensity override for dynamic Air ambience. */
+  setWeatherIntensity(intensity, wind, thunder) {
+    if (!this.game?.level?.isOpenWorld) return null;
+    const w = this._owWeather;
+    if (intensity === null || intensity === undefined) {
+      w.active = false;
+      w.rain = w.wind = w.mist = w.snow = w.thunder = 0;
+      w.event = null;
+      return w;
+    }
+    w.active = true;
+    if (typeof intensity === 'object') {
+      w.rain = clamp(num(intensity.rain ?? intensity.wet ?? intensity.intensity, 0), 0, 1);
+      w.wind = clamp(num(intensity.wind ?? intensity.gust ?? intensity.intensity, w.rain * 0.7), 0, 1);
+      w.mist = clamp(num(intensity.mist, 0), 0, 1);
+      w.snow = clamp(num(intensity.snow, 0), 0, 1);
+      w.thunder = clamp(num(intensity.thunder, w.rain > 0.75 ? (w.rain - 0.75) * 4 : 0), 0, 1);
+      w.event = typeof intensity.event === 'string' ? intensity.event : null;
+    } else {
+      const k = clamp(num(intensity, 0), 0, 1);
+      w.rain = k;
+      w.wind = clamp(num(wind, k * 0.75), 0, 1);
+      w.mist = 0;
+      w.snow = 0;
+      w.thunder = clamp(num(thunder, k > 0.75 ? (k - 0.75) * 4 : 0), 0, 1);
+    }
+    return w;
+  }
+
+  _snapshotOpenWorld() {
+    const g = this.game;
+    const dir = g?.dragon;
+    if (!g?.level?.isOpenWorld || !dir) return;
+    const b = dir.activeBoss;
+    const bossLive = !!(b && b.hp > 0 && b.mode !== 'dead' && b.state !== 'dead');
+    let duelistLive = false;
+    if (!bossLive && Array.isArray(dir.mobs)) {
+      for (let i = 0; i < dir.mobs.length; i++) {
+        const m = dir.mobs[i];
+        if (m && m._owDuelistId && m.isTargetable?.()) {
+          duelistLive = true;
+          break;
+        }
+      }
+    }
+    const L = this._owLast;
+    L.region = dir.currentRegionId ?? null;
+    L.boss = bossLive ? (dir.activeBossRegion?.levelId || dir.activeBossRegion?.bossId || b.bossId || null) : null;
+    L.bossRef = bossLive ? b : null;
+    L.duelist = duelistLive;
+    L.event = g.world?.forest?.openWorld?.weather?.activeEvent?.id ?? (this._owWeather.active ? this._owWeather.event : null) ?? null;
+  }
+
   _isIntroZone() {
     const g = this.game;
     if (!g || g.lab?.on) return false;
     if (g.state === 'title') return true;
+    if (g.level?.isOpenWorld) return false;
     const inTesting = !!(g.level?.id === 'testing' || g.level?.isTesting);
     return inTesting && g.state !== 'dead';
   }
@@ -685,6 +894,8 @@ export class AudioEngine {
     if (this.inGameMusic) this.tracks.load();
     this.samples = new SampleBank(this);
     this.samples.load();
+    this.eleven = new ElevenBank(this);
+    this.eleven.load();
 
     this._applyMaster(0.35);
     if (this._ducked) this._duck(true);
@@ -804,6 +1015,8 @@ export class AudioEngine {
     }
     this.charge?.update(now, dt, this.game);
     this.streakSound?.tick(now);
+    if (this.game?.level?.isOpenWorld) this._syncOpenWorld(now);
+    this._syncMount(now);
 
     // the boss's phase moved without a music call (a phase number set after its event): follow it
     if ((this.musicMode === 'boss' || this.musicMode === 'boss2') && this._bossPhase(this.musicMode) !== this._musicPhase) {
@@ -834,8 +1047,9 @@ export class AudioEngine {
     if (b) {
       if (b.active) {
         const s = this.game.state;
-        const ds = this.game.dragon?.state;
-        const wrongState = s !== 'boss' && s !== 'bossIntro' && s !== 'paused';
+        const dr = this.game.level?.isOpenWorld ? this.game.dragon?.activeBoss : this.game.dragon;
+        const ds = dr?.state;
+        const wrongState = s !== 'boss' && s !== 'bossIntro' && s !== 'paused' && !(this.game.level?.isOpenWorld && !!dr);
         if (wrongState || ds === 'dying' || ds === 'dead' || ds === 'sleeping' || b.age > BREATH_MAX) b.stop();
       }
       b.update(now, dt, this.game, b.active ? this._dragonPos() : null);
@@ -897,7 +1111,7 @@ export class AudioEngine {
 
   /** Dragon head (or root) ground position, or null. Reused object. */
   _dragonPos() {
-    const d = this.game.dragon;
+    const d = this.game.level?.isOpenWorld ? (this.game.dragon?.activeBoss || this.game.dragon?.activeTarget || this.game.dragon) : this.game.dragon;
     if (!d || !d.position) return null;
     const o = this._dp;
     o.x = d.position.x;
@@ -950,14 +1164,129 @@ export class AudioEngine {
 
   // --- music --------------------------------------------------------------------------------
 
-  _setMusic(mode) {
+  _syncOpenWorld() {
+    const g = this.game;
+    if (!g?.level?.isOpenWorld || g.state === 'title' || g.state === 'dead' || g.state === 'paused') return;
+    const dir = g.dragon;
+    const b = dir?.activeBoss;
+    const bossLive = !!(b && b.hp > 0 && b.mode !== 'dead' && b.state !== 'dead');
+    const bossId = bossLive ? (dir.activeBossRegion?.levelId || dir.activeBossRegion?.bossId || b.bossId || null) : null;
+    let duelistLive = false;
+    if (!bossLive && Array.isArray(dir?.mobs)) {
+      for (let i = 0; i < dir.mobs.length; i++) {
+        const m = dir.mobs[i];
+        if (m && m._owDuelistId && m.isTargetable?.()) {
+          duelistLive = true;
+          break;
+        }
+      }
+    }
+    const regionId = dir?.currentRegionId ?? null;
+    const owEv = g.world?.forest?.openWorld?.weather?.activeEvent?.id ?? (this._owWeather.active ? this._owWeather.event : null) ?? null;
+    const L = this._owLast;
+
+    if (owEv && owEv !== L.event) {
+      this.play(owEv === 'twelfth_hour' ? 'oathTolling' : 'memoryEchoChime');
+    }
+    const bossWasLive = !!L.boss;
+    if (bossWasLive && !bossLive) {
+      const prevRef = L.bossRef;
+      const defeated = L.bossDead || !!(prevRef && (prevRef._owVictoryEmitted || prevRef.hp <= 0 || prevRef.mode === 'dead' || prevRef.state === 'dead'));
+      if (defeated) this.play('victory');
+      L.bossDead = false;
+      this._phaseHint = 1;
+      this._postureFrac = 0;
+    }
+
+    const changed = bossId !== L.boss || duelistLive !== L.duelist || regionId !== L.region || (owEv === 'red_eclipse') !== (L.event === 'red_eclipse');
+    L.boss = bossId;
+    L.bossRef = bossLive ? b : null;
+    L.duelist = duelistLive;
+    L.region = regionId;
+    L.event = owEv;
+
+    if (!changed) return;
+
+    if (bossLive) {
+      this.setMusicLevelOverride(bossId || regionId, true);
+      const ph = Math.max(1, Number(b.phase) || 1);
+      this._phaseHint = Math.max(1, ph);
+      this._setMusic(ph >= 2 ? 'boss2' : 'boss');
+    } else if (duelistLive) {
+      this.setMusicLevelOverride('ash', true);
+      this._phaseHint = 1;
+      this._setMusic('boss');
+    } else {
+      const biomeScore = owEv === 'red_eclipse' ? 'starless' : (regionId && SCORE.levels[regionId] ? regionId : 'cinderwood');
+      this.setMusicLevelOverride(biomeScore, true);
+      this._phaseHint = 1;
+      this._setMusic('ambient');
+    }
+  }
+
+  _syncMount(now) {
+    const p = this.game?.player;
+    const m = p?.mount;
+    if (!m) return;
+    const om = this._owMount;
+    if (!m.mounted) {
+      om.mounted = false;
+      om.hoofStep = m._hoofStep | 0;
+      om.y = 0;
+      om.jumpsLeft = m.jumpsLeft ?? 2;
+      return;
+    }
+    if (!om.mounted) {
+      om.mounted = true;
+      om.hoofStep = m._hoofStep | 0;
+      om.y = num(m.y, 0);
+      om.jumpsLeft = m.jumpsLeft ?? 2;
+      return;
+    }
+    const x = num(p.position?.x, NaN), z = num(p.position?.z, NaN);
+    const hasPos = Number.isFinite(x) && Number.isFinite(z);
+    const o = this._mntOpts;
+    o.x = hasPos ? x : undefined;
+    o.z = hasPos ? z : undefined;
+    const stepNow = m._hoofStep | 0;
+    if (stepNow !== om.hoofStep) {
+      om.hoofStep = stepNow;
+      if (now - this._lastMountStepAt > 0.05) {
+        this._lastMountStepAt = now;
+        o.gallop = num(m.speed, 0) >= 9;
+        o.air = false;
+        this.play('mountStep', o);
+      }
+    }
+    const jNow = m.jumpsLeft ?? 2;
+    if (jNow < om.jumpsLeft && now - this._lastMountJumpAt > 0.05) {
+      this._lastMountJumpAt = now;
+      o.gallop = false;
+      o.air = jNow === 0;
+      this.play('mountJump', o);
+    }
+    om.jumpsLeft = jNow;
+    const yNow = num(m.y, 0);
+    if (om.y > 0.08 && yNow <= 0.02 && now - this._lastMountLandAt > 0.05) {
+      this._lastMountLandAt = now;
+      o.gallop = false;
+      o.air = false;
+      this.play('mountLand', o);
+    }
+    om.y = yNow;
+  }
+
+  _setMusic(mode, force = false) {
     if (!MODES.has(mode)) mode = 'none';
     const ctx = this.ctx;
     // a boss mode follows the boss's phase: each phase may have a recorded track of its own
     const boss = mode === 'boss' || mode === 'boss2';
     if (!boss) this._phaseHint = 1; // a fight over (or not begun): the next one starts at phase 1
     const phase = boss ? this._bossPhase(mode) : 0;
-    if (mode === this.musicMode && phase === this._musicPhase) return;
+    const suppressed = this._shouldSuppressMusic();
+    const resumeFromSuppress = this._musicSuppressed && !suppressed;
+    if (!force && !resumeFromSuppress && mode === this.musicMode && phase === this._musicPhase) return;
+    this._musicSuppressed = suppressed;
     if (mode !== this.musicMode) this._musicSince = ctx ? ctx.currentTime : 0;
     this.musicMode = mode;
     this._musicPhase = phase;
@@ -967,7 +1296,6 @@ export class AudioEngine {
     const cur = this.music;
     // On Title screen and Testing world, custom Intro Song plays cleanly without WebAudio overlap;
     // outside intro zones, level/boss music waits until enabled in Settings (inGameMusic).
-    const suppressed = this._shouldSuppressMusic();
     if (suppressed) {
       if (cur) {
         cur.fadeOut(now, 0.35);
@@ -999,7 +1327,9 @@ export class AudioEngine {
 
   /** The boss's current phase (1-based) for the phase tracks; without a boss, 'boss2' is phase 2. */
   _bossPhase(mode) {
-    const p = Number(this.game.dragon?.phase);
+    const g = this.game;
+    const dr = g.level?.isOpenWorld ? g.dragon?.activeBoss : g.dragon;
+    const p = Number(dr?.phase);
     const n = Math.max(Number.isFinite(p) && p >= 1 ? Math.floor(p) : 1, this._phaseHint, mode === 'boss2' ? 2 : 1);
     return Math.min(9, n);
   }
@@ -1031,6 +1361,7 @@ export class AudioEngine {
     }
     if (to !== 'boss' && to !== 'bossIntro') this.breath?.stop();
     if (from === 'title' && to !== 'title') this.play('blip', { kind: 'start' });
+    if (to === 'explore') this._postureFrac = 0;
     let want = null;
     if (to === 'title' || to === 'explore') want = 'ambient';
     else if (to === 'bossIntro') want = 'none';
@@ -1060,6 +1391,7 @@ export class AudioEngine {
       // execution's thrust swing heavy, the thrust as a long rising hiss
       const heavy = d.kind === 'thrust' || d.kind === 'cleave' || d.kind === 'slam' || d.kind === 'heavy';
       if (this.charge?.active) this.charge.stop(heavy ? 0.05 : 0.08);
+      if (d.quick === true) this.play('counterCut', { combo: d.combo });
       // the recorded blade when it is there (pitched above the bosses', rising up the combo), else the synth
       // (HERO_SLOT: the heavy cut and the thrust are the synth's own)
       const slot = HERO_SLOT[d.kind === 'thrust' ? 'thrust' : heavy ? 'heavy' : 'light'];
@@ -1080,13 +1412,25 @@ export class AudioEngine {
         this._slowOpen();
         if (this._db && getDbSfx() !== '0') return; // (the deathblow's finisher has its own sound)
       }
-      const x = d.point?.x, z = d.point?.z, beast = this.game.dragon?.kind !== 'duelist';
-      this._hit(d, x, z, beast);
+      const x = d.point?.x, z = d.point?.z;
+      const beast = this.game.level?.isOpenWorld ? (!!this.game.dragon?.activeBoss && this.game.dragon.activeBoss.kind !== 'duelist') : (this.game.dragon?.kind !== 'duelist');
+      const weight = d.weight ?? (d.heavy ? 'slam' : 'light');
+      // ?cutMix= (elevenList.js): a light cut on the wyrm's scales as one impact, or one blended hit
+      const light = sfxMode() === 'eleven' && !!this.eleven && beast && this._wyrm() && d.part !== 'wing' && !d.heavy && !CUT_HEAVY.has(weight);
+      const L = cutLayers(cutMix(), light);
+      const B = L.blend ? this._cutBlend() : null;
+      if (L.scale) this._hit(d, x, z, beast, B?.scale);
+      if (B) {
+        const now = this.ctx?.currentTime ?? 0, sv = this._swingV;
+        if (sv && !sv.killed && sv.end > now) sv.kill(now, CUT_BLEND.swingFade);
+      }
       // the blade's own layer on top: a slice and a ring, per weight, rising a semitone up the chain
-      // (not the slam's ground shards: the blade is in the ground, the shards hit)
+      // (not the slam's ground shards: the blade is in the ground, the shards hit; trample is a hoof impact)
       if (d.shards) return;
-      this._cutN = (this._cutN + 1) | 0;
-      this._cut({ weight: d.weight ?? (d.heavy ? 'slam' : 'light'), combo: d.combo, crit: d.crit, alt: this._cutN & 1, x, z });
+      if (L.blade && d.kind !== 'trample') {
+        this._cutN = (this._cutN + 1) | 0;
+        this._cut({ weight, combo: d.combo, crit: d.crit, alt: this._cutN & 1, x, z, ...(B?.blade || EMPTY) });
+      }
       // the impact pass: the sub under a heavy blow and the music's dip (thump.js; off: nothing at all)
       this.thump?.onHit(d);
     });
@@ -1215,7 +1559,7 @@ export class AudioEngine {
     on('player:counter', (e) => {
       // the flash chain's links (?counter=chain, ADR-246): each link's steel rings higher and louder
       const L = e?.links > 1 ? e.link | 0 : 0;
-      if (L > 1 && sfxMode() !== 'old' && this._sample('parry-blue', null, 1 + CHAIN_RING.gain * (L - 1), 1 + CHAIN_RING.rate * (L - 1))) return;
+      if (L > 1 && recOn() && this._sample('parry-blue', null, 1 + CHAIN_RING.gain * (L - 1), 1 + CHAIN_RING.rate * (L - 1))) return;
       this._parryAlso({ tell: 'blue', chain: 7, perfect: true });
     });
     // a deep gong under the slow motion (the blade lock's camera push-in has its own clash and no slow-mo)
@@ -1246,7 +1590,7 @@ export class AudioEngine {
       if (d.bullet) return; // a bullet's cue is its combat:flash ping alone (dozens per pattern)
       this.streakSound?.onTell(); // (the streak's climb dips under every tell)
       const o = this._atEvent(d);
-      const old = sfxMode() === 'old';
+      const old = !recOn();
       if (d.phoenix) this.play('screech', o); // a fire phoenix rears: its cry (ADR-phoenix)
       if (d.hazard) this.play('hazardTell', o); // a fire hazard's own tell (meteors, pillars): no brass sting
       else if (d.tell === 'blue') {
@@ -1263,13 +1607,14 @@ export class AudioEngine {
       if (d.phoenix) this.play('screech', { ...o, dive: true }); // a phoenix dives: its shriek
       // (the black flare cracks like the red one; a blue flare is the crystal ping, louder: a moment)
       o.tell = d.tell === 'black' ? 'red' : d.tell === 'blue' || d.tell === 'red' ? d.tell : 'normal';
-      if (sfxMode() === 'old' || d.bullet || d.hazard) {
+      if (!recOn() || d.bullet || d.hazard) {
         if (this.play('flash', o) && !d.bullet) this._dipMusic();
       } else if (o.tell !== 'normal') {
         // (the white glint of an ordinary blow is visual alone)
         if (this._sample(o.tell === 'red' ? 'time-red' : 'time-blue', o) || this.play('flash', o)) this._dipMusic();
       }
-      if (d.flare && d.tell === 'blue') this._parryAlso({ tell: 'blue', chain: 3 });
+      // (the flare's ping is part of the blue timing flash: the synth's, never ?sfx=eleven's parry: round 16)
+      if (d.flare && d.tell === 'blue') this._parryAlso({ tell: 'blue', chain: 3, elev: false });
     });
     // the counter blow (a parried blue flare blow answered by the hero, ADR-118)
     on('player:flareCounter', () => this._parryAlso({ tell: 'blue', chain: 6, perfect: true }));
@@ -1286,7 +1631,7 @@ export class AudioEngine {
 
     // dragon (the boss slot: a creature's voice only for a creature; a duelist, the Ash Disciple,
     // is steel and footfalls: his guard rings like a block, his body makes no roars or yelps)
-    const beast = () => this.game.dragon?.kind !== 'duelist';
+    const beast = () => (this.game.level?.isOpenWorld ? (!!this.game.dragon?.activeBoss && this.game.dragon.activeBoss.kind !== 'duelist') : this.game.dragon?.kind !== 'duelist');
     on('dragon:wake', () => beast() && this.play('wake', this._atDragon()));
     on('dragon:roar', (d) => beast() && this.play('roar', this._atDragon({ strength: d.strength })));
     on('dragon:windup', (d) => beast() && this.play('windup', this._atDragon({ name: d.name, fire: !!d.fire, dur: d.dur })));
@@ -1294,7 +1639,7 @@ export class AudioEngine {
       // a duelist's blow (duelist/brain.js; a fox's paper self): its weapon through the air
       // (told by its weapon: the wyrm's carries none; `?sfx=old`: a duelist's blade had no sound)
       if (d.weapon) {
-        if (sfxMode() !== 'old') this._blow(d);
+        if (recOn()) this._blow(d);
         return;
       }
       if (!beast()) return;
@@ -1303,6 +1648,8 @@ export class AudioEngine {
       // the wyrm: a claw or a tail / body sweep recorded (sampleList.js BEAST), else the synth swipe
       const slot = sfxMode() === 'old' ? undefined : BEAST_SLOT.get(name);
       const o = this._atDragon();
+      // (?sfx=eleven: the claw or the tail picked, through play()'s stand-in)
+      o.beast = slot && sfxMode() === 'eleven' ? (slot === 'beast-claw' ? 'claw' : 'tail') : null;
       if (!slot || !this._sample(slot, o)) this.play('dragonSwipe', o);
     });
     // two cuts meet (the trade clash)
@@ -1321,12 +1668,18 @@ export class AudioEngine {
     });
     on('dragon:step', (d) => this.play('dragonStep', d));
     on('dragon:wingFlap', (d) => this.play('wingFlap', this._atDragon({ strength: d.strength })));
-    on('dragon:takeoff', () => beast() && this.play('takeoff', this._atDragon()));
+    on('dragon:takeoff', () => {
+      if (beast()) this.play('takeoff', this._atDragon());
+      else if (this._bossScoreId() === 'ash') this.play('ashFlit', this._atDragon());
+    });
     on('dragon:land', (d) => this.play('land', d));
     on('dragon:breathStart', () => this.breath?.start());
     on('dragon:breathEnd', () => this.breath?.stop());
     on('dragon:fireball', (d) => this.play('fireball', d));
-    on('dragon:explosion', (d) => this.play('explosion', d));
+    on('dragon:explosion', (d) => {
+      this.play('explosion', d);
+      if (this._bossScoreId() === 'starless') this.play('voidThunder', d);
+    });
     // the fox's paper selves (ADR-147): a dry, quiet paper tear as one pops, a softer one as one tears
     // free (or burns into him at his change)
     on('dragon:clone', (d) => this.play('paperTear', { x: d?.x, z: d?.z, soft: d?.kind === 'spawn' || d?.by === 'mantle' }));
@@ -1375,23 +1728,34 @@ export class AudioEngine {
     });
     on('dragon:spell', (d) => {
       const n = d?.name;
+      if (typeof n !== 'string') return;
+      if (WYRM_COUGH_SPELLS.has(n)) this.play('wyrmCough', this._atDragon());
+      if (VOID_FX.has(n) && SFX[n]) {
+        this.play(n, this._atEvent(d));
+        return;
+      }
       // (and the False Saint's: `fs...`, falseSaint/fx.js _say; recipes in sfx.js's fs block)
-      if (typeof n !== 'string' || !(n.startsWith('wj') || n.startsWith('fs')) || !SFX[n]) return;
+      if (!(n.startsWith('wj') || n.startsWith('fs')) || !SFX[n]) return;
       this.play(n, { x: num(d.x, 0), z: num(d.z, 0), dur: num(d.dur, 0) });
+    });
+    on('dragon:voidFx', (d) => {
+      const k = d?.kind || d?.name;
+      if (typeof k === 'string' && VOID_FX.has(k) && SFX[k]) this.play(k, this._atEvent(d));
     });
     // the world breaks (ADR-107): a blow on wood / stone / metal, something coming down, fire catching
     on('world:impact', (d) => {
       const o = { x: d.x, z: d.z, mat: d.mat, power: num(d.power, 0.5) };
-      if (d.kind === 'chip') this.play('chip', o);
+      if (d.slice) this.play('bambooSlice', o);
+      else if (d.kind === 'chip') this.play('chip', o);
       else if (d.kind === 'wear') this.play('wear', o); // (a stage reached: quiet, not a crash)
-      else if (d.kind === 'burn') this.play(d.mat === 'wood' ? 'treeCatch' : 'sizzle', o);
-      else if (d.kind === 'throw') this.play(d.mat === 'stone' ? 'stoneThrow' : 'crash', o);
+      else if (d.kind === 'burn') this.play(d.mat === 'wood' ? 'treeCatch' : 'sizzle', d.mat === 'wood' ? o : { ...o, elev: false });
+      else if (d.kind === 'throw') this.play(d.mat === 'stone' ? 'stoneThrow' : 'debrisLift', o);
       else if (d.kind === 'burnout') this.play('emberHiss', o);
       else this.play('crash', o);
     });
     on('world:bell', (d) => this.play('cathedralBell', { x: d?.x, z: d?.z, power: num(d?.power, 1) }));
     on('dragon:bell', (d) => this.play('cathedralBell', this._atDragon({ power: num(d?.power, 1) })));
-    on('world:fire', (d) => this.play('sizzle', { x: d.x, z: d.z }));
+    on('world:fire', (d) => this.play('sizzle', { x: d.x, z: d.z, elev: false }));
     on('dragon:bite', () => this.play('bite', this._atDragon()));
     on('dragon:hurt', (d) => {
       if (!beast()) return;
@@ -1414,8 +1778,22 @@ export class AudioEngine {
       this._painPending = false;
       this.play('dragonRecoil', this._atDragon({ tell: d.tell }));
     });
+    on('dragon:posture', (d) => {
+      const max = num(d.max, 0);
+      const frac = max > 0 ? clamp(num(d.posture, 0) / max, 0, 1) : 0;
+      const prev = this._postureFrac;
+      this._postureFrac = frac;
+      if (frac > prev) {
+        if (prev < 0.82 && frac >= 0.82 && frac < 1) {
+          this.play('nearBreakCreak', this._atDragon());
+        } else if ((prev < 0.5 && frac >= 0.5) || (prev < 0.72 && frac >= 0.72 && frac < 0.82)) {
+          this.play('postureCrack', this._atDragon());
+        }
+      }
+    });
     on('dragon:postureBreak', () => {
       const now = this.ctx.currentTime;
+      this._postureFrac = 0;
       this._breakAt = now;
       this._staggerAt = now;
       this._painPending = false;
@@ -1429,6 +1807,7 @@ export class AudioEngine {
     });
     on('dragon:phase2', () => {
       this._phaseHint = Math.max(this._phaseHint, 2);
+      this._postureFrac = 0;
       // the dragon emits dragon:roar in the same frame: the phase2 sting carries the enraged
       // roar itself, so it claims the roar slot (rate limit) instead of stacking two roars
       const now = this.ctx.currentTime;
@@ -1436,11 +1815,15 @@ export class AudioEngine {
       const roared = last !== undefined && now >= last && now - last < 0.3;
       this.play('phase2', this._atDragon({ roar: !roared && beast() }));
       this._last.set('roar', now);
-      if (this.musicMode === 'boss' || this.game.state === 'boss') this._autoMusic('boss2');
+      const bossId = this._bossScoreId();
+      if (bossId === 'ash') this.play('ashKindle', this._atDragon());
+      else if (bossId === 'starless') this.play('voidGrip', this._atDragon());
+      if (this.musicMode === 'boss' || this.game.state === 'boss' || (this.game.level?.isOpenWorld && !!this.game.dragon?.activeBoss)) this._autoMusic('boss2');
     });
     // (phase 4: a boss with four forms, the Starless Lord: the same sting)
     for (const name of ['dragon:phase3', 'dragon:phase4']) on(name, () => {
       this._phaseHint = Math.max(this._phaseHint, name === 'dragon:phase4' ? 4 : 3);
+      this._postureFrac = 0;
       // the white-hot phase: the enraged sting again (it claims the roar slot like phase 2), and the
       // phase-2 music if the Lab jumped straight here
       const now = this.ctx.currentTime;
@@ -1448,21 +1831,62 @@ export class AudioEngine {
       const roared = last !== undefined && now >= last && now - last < 0.3;
       this.play('phase2', this._atDragon({ roar: !roared }));
       this._last.set('roar', now);
-      if (this.musicMode === 'boss' || this.musicMode === 'boss2' || this.game.state === 'boss') this._autoMusic('boss2');
+      const bossId = this._bossScoreId();
+      if (bossId === 'ash' && name === 'dragon:phase3') this.play('ashFlit', this._atDragon());
+      else if (bossId === 'starless') this.play(name === 'dragon:phase4' ? 'voidThunder' : 'darkStar', this._atDragon());
+      if (this.musicMode === 'boss' || this.musicMode === 'boss2' || this.game.state === 'boss' || (this.game.level?.isOpenWorld && !!this.game.dragon?.activeBoss)) this._autoMusic('boss2');
     });
     on('dragon:plunged', (d) => {
       // the blade in its skull: the body-slam thump and a pained roar (an execution: the break's)
       this._painPending = false;
       this.play(d.execution ? 'postureBreak' : 'dragonPain', this._atDragon({ roar: beast() }));
     });
-    on('dragon:death', () => {
+    on('dragon:death', (d) => {
       this._painPending = false;
+      this._postureFrac = 0;
       this.breath?.stop(0.3);
+      if (this.game?.level?.isOpenWorld) {
+        const b = this.game.dragon?.activeBoss;
+        const isMob = d?.kind === 'skeleton' || d?.kind === 'normal' || d?.kind === 'elite' || d?.kind === 'miniboss' || d?.kind === 'spectral' || d?.kind === 'duelist';
+        if (!isMob && b && (b.hp <= 0 || b.mode === 'dead' || b.state === 'dead' || b.state === 'dying')) {
+          if (b.kind !== 'duelist') this.play('dragonDeath', this._atDragon());
+          this._owLast.bossDead = true;
+        }
+        return;
+      }
+      if (d?.kind === 'skeleton' || d?.kind === 'normal' || d?.kind === 'elite' || d?.kind === 'miniboss') return;
       if (beast()) this.play('dragonDeath', this._atDragon());
       this._autoMusic('none');
     });
     on('dragon:dead', () => this.play('emberHiss', this._atDragon()));
     subscribeFire(on, this); // dragon:spell / dragon:hazard (fire spells, flights, hazards: audio/fire.js)
+
+    // progression, relics, world events & spectral warhorse mount
+    on('relic:chime', (d) => this.play('reliquaryChime', Number.isFinite(d?.x) && Number.isFinite(d?.z) ? { x: d.x, z: d.z } : EMPTY));
+    on('world:event', (d) => {
+      if (this.game?.level?.isOpenWorld && typeof d?.id === 'string') this._owLast.event = d.id;
+      this.play(d?.id === 'twelfth_hour' || d?.kind === 'oath' ? 'oathTolling' : 'memoryEchoChime');
+    });
+    on('player:levelUp', () => this.play('memoryEchoChime'));
+    on('player:unlock', () => this.play('oathTolling'));
+    on('player:mountUnlock', () => this.play('oathTolling'));
+    on('player:mount', (d) => {
+      const mounted = !!d?.mounted;
+      this._owMount.mounted = mounted;
+      this.play(mounted ? 'mountSummon' : 'mountDismount', Number.isFinite(d?.x) && Number.isFinite(d?.z) ? { x: d.x, z: d.z } : EMPTY);
+    });
+    on('player:mountStep', (d) => {
+      this._lastMountStepAt = this.ctx.currentTime;
+      this.play('mountStep', d);
+    });
+    on('player:mountJump', (d) => {
+      this._lastMountJumpAt = this.ctx.currentTime;
+      this.play('mountJump', d);
+    });
+    on('player:mountLand', (d) => {
+      this._lastMountLandAt = this.ctx.currentTime;
+      this.play('mountLand', d);
+    });
 
     // flow
     on('bonfire:rest', () => {
@@ -1470,6 +1894,7 @@ export class AudioEngine {
       this.play('bonfire', bf ? { x: bf.x, z: bf.z } : EMPTY);
     });
     on('game:retry', () => {
+      this._postureFrac = 0;
       this.charge?.stop(0.05);
       this.breath?.stop(0.08);
       this.play('retry');

@@ -107,11 +107,16 @@ export class PlayerWeaponEffects {
     s.parryPostureBonus = fin(w?.parryPostureBonus, 0);
     s.parrySpiritBonus = fin(w?.parrySpiritBonus, 0);
     s.critMultBonus = fin(w?.critMultBonus, 0);
-    s.spiritMult = fin(w?.spiritMult, 1) * mage.spiritMult * (this.p?.progMod?.spiritMult ?? 1);
+    const allowed = this.p?.isBuildcraftAllowed?.() ?? true;
+    const prog = allowed ? this.p?.progMod : null;
+    const bm = allowed ? this.p?.buildMod : null;
+    const mageSpiritBase = Math.max(0.01, 1 + mage.pieces * 0.12);
+    const mageSpellBase = Math.max(0.01, 1 + mage.pieces * 0.08);
+    s.spiritMult = fin(w?.spiritMult, 1) * mage.spiritMult * (bm?.spiritGainMult ? bm.spiritGainMult / mageSpiritBase : (prog?.spiritMult ?? 1));
     s.guardCrushBonus = fin(w?.guardCrushBonus, 0);
     s.thrustMult = fin(w?.thrustMult, 1);
     s.magePieces = mage.pieces;
-    s.spellDmgMult = mage.spellDmgMult * (this.p?.progMod?.spellMult ?? 1);
+    s.spellDmgMult = mage.spellDmgMult * (bm?.spellMult ? bm.spellMult / mageSpellBase : (prog?.spellMult ?? 1));
     s.poison = w?.poison ?? null;
     s.lifesteal = w?.lifesteal ?? null;
     s.caster = w?.caster ?? null;
@@ -187,12 +192,13 @@ export class PlayerWeaponEffects {
       if (!dr.perMobPoison) {
         const C = S.poison;
         const P = this.poison;
+        const statusMult = p?.isBuildcraftAllowed?.() ? fin(p?.buildMod?.statusMult, 1) : 1;
         P.active = true;
         P.stacks = Math.min(C.maxStacks, (P.stacks || 0) + (C.stacksPerHit ?? 1));
-        P.t = C.dur;
+        P.t = C.dur * Math.min(1.5, 0.85 + 0.15 * statusMult);
         P.tickRate = C.tickRate;
-        P.baseTick = C.baseTick;
-        P.perStack = C.perStack;
+        P.baseTick = C.baseTick * statusMult;
+        P.perStack = C.perStack * statusMult;
         P.cfg = C;
       }
       this._spawnPoisonFx(point?.x ?? p.position.x, fin(point?.y, 1.1), point?.z ?? p.position.z, 8);
@@ -202,7 +208,8 @@ export class PlayerWeaponEffects {
     if (S.lifesteal && p.alive) {
       const L = S.lifesteal;
       const bonus = dr && (dr.hp <= 0 || dr.state === 'dead' || dr.mode === 'dead') ? fin(L.killBonus, 0) : 0;
-      const rawHeal = Math.round(dealt * L.ratio * (p.progMod?.healMult ?? 1)) + bonus;
+      const healMult = p?.isBuildcraftAllowed?.() ? (p.progMod?.healMult ?? 1) * (p.buildMod?.flaskHealMult ?? 1) : (p.progMod?.healMult ?? 1);
+      const rawHeal = Math.round(dealt * L.ratio * healMult) + bonus;
       const heal = clamp(rawHeal, L.min, L.max + bonus);
       if (heal > 0) {
         const bonusHeal = p.progMod?.killHealFrac ? Math.round(p.maxHp * 0.015) : 0;
@@ -241,7 +248,7 @@ export class PlayerWeaponEffects {
     const sz = p.position.z + Math.cos(yaw) * 0.55;
     const sy = (p.mounted ? 2.0 : 1.25);
     const crit = !!atk?.crit || p.critTimer > 0;
-    const dmgScale = this._stats.spellDmgMult * (p.progMod?.spellMult ?? 1) * (crit ? 1.35 : 1);
+    const dmgScale = this._stats.spellDmgMult * (crit ? 1.35 : 1);
 
     // Target aim pitch toward boss chest/head height so flying wyrms get hit seamlessly
     let aimY = sy;
@@ -551,6 +558,7 @@ export class PlayerWeaponEffects {
         if (dealt > 0) {
           p._guardGain?.(pr.heavy ? 8 : 4);
           p.tech?.gain?.(pr.spiritBonus);
+          if (p?.isBuildcraftAllowed?.()) p.game?.mastery?.recordCombat?.(this._stats.id, 10, pr.heavy ? 'heavy' : 'spell');
           this.onHit(dealt, this._hitPt, this._hitDir, pr.heavy, null, dr);
         }
         if (pr.explodeColor) {

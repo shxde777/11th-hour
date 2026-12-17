@@ -40,6 +40,8 @@ export function mapSvgToWorld(sx, sy) {
  * All 13 interconnected Campfire Territories (`biomeKey` drives shader soil & grass biome palettes:
  *   0.08 Lush Green Wilds/Kingdom, 0.25 Misty Frost/Teal, 0.50 Autumn Amber Foxfire,
  *   0.74 Volcanic Ash/Cinder Ember, 0.94 Snowy Highlands/Astral Void).
+ * Original organic dark-fantasy geography across the 2400 × 1800 m continent while preserving all
+ * 11 authentic Boss Rush arenas (`0..reg.r`) 100% intact.
  */
 export const OPEN_REGIONS = Object.freeze([
   {
@@ -67,9 +69,9 @@ export const OPEN_REGIONS = Object.freeze([
     sub: 'ashbourne graveyard · chapel ruins & risen dead',
     dirHint: 'South-West Cemetery Valley',
     lv: [1, 8],
-    x: -860, z: 520,
+    x: -860, z: 525,
     r: 56, outerR: 125,
-    bonfire: { x: -870, z: 548 },
+    bonfire: { x: -870, z: 552 },
     spawn: { x: -858, z: 566 },
     kind: 'wild',
     biomeKey: 0.08,
@@ -83,11 +85,11 @@ export const OPEN_REGIONS = Object.freeze([
     mapId: 'fox',
     name: 'FOXFIRE TERRACE',
     sub: 'autumn maple shrine · domain of wen yao',
-    dirHint: 'South-West Autumn Valley beyond Oakvale',
+    dirHint: 'South-West Autumn Terrace above Oakvale',
     lv: [20, 35],
-    x: -440, z: 205,
+    x: -445, z: 225,
     r: 44, outerR: 105,
-    bonfire: { x: -440, z: 241 },
+    bonfire: { x: -445, z: 261 },
     bossId: 'fox',
     bossName: 'WEN YAO, THE THOUSAND-BODY FOX',
     kind: 'boss',
@@ -104,9 +106,9 @@ export const OPEN_REGIONS = Object.freeze([
     sub: 'charred elder forest · domain of vaelgrim',
     dirHint: 'Deep Western Scorched Woods',
     lv: [15, 30],
-    x: -760, z: -35,
+    x: -790, z: -20,
     r: 52, outerR: 118,
-    bonfire: { x: -760, z: 2 },
+    bonfire: { x: -790, z: 17 },
     bossId: 'cinderwood',
     bossName: 'VAELGRIM, THE CINDER WYRM',
     kind: 'boss',
@@ -123,9 +125,9 @@ export const OPEN_REGIONS = Object.freeze([
     sub: 'motionless bamboo & silent lake · domain of lu wusheng',
     dirHint: 'Southern Misty Bamboo Sanctuary',
     lv: [30, 45],
-    x: -280, z: 560,
+    x: -245, z: 585,
     r: 44, outerR: 105,
-    bonfire: { x: -280, z: 596 },
+    bonfire: { x: -245, z: 621 },
     bossId: 'grove',
     bossName: 'LU WUSHENG, THE SHEATHED',
     kind: 'boss',
@@ -142,9 +144,9 @@ export const OPEN_REGIONS = Object.freeze([
     sub: 'sunken archive library · domain of xin yi',
     dirHint: 'Southern Library Colonnade',
     lv: [35, 50],
-    x: 130, z: 510,
+    x: 175, z: 515,
     r: 44, outerR: 102,
-    bonfire: { x: 130, z: 545 },
+    bonfire: { x: 175, z: 551 },
     bossId: 'code',
     bossName: 'XIN YI, THE WOKEN ONE',
     kind: 'boss',
@@ -161,9 +163,9 @@ export const OPEN_REGIONS = Object.freeze([
     sub: 'unbuilt steel towers & canal plaza · domain of halcyon',
     dirHint: 'Eastern District beyond Kingdom Bridge',
     lv: [40, 55],
-    x: 680, z: 35,
+    x: 685, z: 55,
     r: 46, outerR: 106,
-    bonfire: { x: 680, z: 72 },
+    bonfire: { x: 685, z: 93 },
     bossId: 'city',
     bossName: 'HALCYON, THE LAST SAVIOUR',
     kind: 'boss',
@@ -180,9 +182,9 @@ export const OPEN_REGIONS = Object.freeze([
     sub: 'burned sword-sect fortress · domain of shen hui',
     dirHint: 'North-West Ashen Watchfort Pass',
     lv: [45, 60],
-    x: -385, z: -265,
+    x: -445, z: -255,
     r: 44, outerR: 104,
-    bonfire: { x: -385, z: -229 },
+    bonfire: { x: -445, z: -219 },
     bossId: 'ash',
     bossName: 'SHEN HUI, THE ASH DISCIPLE',
     kind: 'boss',
@@ -199,9 +201,9 @@ export const OPEN_REGIONS = Object.freeze([
     sub: 'flooded city houses & mist marsh · domain of bai wuji',
     dirHint: 'South-East Flooded Marsh Canals',
     lv: [50, 65],
-    x: 790, z: 510,
+    x: 785, z: 515,
     r: 46, outerR: 106,
-    bonfire: { x: 790, z: 546 },
+    bonfire: { x: 785, z: 551 },
     bossId: 'veil',
     bossName: 'BAI WUJI, THE UNTOUCHED',
     kind: 'boss',
@@ -218,9 +220,9 @@ export const OPEN_REGIONS = Object.freeze([
     sub: 'snowy highland peaks · domain of tian lei',
     dirHint: 'Far North-West Mountain Range',
     lv: [55, 70],
-    x: -720, z: -560,
+    x: -735, z: -560,
     r: 46, outerR: 108,
-    bonfire: { x: -720, z: -527 },
+    bonfire: { x: -735, z: -527 },
     bossId: 'ring',
     bossName: 'TIAN LEI, THE ASCENDANT',
     kind: 'boss',
@@ -237,9 +239,9 @@ export const OPEN_REGIONS = Object.freeze([
     sub: 'crystal nave & last foundry · domain of anselm',
     dirHint: 'North-East Highland Abbey',
     lv: [60, 75],
-    x: 525, z: -310,
+    x: 520, z: -315,
     r: 46, outerR: 106,
-    bonfire: { x: 525, z: -274 },
+    bonfire: { x: 520, z: -279 },
     bossId: 'foundry',
     bossName: 'ANSELM, THE FALSE SAINT',
     kind: 'boss',
@@ -256,9 +258,9 @@ export const OPEN_REGIONS = Object.freeze([
     sub: 'starfall caldera & molten fortress · domain of varr nihil',
     dirHint: 'Far North Magma Mountains',
     lv: [65, 80],
-    x: 0, z: -610,
+    x: 20, z: -615,
     r: 48, outerR: 112,
-    bonfire: { x: 0, z: -574 },
+    bonfire: { x: 20, z: -579 },
     bossId: 'starless',
     bossName: 'VARR NIHIL, THE STARLESS LORD',
     kind: 'boss',
@@ -275,9 +277,9 @@ export const OPEN_REGIONS = Object.freeze([
     sub: 'eclipse rift & floating viaducts · domain of the hauler',
     dirHint: 'Far North-East Frontier Overpass',
     lv: [80, 100],
-    x: 910, z: -520,
+    x: 915, z: -515,
     r: 46, outerR: 108,
-    bonfire: { x: 910, z: -485 },
+    bonfire: { x: 915, z: -480 },
     bossId: 'interchange',
     bossName: 'THE HAULER',
     kind: 'boss',
@@ -288,27 +290,36 @@ export const OPEN_REGIONS = Object.freeze([
   },
 ]);
 
-/** Rich Story Villages, Castles, Frontier Outposts & Grinding Encounters scattered across the 2400 x 1800 m map. */
+/** Rich Story Villages, Watchforts, Sanctuaries & Outposts seated cleanly beside roads on grassy clearings. */
 export const OPEN_LANDMARKS = Object.freeze([
-  { id: 'wilds_outpost', name: 'Ashbourne Watchpost (Fallen Knight)', x: -770, z: 450, r: 22, kind: 'outpost', patrol: null },
-  { id: 'oakvale_hamlet', name: 'Oakvale Brick Hamlet & Mill Pond', x: -560, z: 335, r: 34, kind: 'village', patrol: { variant: 'skirmisher', count: 4, level: 4 } },
-  { id: 'moonlit_sanctuary', name: 'Moonlit Sanctuary & Waterfall (Oracle)', x: -185, z: -125, r: 30, kind: 'sanctuary', patrol: null },
-  { id: 'misty_watchfort', name: 'Old Frontier Stone Watchfort', x: -545, z: -145, r: 28, kind: 'fort', patrol: { variant: 'warrior', count: 4, level: 12 } },
-  { id: 'whispering_woods', name: 'Whispering Pine Woods & Grave', x: -320, z: 35, r: 34, kind: 'forest', patrol: { variant: 'skirmisher', count: 4, level: 8 } },
-  { id: 'lost_caravan', name: 'The Lost Caravan & River Crossing', x: 355, z: 270, r: 26, kind: 'caravan', patrol: { variant: 'warrior', count: 3, level: 16 } },
-  { id: 'sunken_abbey', name: 'Sunken Brick Abbey & Crypt', x: 325, z: -85, r: 30, kind: 'castle', patrol: { variant: 'caster', count: 3, level: 24 } },
-  { id: 'caldera_garrison', name: 'Obsidian Foothill Gatehouse', x: -125, z: -435, r: 28, kind: 'fort', patrol: { variant: 'champion', count: 3, level: 32 } },
-  { id: 'marsh_village', name: 'Drowned Marsh Stilted Houses', x: 645, z: 430, r: 32, kind: 'village', patrol: { variant: 'warrior', count: 4, level: 28 } },
+  { id: 'wilds_outpost', name: 'Ashbourne Watchpost (Fallen Knight)', x: -758, z: 472, r: 22, kind: 'outpost', patrol: null },
+  { id: 'oakvale_hamlet', name: 'Oakvale Brick Hamlet & Mill Pond', x: -545, z: 356, r: 34, kind: 'village', patrol: { variant: 'skirmisher', count: 4, level: 4 } },
+  { id: 'moonlit_sanctuary', name: 'Moonlit Sanctuary & Waterfall (Oracle)', x: -182, z: -124, r: 28, kind: 'sanctuary', patrol: null },
+  { id: 'misty_watchfort', name: 'Old Frontier Stone Watchfort', x: -585, z: -145, r: 26, kind: 'fort', patrol: { variant: 'warrior', count: 4, level: 12 } },
+  { id: 'whispering_woods', name: 'Whispering Pine Woods & Grave', x: -325, z: 42, r: 34, kind: 'forest', patrol: { variant: 'skirmisher', count: 4, level: 8 } },
+  { id: 'lost_caravan', name: 'The Lost Caravan & River Crossing', x: 378, z: 274, r: 24, kind: 'caravan', patrol: { variant: 'warrior', count: 3, level: 16 } },
+  { id: 'sunken_abbey', name: 'Sunken Brick Abbey & Crypt', x: 332, z: -102, r: 30, kind: 'castle', patrol: { variant: 'caster', count: 3, level: 24 } },
+  { id: 'caldera_garrison', name: 'Obsidian Foothill Gatehouse', x: -24, z: -425, r: 26, kind: 'fort', patrol: { variant: 'champion', count: 3, level: 32 } },
+  { id: 'marsh_village', name: 'Drowned Marsh Stilted Houses', x: 635, z: 458, r: 30, kind: 'village', patrol: { variant: 'warrior', count: 4, level: 28 } },
 ]);
 
-/** Reflective lakes & ponds fed by rivers, waterfalls & springs. */
+/** Reflective lakes & ponds nestled cleanly beside river bends and cliffs. */
 export const OPEN_PONDS = Object.freeze([
-  { id: 'pond_sanctuary', name: 'Moonlit Sanctuary Lake', x: -195, z: -140, r: 22, kind: 'pond' },
-  { id: 'pond_oakvale', name: 'Oakvale Mill Pond', x: -608, z: 372, r: 16, kind: 'pond' },
+  { id: 'pond_sanctuary', name: 'Moonlit Sanctuary Lake', x: -226, z: -148, r: 17, kind: 'pond' },
+  { id: 'pond_oakvale', name: 'Oakvale Mill Pond', x: -628, z: 386, r: 16, kind: 'pond' },
   { id: 'pond_refuge', name: 'Kingdom Courtyard Fountain Pool', x: 30, z: -14, r: 10, kind: 'pond' },
-  { id: 'pond_foxfire', name: 'Foxfire Reflection Pool', x: -515, z: 242, r: 15, kind: 'pond' },
-  { id: 'pond_grove', name: 'Windless Silent Lake', x: -355, z: 615, r: 19, kind: 'pond' },
-  { id: 'pond_veil', name: 'Veiled Marsh Lagoon', x: 705, z: 545, r: 21, kind: 'pond' },
+  { id: 'pond_foxfire', name: 'Foxfire Reflection Pool', x: -522, z: 248, r: 14, kind: 'pond' },
+  { id: 'pond_grove', name: 'Windless Silent Lake', x: -340, z: 626, r: 18, kind: 'pond' },
+  { id: 'pond_veil', name: 'Veiled Marsh Lagoon', x: 715, z: 572, r: 19, kind: 'pond' },
+]);
+
+/** Cascading Open World waterfalls (shared source of truth between openWorld.js meshes and worldMapArt.js). */
+export const OPEN_WATERFALLS = Object.freeze([
+  { x: -226, z: -168, w: 8.5, h: 15.0, yaw: 0.35, col: [0.58, 0.82, 1.1] },
+  { x: -630, z: -645, w: 10.0, h: 19.0, yaw: 0.28, col: [0.64, 0.86, 1.15] },
+  { x: -365, z: 165, w: 7.2, h: 11.5, yaw: 0.72, col: [0.55, 0.82, 1.05] },
+  { x: 425, z: -385, w: 8.8, h: 15.5, yaw: -0.35, col: [0.68, 0.88, 1.18] },
+  { x: 545, z: 108, w: 8.0, h: 13.0, yaw: -0.48, col: [0.60, 0.84, 1.12] },
 ]);
 
 const REGION_BY_ID = new Map(OPEN_REGIONS.map((r) => [r.id, r]));
@@ -316,77 +327,105 @@ export function regionById(id) {
   return REGION_BY_ID.get(id) ?? REGION_BY_ID.get(id === 'testing' ? 'refuge' : id) ?? null;
 }
 
-/** Main kingdom highways & winding mountain passes connecting villages, keeps, bridges, and Boss Rush entrances. */
+/**
+ * Spine-and-Spur kingdom highways & mountain trails:
+ * Roads skirt PAST grassy settlements/monuments and terminate cleanly at gatehouse arches, bridges,
+ * and Boss Arena approach entrances—never slicing through interiors, walls, chapels, or towers.
+ */
 export const OPEN_ROADS = Object.freeze([
-  { id: 'wilds_oakvale_fox', w: 6.4, pts: [[-860, 520], [-770, 450], [-660, 395], [-560, 335], [-495, 290], [-440, 248], [-440, 205]] },
-  { id: 'fox_refuge', w: 6.8, pts: [[-440, 248], [-320, 170], [-195, 95], [-85, 52], [0, 44], [0, 0]] },
-  { id: 'wilds_cinder', w: 5.8, pts: [[-860, 520], [-895, 320], [-830, 140], [-760, 35], [-760, -35]] },
-  { id: 'fox_cinder', w: 5.8, pts: [[-440, 248], [-595, 165], [-715, 75], [-760, 14]] },
-  { id: 'cinder_fort_ash', w: 6.0, pts: [[-760, 14], [-655, -75], [-545, -145], [-445, -195], [-385, -220], [-385, -265]] },
-  { id: 'ash_ring', w: 5.8, pts: [[-385, -220], [-515, -310], [-645, -425], [-720, -515], [-720, -560]] },
-  { id: 'cinder_ring', w: 5.4, pts: [[-760, 14], [-865, -170], [-835, -380], [-720, -515]] },
-  { id: 'ash_refuge', w: 6.4, pts: [[-385, -220], [-255, -135], [-115, -48], [0, 0]] },
-  { id: 'refuge_sanctuary', w: 5.4, pts: [[0, 0], [-95, -58], [-178, -116]] },
-  { id: 'refuge_obsidian', w: 6.8, pts: [[0, 0], [0, -185], [-45, -365], [0, -565], [0, -610]] },
-  { id: 'ash_obsidian', w: 5.6, pts: [[-385, -220], [-255, -345], [-125, -435], [0, -565]] },
-  { id: 'ring_obsidian', w: 5.4, pts: [[-720, -515], [-480, -610], [-210, -605], [0, -565]] },
-  { id: 'wilds_grove', w: 5.8, pts: [[-860, 520], [-695, 625], [-485, 645], [-280, 608], [-280, 560]] },
-  { id: 'fox_grove', w: 5.6, pts: [[-440, 248], [-395, 425], [-280, 608]] },
-  { id: 'grove_code', w: 6.0, pts: [[-280, 608], [-115, 618], [55, 585], [130, 552], [130, 510]] },
-  { id: 'refuge_code', w: 6.6, pts: [[0, 0], [32, 195], [88, 375], [130, 552]] },
-  { id: 'code_veil', w: 6.0, pts: [[130, 552], [355, 568], [595, 580], [790, 556], [790, 510]] },
-  { id: 'refuge_city', w: 6.8, pts: [[0, 0], [220, 38], [465, 82], [680, 82], [680, 35]] },
-  { id: 'refuge_abbey_foundry', w: 6.2, pts: [[0, 0], [185, -48], [325, -85], [445, -185], [525, -264], [525, -310]] },
-  { id: 'obsidian_foundry', w: 5.6, pts: [[0, -565], [215, -460], [395, -345], [525, -264]] },
-  { id: 'foundry_city', w: 6.0, pts: [[525, -264], [615, -95], [680, 82]] },
-  { id: 'city_caravan_veil', w: 6.0, pts: [[680, 82], [535, 210], [355, 270], [495, 365], [645, 430], [790, 556]] },
-  { id: 'foundry_interchange', w: 5.8, pts: [[525, -264], [705, -360], [845, -430], [910, -475], [910, -520]] },
-  { id: 'city_interchange', w: 5.6, pts: [[680, 82], [815, -110], [890, -295], [910, -475]] },
+  // SW Crossroads -> Oakvale North Bend -> Foxfire South Spirit Gate
+  { id: 'wilds_oakvale_fox', w: 4.4, pts: [[-808, 498], [-772, 444], [-682, 392], [-615, 342], [-555, 308], [-495, 292], [-445, 276]] },
+  // Foxfire South Approach -> Whispering Woods edge -> Refuge West Bridge & Gatehouse (-64, 0)
+  { id: 'fox_refuge', w: 4.8, pts: [[-445, 276], [-365, 212], [-255, 132], [-155, 58], [-108, 14], [-64, 0]] },
+  // SW Crossroads -> Western Charred Valley -> Cinderwood South Clearing
+  { id: 'wilds_cinder', w: 4.2, pts: [[-808, 498], [-878, 345], [-852, 175], [-790, 48], [-790, 26]] },
+  // Foxfire Trail -> Southern Bank of Pond -> Western Valley Bridge -> Cinderwood South Clearing
+  { id: 'fox_cinder', w: 4.0, pts: [[-445, 276], [-518, 286], [-615, 215], [-715, 112], [-790, 48]] },
+  // Cinderwood South Clearing -> Eastern Gorge Bypass -> Watchfort Gatehouse (-585, -145) -> Ashfall South Gate
+  { id: 'cinder_fort_ash', w: 4.4, pts: [[-730, 12], [-680, -85], [-585, -145], [-490, -205], [-445, -206]] },
+  // Ashfall South Entry -> High NW Pass (clear of Ashfall Dungeon/Barracks) -> Skybreak Ring South
+  { id: 'ash_ring', w: 4.2, pts: [[-445, -206], [-555, -295], [-660, -405], [-735, -512]] },
+  // Cinderwood Far-West Ridge Trail -> Skybreak Foothills
+  { id: 'cinder_ring', w: 3.8, pts: [[-865, -25], [-925, -185], [-895, -385], [-785, -502], [-735, -512]] },
+  // Ashfall South Entry -> River Bridge -> Refuge West Gatehouse (-64, 0)
+  { id: 'ash_refuge', w: 4.6, pts: [[-445, -206], [-325, -155], [-210, -82], [-112, -16], [-64, 0]] },
+  // West River Trail -> Moonlit Sanctuary East Arrival Circle (dry east bank, clear of pond & crypt!)
+  { id: 'refuge_sanctuary', w: 3.8, pts: [[-112, -16], [-145, -66], [-164, -104]] },
+  // Refuge North Gatehouse (0, -64) -> Obsidian Foothill Gatehouse (-24, -425) -> Starless South Gate
+  { id: 'refuge_obsidian', w: 4.8, pts: [[0, -64], [-18, -195], [-34, -335], [-24, -425], [-14, -515], [20, -562]] },
+  // Ashfall Pass -> North Ridge -> Obsidian Approach
+  { id: 'ash_obsidian', w: 4.0, pts: [[-445, -206], [-355, -345], [-195, -435], [-24, -425]] },
+  // Skybreak Northern Traverse -> Starless South Gate
+  { id: 'ring_obsidian', w: 3.8, pts: [[-735, -512], [-510, -622], [-220, -612], [20, -562]] },
+  // SW Crossroads -> Southern Timber Trail -> Windless Grove South Gate
+  { id: 'wilds_grove', w: 4.0, pts: [[-808, 498], [-730, 625], [-510, 668], [-245, 636], [-245, 626]] },
+  // Foxfire South -> Bamboo Valley -> Windless Grove South Gate
+  { id: 'fox_grove', w: 4.0, pts: [[-445, 276], [-405, 445], [-295, 598], [-245, 626]] },
+  // Windless Grove South -> Archive Trail -> Hall of Falling Script South
+  { id: 'grove_code', w: 4.2, pts: [[-245, 626], [-85, 632], [85, 600], [175, 566], [175, 558]] },
+  // Refuge South Gatehouse (0, 64) -> South Moat Bridge -> Hall of Falling Script South
+  { id: 'refuge_code', w: 4.8, pts: [[0, 64], [14, 155], [78, 360], [175, 558]] },
+  // Hall of Falling Script South -> Southern Marsh Causeway -> Veiled Crossing South
+  { id: 'code_veil', w: 4.2, pts: [[175, 558], [395, 578], [625, 592], [775, 562]] },
+  // Refuge East Gatehouse (64, 0) -> East Bridge -> Halcyon South Promenade
+  { id: 'refuge_city', w: 4.8, pts: [[64, 0], [115, 4], [255, 55], [465, 108], [685, 108]] },
+  // Refuge East Bridge -> Southern Abbey Approach (skirts SE clear of Abbey & Aqueduct!) -> Cathedral South
+  { id: 'refuge_abbey_foundry', w: 4.4, pts: [[115, 4], [215, -34], [340, -42], [455, -108], [520, -264]] },
+  // Starless South Approach -> Volcanic Bridge -> Cathedral South (skirts south of Cathedral Inner Sanctum)
+  { id: 'obsidian_foundry', w: 4.0, pts: [[20, -562], [195, -430], [348, -310], [442, -252], [520, -264]] },
+  // Cathedral South -> Eastern Gorge Highway -> Halcyon South Promenade
+  { id: 'foundry_city', w: 4.2, pts: [[520, -264], [615, -95], [685, 108]] },
+  // Halcyon South -> Lost Caravan Shoulder (skirts wagons at (378,274)) -> Marsh Village Shoulder (skirts (635,458)) -> Veiled Crossing
+  { id: 'city_caravan_veil', w: 4.2, pts: [[685, 108], [525, 198], [352, 238], [465, 345], [588, 468], [692, 526], [775, 562]] },
+  // Cathedral South -> Northeast Rift Viaduct -> Interchange South
+  { id: 'foundry_interchange', w: 4.0, pts: [[520, -264], [705, -365], [840, -430], [915, -468]] },
+  // Halcyon -> Eastern Rift Highway -> Interchange South
+  { id: 'city_interchange', w: 4.0, pts: [[685, 108], [820, -105], [890, -295], [915, -468]] },
 ]);
 
-/** Flowing rivers, moat channels & northern lava rivers. */
+/** Flowing rivers, moat channels & northern lava rivers routed cleanly around regions & buildings. */
 export const OPEN_WATERWAYS = Object.freeze([
   {
     id: 'westRiver',
     kind: 'water',
-    w: 16.0,
-    pts: [[-640, -820], [-525, -520], [-415, -340], [-235, -145], [-142, 18], [-115, 150], [-65, 290], [-105, 465], [-85, 680], [-58, 880]],
+    w: 15.0,
+    pts: [[-295, -820], [-285, -560], [-265, -320], [-212, -148], [-152, 18], [-128, 175], [-98, 345], [-115, 520], [-95, 710], [-72, 880]],
   },
   {
     id: 'eastRiver',
     kind: 'water',
-    w: 16.5,
-    pts: [[425, -820], [375, -520], [315, -295], [228, -115], [148, 32], [285, 118], [445, 145], [485, 265], [545, 405], [630, 610], [705, 880]],
+    w: 15.5,
+    pts: [[375, -820], [335, -540], [288, -315], [225, -135], [160, 22], [285, 125], [418, 165], [448, 285], [538, 428], [625, 610], [700, 880]],
   },
   {
     id: 'refugeSouthChannel',
     kind: 'water',
-    w: 14.0,
-    pts: [[-142, 18], [-62, 118], [70, 122], [148, 32]],
+    w: 13.0,
+    pts: [[-152, 18], [-65, 118], [75, 118], [160, 22]],
   },
   {
     id: 'oakvaleStream',
     kind: 'water',
-    w: 11.5,
-    pts: [[-665, 585], [-640, 450], [-608, 372], [-565, 230], [-495, 130]],
+    w: 11.0,
+    pts: [[-678, 620], [-652, 480], [-628, 386], [-580, 225], [-525, 105]],
   },
   {
     id: 'veilCanal',
     kind: 'water',
-    w: 14.0,
-    pts: [[545, 405], [695, 365], [895, 395], [1045, 505], [1165, 645]],
+    w: 13.5,
+    pts: [[538, 428], [685, 392], [875, 415], [1030, 515], [1160, 645]],
   },
   {
     id: 'northLavaWest',
     kind: 'lava',
-    w: 13.0,
-    pts: [[-225, -820], [-155, -620], [-190, -455], [-275, -345]],
+    w: 12.5,
+    pts: [[-210, -820], [-138, -620], [-178, -455], [-258, -345]],
   },
   {
     id: 'northLavaEast',
     kind: 'lava',
-    w: 13.0,
-    pts: [[225, -820], [152, -620], [185, -455], [268, -348]],
+    w: 12.5,
+    pts: [[245, -820], [175, -620], [208, -455], [282, -345]],
   },
 ]);
 
@@ -543,6 +582,60 @@ export function isInPond(x, z, pad = 0) {
   return null;
 }
 
+/** True when `(x, z)` lies within `pad` metres of any river channel, lava fissure, or reflective pond. */
+export function isInWaterway(x, z, pad = 2.0) {
+  if (isInPond(x, z, pad)) return true;
+  const recs = WATER_GRID[cellOf(x, z)];
+  for (let i = 0; i < recs.length; i++) {
+    const w = recs[i];
+    const [d2] = distSegSq(x, z, w.ax, w.az, w.bx, w.bz);
+    const rad = w.half + pad;
+    if (d2 <= rad * rad) return true;
+  }
+  return false;
+}
+
+/** Compute world point and `+Z` road tangent along a named road spline segment (`segIdx`, `u in [0,1]`). */
+export function roadTangentAt(roadId, segIdx = 0, u = 0.5) {
+  const road = OPEN_ROADS.find((r) => r.id === roadId);
+  if (!road?.pts?.length || road.pts.length < 2) return { x: 0, z: 0, tx: 0, tz: 1, yaw: 0 };
+  const i = Math.max(0, Math.min(road.pts.length - 2, segIdx));
+  const a = road.pts[i], b = road.pts[i + 1];
+  const dx = b[0] - a[0], dz = b[1] - a[1];
+  const len = Math.hypot(dx, dz) || 1;
+  const tx = dx / len, tz = dz / len;
+  return {
+    x: a[0] + dx * u,
+    z: a[1] + dz * u,
+    tx,
+    tz,
+    yaw: Math.atan2(tx, tz),
+  };
+}
+
+/** Find nearest point & tangent on `ROAD_GRID` around `(x, z)` so buildings face roads naturally. */
+export function nearestRoadPoint(x, z) {
+  let best = null;
+  let bestD2 = Infinity;
+  for (let ri = 0; ri < ROAD_SEGS.length; ri++) {
+    const pts = ROAD_SEGS[ri].segs;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const ax = pts[i][0], az = pts[i][1];
+      const bx = pts[i + 1][0], bz = pts[i + 1][1];
+      const [d2, t] = distSegSq(x, z, ax, az, bx, bz);
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        const px = ax + (bx - ax) * t;
+        const pz = az + (bz - az) * t;
+        const dx = bx - ax, dz = bz - az;
+        const len = Math.hypot(dx, dz) || 1;
+        best = { x: px, z: pz, dist: Math.sqrt(d2), tx: dx / len, tz: dz / len };
+      }
+    }
+  }
+  return best;
+}
+
 /**
  * Evaluate Open World biome hue key, road factor, river/pond water, lava factor, and grass density at `(x, z)`.
  */
@@ -567,27 +660,27 @@ export function sampleOpenWorld(x, z, customOverrides = null) {
     drySum += reg.dry * w;
 
     if (!preserveOriginalGrass && reg.kind === 'hub' && d <= reg.r) {
-      const k = 1 - Math.max(0, (d - reg.r * 0.72) / (reg.r * 0.28));
+      // Citadel Crossroads Boulevards + Central Plaza + Clocktower Forecourt (leaving ward lawns green!)
+      const hubCore = d < 15.0 ? Math.min(1, (15.0 - d) / 4.0) : 0;
+      const clockApronD = Math.hypot(x - reg.x, z - (reg.z - 33.5));
+      const clockApron = clockApronD < 8.5 ? Math.min(1, (8.5 - clockApronD) / 3.0) : 0;
+      const nsBoulevard = Math.abs(x - reg.x) < 2.8 && z >= reg.z - 35.0 && z <= reg.z + 65.0
+        ? Math.min(1, (2.8 - Math.abs(x - reg.x)) / 0.9)
+        : 0;
+      const northGateApron = Math.abs(x - reg.x) < 2.8 && z <= reg.z - 58.0 && z >= reg.z - 67.0
+        ? Math.min(1, (2.8 - Math.abs(x - reg.x)) / 0.9)
+        : 0;
+      const ewBoulevard = Math.abs(z - reg.z) < 2.8 && Math.abs(x - reg.x) <= 65.0
+        ? Math.min(1, (2.8 - Math.abs(z - reg.z)) / 0.9)
+        : 0;
+      const k = Math.max(hubCore, clockApron, nsBoulevard, northGateApron, ewBoulevard);
       if (k > plaza) plaza = k;
     }
     if ((!preserveOriginalGrass || reg.kind === 'boss') && reg.bonfire) {
       const bd = Math.hypot(x - reg.bonfire.x, z - reg.bonfire.z);
-      if (bd < 4.2) {
-        const bk = 1 - Math.max(0, (bd - 2.2) / 2.0);
+      if (bd < 4.0) {
+        const bk = 1 - Math.max(0, (bd - 2.0) / 2.0);
         if (bk > plaza) plaza = bk;
-      }
-    }
-  }
-
-  if (!preserveOriginalGrass) {
-    for (let i = 0; i < OPEN_LANDMARKS.length; i++) {
-      const lm = OPEN_LANDMARKS[i];
-      if (lm.kind === 'village' || lm.kind === 'fort' || lm.kind === 'ruin' || lm.kind === 'outpost' || lm.kind === 'castle') {
-        const d = Math.hypot(x - lm.x, z - lm.z);
-        if (d < 22) {
-          const k = 1 - Math.max(0, (d - 12) / 10);
-          if (k * 0.85 > plaza) plaza = k * 0.85;
-        }
       }
     }
   }
@@ -599,10 +692,10 @@ export function sampleOpenWorld(x, z, customOverrides = null) {
     for (let i = 0; i < rRecs.length; i++) {
       const r = rRecs[i];
       const [d2] = distSegSq(x, z, r.ax, r.az, r.bx, r.bz);
-      const maxR = r.half + 2.2;
+      const maxR = r.half + 1.6;
       if (d2 < maxR * maxR) {
         const d = Math.sqrt(d2);
-        const k = Math.max(0, Math.min(1, 1 - (d - r.half * 0.62) / (r.half * 0.38 + 2.2)));
+        const k = Math.max(0, Math.min(1, 1 - (d - r.half * 0.58) / (r.half * 0.42 + 1.6)));
         if (k > road) road = k;
       }
     }
@@ -780,8 +873,8 @@ export const OPEN_MONSTER_PACKS = Object.freeze([
   { id: 'grove_bamboo_ambush', regionId: 'grove', x: -210, z: 465, level: 14, members: ['shroudWraith', 'phantomBlade'] },
   { id: 'script_library_guard', regionId: 'code', x: 65, z: 410, level: 17, members: ['dreadKnight', 'shroudWraith', 'hollowRanger'] },
   { id: 'script_hierophant', regionId: 'code', x: 245, z: 460, level: 21, elite: true, members: ['ashHierophant', 'dreadKnight'] },
-  { id: 'caravan_ambush', regionId: 'city', x: 425, z: 225, level: 15, members: ['abyssalWeaver', 'abyssalWeaver', 'blightHound'] },
-  { id: 'marsh_butcher_dock', regionId: 'veil', x: 685, z: 390, level: 27, elite: true, members: ['bellButcher', 'abyssalWeaver'] },
+  { id: 'caravan_ambush', regionId: 'city', x: 392, z: 212, level: 15, members: ['abyssalWeaver', 'abyssalWeaver', 'blightHound'] },
+  { id: 'marsh_butcher_dock', regionId: 'veil', x: 692, z: 428, level: 27, elite: true, members: ['bellButcher', 'abyssalWeaver'] },
 
   { id: 'abbey_arachnids', regionId: 'foundry', x: 385, z: -135, level: 23, members: ['abyssalWeaver', 'dreadKnight', 'hollowRanger'] },
   { id: 'abbey_hierophant_sanctum', regionId: 'foundry', x: 265, z: -45, level: 26, elite: true, members: ['ashHierophant', 'legionnaire', 'legionnaire'] },

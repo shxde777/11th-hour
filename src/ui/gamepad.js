@@ -42,6 +42,7 @@ export class GamepadControls {
   constructor(game) {
     this.game = game;
     this.active = false; // the pad is the device in use
+    this.preferred = false; // explicit Controller platform choice on Home selector
     this.connected = false;
     this.id = '';
     this.layout = 'xbox';
@@ -68,9 +69,17 @@ export class GamepadControls {
     this._subscribe(game.events);
   }
 
+  /** Toggle explicit Controller platform UI preference (shows gamepad glyphs cleanly). */
+  setPreferred(on) {
+    this.preferred = !!on;
+    globalThis.document?.documentElement?.classList?.toggle?.('gcd-pad-pref', this.preferred);
+    this.game.hud?.root?.classList?.toggle?.('ab-pad', !!(this.active || this.preferred));
+    relabelChips();
+  }
+
   /** The pad button(s) bound to an action, as shown on screen ('A', '△', 'RB'), or null. */
   actionText(action) {
-    if (!this.active) return null;
+    if (!this.active && !this.preferred) return null;
     const t = this.game.input?.bindings?.padText?.(action, this.layout);
     return t && t !== '—' ? t : null;
   }
@@ -104,6 +113,7 @@ export class GamepadControls {
     const lx = fin(ax[0]), ly = fin(ax[1]), rx = fin(ax[2]), ry = fin(ax[3]);
     const lm = Math.hypot(lx, ly), rm = Math.hypot(rx, ry);
     if (edge || lm > C.deadZone || rm > C.aimDeadZone) this.lastPadT = now();
+    if (edge && g.audio && !g.audio.ctx) g.audio.unlock?.();
 
     const active = this.lastPadT > fin(inp.kbmT, -Infinity) && this.lastPadT > fin(inp.lastTouch, -Infinity);
     if (active !== this.active) this._setActive(active);
@@ -126,8 +136,29 @@ export class GamepadControls {
       this.eff[i] = this.raw[i] && !this.blocked.has(i);
     }
 
-    if (mode === 'play') this._play(lx, ly, lm, rx, ry, rm);
-    else this._menu(realDt, ly, lx);
+    if (mode === 'play') {
+      const H = g.hud;
+      const modal = H?.charUi?.on ? H.charUi
+        : H?.bonfireUi?.on ? H.bonfireUi
+        : H?.worldMapUi?.on ? H.worldMapUi
+        : H?.realmsUi?.on ? H.realmsUi
+        : H?.npcDialogUi?.on ? H.npcDialogUi
+        : H?.armorStandUi?.on ? H.armorStandUi
+        : H?.coopUi?.on ? H.coopUi
+        : H?.codexUi?.on ? H.codexUi
+        : H?.talismansUi?.on ? H.talismansUi
+        : H?.oathsUi?.on ? H.oathsUi
+        : null;
+      if (modal) {
+        this._releaseAll();
+        if ((this.eff[BTN.B] && !this.prev[BTN.B]) || (this.eff[BTN.START] && !this.prev[BTN.START])) {
+          modal.close?.();
+          this._blockHeld();
+        }
+        return;
+      }
+      this._play(lx, ly, lm, rx, ry, rm);
+    } else this._menu(realDt, ly, lx);
   }
 
   // ---------------------------------------------------------------- play
@@ -155,6 +186,8 @@ export class GamepadControls {
     }
     for (const i of B?.buttons('zoomIn') ?? []) if (pressed(i)) g.cameraRig?.zoom?.(-1);
     for (const i of B?.buttons('zoomOut') ?? []) if (pressed(i)) g.cameraRig?.zoom?.(1);
+    // LB + Y chord cycles Blade Stance on controller without disrupting Interact/Y
+    if (down(BTN.LB) && pressed(2)) g.player?.stances?.cycle?.(1);
 
     // aim (the touch layer owns it while it is on): the right stick steers; idle → auto-aim at the
     // boss in range, else ahead along the last move direction (screen right = +X, screen down = +Z)
@@ -437,7 +470,7 @@ export class GamepadControls {
   _setActive(on) {
     this.active = on;
     globalThis.document?.documentElement?.classList?.toggle('gcd-pad', on);
-    this.game.hud?.root?.classList?.toggle('ab-pad', on);
+    this.game.hud?.root?.classList?.toggle('ab-pad', !!(on || this.preferred));
     relabelChips(); // every "[@action]" chip now shows the pad button (or the key again)
     if (!on) this._clearFocus();
   }

@@ -20,9 +20,9 @@ import {
 import { buildCypressTree } from './cinemaArena.js';
 import { bambooStalkOf, GROVE_LOOKS } from './windlessGrove.js';
 import {
-  OPEN_WORLD_BOUNDS, OPEN_REGIONS, OPEN_BRIDGES, OPEN_PONDS, OPEN_LANDMARKS,
+  OPEN_WORLD_BOUNDS, OPEN_REGIONS, OPEN_BRIDGES, OPEN_PONDS, OPEN_LANDMARKS, OPEN_WATERFALLS,
   openWorldOuterBoundAt, resolveOpenWater, isOnOpenRoad, isInPond,
-  buildOpenWorldAtlasTexture, buildOpenWorldSurfaceAtlasTexture,
+  buildOpenWorldAtlasTexture,
 } from './openWorldLayout.js';
 import {
   addBridgeGeometry, buildRefugeHub, buildResurrectionWilds, buildStoryLandmarks, buildDominionChunk, buildMountainCrag,
@@ -39,7 +39,6 @@ import {
   composeWaterfront, composeBurialGround, composeRoadsideRuin, composeSanctuaryGlade,
 } from './nature/compositions.js';
 import { sampleOpenWorld } from './openWorldLayout.js';
-import { spawnSharedAsset } from './assets/assetFactory.js';
 import { OpenWorldWeatherController } from './openWorldWeather.js';
 import {
   buildCurvedWaterfallGeometry,
@@ -110,18 +109,7 @@ function buildSkylineMesh(rng, U) {
 }
 
 function addCascadeWaterfalls(U, group, colliders, rng) {
-  const wfSpots = [
-    // Moonlit Sanctuary Cliff Waterfall NW of The Last Refuge (#30 story landmark)
-    { x: -195, z: -162, w: 8.5, h: 15.0, yaw: 0.45, col: [0.58, 0.82, 1.1] },
-    // Skybreak Ring northern mountain falls
-    { x: -620, z: -645, w: 10.0, h: 19.0, yaw: 0.28, col: [0.64, 0.86, 1.15] },
-    // Foxfire Terrace river falls
-    { x: -355, z: 155, w: 7.2, h: 11.5, yaw: 0.72, col: [0.55, 0.82, 1.05] },
-    // Cathedral of Glass cliff falls
-    { x: 430, z: -380, w: 8.8, h: 15.5, yaw: -0.35, col: [0.68, 0.88, 1.18] },
-    // Halcyon Plaza eastern aqueduct cascade
-    { x: 545, z: 105, w: 8.0, h: 13.0, yaw: -0.48, col: [0.60, 0.84, 1.12] },
-  ];
+  const wfSpots = OPEN_WATERFALLS;
   const matWfMain = createWaterfallFlowMaterial(U, { layerBias: 1.05 });
   const matWfSec = createWaterfallFlowMaterial(U, { layerBias: 1.2, isSecondary: true });
   const poolMat = createReflectiveWaterMaterial(U, { waterY: 0.05, flowSpeed: 1.0, refractEnabled: false });
@@ -189,28 +177,8 @@ export function createOpenWorld(U, colliders) {
   const group = new THREE.Group();
   group.name = 'openWorld';
 
-  // Optional Playable Custom World opt-in loader (`?customWorld=<id>`) never overwriting default openworld
-  let customProject = null;
-  try {
-    const cwId = new URLSearchParams(globalThis.location?.search ?? '').get('customWorld');
-    if (cwId && typeof localStorage !== 'undefined') {
-      const raw = localStorage.getItem(`eleventhHour.creatorProject.${cwId}`);
-      if (raw) customProject = JSON.parse(raw);
-    }
-  } catch { /* ignore customWorld lookup failures */ }
-
-  const customOverrides = customProject
-    ? {
-        preserveOriginalGrass: !!customProject.preserveOriginalGrass,
-        roads: Array.isArray(customProject.roads) ? customProject.roads : [],
-        surfaceBrushes: Array.isArray(customProject.surfaceBrushes) ? customProject.surfaceBrushes : [],
-      }
-    : null;
-
-  const atlas = buildOpenWorldAtlasTexture(customOverrides);
-  const surfaceAtlas = customOverrides?.surfaceBrushes?.length
-    ? buildOpenWorldSurfaceAtlasTexture(customOverrides)
-    : null;
+  const atlas = buildOpenWorldAtlasTexture(null);
+  const surfaceAtlas = null;
   const treeSpots = [];
   const bare = [];
   const slabs = [];
@@ -810,32 +778,6 @@ export function createOpenWorld(U, colliders) {
     if (bk.glow.length) addBucket(bk.glow, `${bk.name}_glow`, false);
     group.add(wg);
     chunks.push({ id: bk.name, x: bk.cx, z: bk.cz, r: 205, group: wg });
-  }
-
-  // Mount custom world authored assets if loaded via `?customWorld=<id>`
-  if (customProject?.placedAssets?.length) {
-    const cwGroup = new THREE.Group();
-    cwGroup.name = 'customWorldPlaced';
-    for (const spec of customProject.placedAssets) {
-      const h = spawnSharedAsset({
-        assetId: spec.assetId,
-        instanceId: spec.id,
-        x: spec.x,
-        y: spec.y ?? 0,
-        z: spec.z,
-        yaw: spec.yaw ?? 0,
-        scale: spec.scale ?? 1,
-        regionId: spec.regionId ?? 'refuge',
-        seed: spec.seed ?? 1337,
-        U,
-        physics,
-        colliders,
-        animator,
-        interactablesOut: interactables,
-      });
-      if (h) cwGroup.add(h.group);
-    }
-    group.add(cwGroup);
   }
 
   const refuge = OPEN_REGIONS[0];

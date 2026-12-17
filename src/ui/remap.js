@@ -45,6 +45,7 @@ export class RemapPanel {
     if (typeof addEventListener === 'function') {
       addEventListener('keydown', (e) => this._guard(() => this._onKey(e)), true);
       addEventListener('mousedown', (e) => this._guard(() => this._onMouse(e)), true);
+      addEventListener('auxclick', (e) => (e.button === 3 || e.button === 4) && e.preventDefault?.(), true);
       addEventListener('click', (e) => this._guard(() => this._onClick(e)), true);
       addEventListener('contextmenu', (e) => this.on && this.waiting && e.preventDefault?.(), true);
     }
@@ -175,7 +176,8 @@ export class RemapPanel {
     this._eatClick = false;
     if (!this.on || !this.waiting || this.tab !== 'kb') return;
     const b = e?.button;
-    if (!(b >= 0 && b <= 2) || this.game.input?._fromTouch?.()) return;
+    if (b === 3 || b === 4) e?.preventDefault?.();
+    if (!(b >= 0 && b <= 4) || this.game.input?._fromTouch?.()) return;
     if (e.target?.closest?.('[data-nobind]')) return; // the tabs, RESET and BACK stay clickable
     swallow(e);
     const id = this.waiting;

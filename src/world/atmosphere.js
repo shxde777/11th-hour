@@ -1,5 +1,7 @@
-import { range } from '../core/rng.js';
+import { range, mulberry32 } from '../core/rng.js';
 import { TAU } from '../core/math.js';
+let atmSeed = 0x51a4e73b;
+const atmRnd = () => (atmSeed = (Math.imul(atmSeed, 1664525) + 1013904223) >>> 0) / 4294967296;
 
 // Living night: the bonfire (its flames are heat in the fire field, its embers small glyphs; and its
 // light), fireflies drifting at the forest edge,
@@ -57,12 +59,13 @@ export class Atmosphere {
       x: this.bonfire.x, y: 1.1, z: this.bonfire.z,
       color: [1.0, 0.46, 0.14], intensity: 2.4, radius: 9.5, flicker: 0.55,
     });
+    const rng = mulberry32(0x11a7f319);
     this.fireflies = Array.from({ length: 70 }, (_, i) => {
-      const a = Math.random() * TAU;
-      const r = range(Math.random, 22, 46);
+      const a = rng() * TAU;
+      const r = range(rng, 22, 46);
       return {
-        x: Math.cos(a) * r, z: Math.sin(a) * r, y: range(Math.random, 0.5, 2.8),
-        p: Math.random() * 100, s: range(Math.random, 0.4, 1.0), i,
+        x: Math.cos(a) * r, z: Math.sin(a) * r, y: range(rng, 0.5, 2.8),
+        p: rng() * 100, s: range(rng, 0.4, 1.0), i,
       };
     });
   }
@@ -147,12 +150,12 @@ export class Atmosphere {
       while (this.fireAcc >= 1) {
         this.fireAcc -= 1;
         if (!fire) continue;
-        const a = Math.random() * TAU, r = Math.random() * 0.3;
+        const a = atmRnd() * TAU, r = atmRnd() * 0.3;
         const b = this._blob;
-        b.x = bf.x + Math.cos(a) * r; b.y = 0.5 + Math.random() * 0.25; b.z = bf.z + Math.sin(a) * r;
-        b.vx = (Math.random() - 0.5) * 0.3; b.vy = 1.1 + Math.random() * 1.2; b.vz = (Math.random() - 0.5) * 0.3;
-        b.life = 0.5 + Math.random() * 0.45;
-        b.size = 0.7 + Math.random() * 0.3;
+        b.x = bf.x + Math.cos(a) * r; b.y = 0.5 + atmRnd() * 0.25; b.z = bf.z + Math.sin(a) * r;
+        b.vx = (atmRnd() - 0.5) * 0.3; b.vy = 1.1 + atmRnd() * 1.2; b.vz = (atmRnd() - 0.5) * 0.3;
+        b.life = 0.5 + atmRnd() * 0.45;
+        b.size = 0.7 + atmRnd() * 0.3;
         if (gut > 0) {
           // guttering: low, pushed over, smaller
           b.vx += gx; b.vz += gz; b.vy *= 1 - 0.6 * gut;
@@ -164,20 +167,20 @@ export class Atmosphere {
       while (this.smokeAcc >= 1) {
         this.smokeAcc -= 1;
         const s = this._smoke;
-        s.x = bf.x + (Math.random() - 0.5) * 0.3; s.z = bf.z + (Math.random() - 0.5) * 0.3;
-        s.vx = 0.25 + Math.random() * 0.25; s.vz = (Math.random() - 0.5) * 0.3;
+        s.x = bf.x + (atmRnd() - 0.5) * 0.3; s.z = bf.z + (atmRnd() - 0.5) * 0.3;
+        s.vx = 0.25 + atmRnd() * 0.25; s.vz = (atmRnd() - 0.5) * 0.3;
         // (the wind: its fixed drift to +x becomes the air's; the fire field carries it on from here)
         if (wind) { s.vx += wB.x * 0.3 - 0.375; s.vz += wB.z * 0.3; }
-        s.life = 1.6 + Math.random() * 1.2;
+        s.life = 1.6 + atmRnd() * 1.2;
         fire?.spawn(s);
       }
       this.emberAcc += dt * (7 + 30 * gut);
       while (this.emberAcc >= 1) {
         this.emberAcc -= 1;
         fxA.spawn({
-          x: bf.x + (Math.random() - 0.5) * 0.4, y: 0.6, z: bf.z + (Math.random() - 0.5) * 0.4,
-          vx: (Math.random() - 0.5) * 0.9 + wB.x * 0.45 + gx, vy: 1.6 + Math.random() * 1.6, vz: (Math.random() - 0.5) * 0.9 + wB.z * 0.45 + gz,
-          life: 1.4 + Math.random() * 1.6, size: 0.14, sizeEnd: 0.05,
+          x: bf.x + (atmRnd() - 0.5) * 0.4, y: 0.6, z: bf.z + (atmRnd() - 0.5) * 0.4,
+          vx: (atmRnd() - 0.5) * 0.9 + wB.x * 0.45 + gx, vy: 1.6 + atmRnd() * 1.6, vz: (atmRnd() - 0.5) * 0.9 + wB.z * 0.45 + gz,
+          life: 1.4 + atmRnd() * 1.6, size: 0.14, sizeEnd: 0.05,
           glyph: ".·'", color: [2.8, 0.9, 0.2], colorEnd: [0.6, 0.08, 0.01],
           alpha: 1, alphaEnd: 0, drag: 0.4, flicker: 0.6,
         });
@@ -207,9 +210,9 @@ export class Atmosphere {
       while (this._cinderAcc >= 1) {
         this._cinderAcc -= 1;
         fxA.spawn({
-          x: f.x + (Math.random() - 0.5) * 42, y: 0.4 + Math.random() * 2.8, z: f.z + (Math.random() - 0.5) * 32 - 3,
-          vx: (wind ? wF.x * 0.45 : 0.4) + (Math.random() - 0.5) * 0.5, vy: vyR[0] + Math.random() * (vyR[1] - vyR[0]), vz: (wind ? wF.z * 0.45 : 0) + (Math.random() - 0.5) * 0.4,
-          life: 2.2 + Math.random() * 2.0, size: ck?.size ?? 0.11, sizeEnd: (ck?.size ?? 0.11) * 0.36, glyph: ck?.glyph ?? ".'*",
+          x: f.x + (atmRnd() - 0.5) * 42, y: 0.4 + atmRnd() * 2.8, z: f.z + (atmRnd() - 0.5) * 32 - 3,
+          vx: (wind ? wF.x * 0.45 : 0.4) + (atmRnd() - 0.5) * 0.5, vy: vyR[0] + atmRnd() * (vyR[1] - vyR[0]), vz: (wind ? wF.z * 0.45 : 0) + (atmRnd() - 0.5) * 0.4,
+          life: 2.2 + atmRnd() * 2.0, size: ck?.size ?? 0.11, sizeEnd: (ck?.size ?? 0.11) * 0.36, glyph: ck?.glyph ?? ".'*",
           color: ck?.color ?? [2.2, 0.55, 0.1], colorEnd: ck?.colorEnd ?? [0.45, 0.05, 0.01], alpha: 0.9, alphaEnd: 0, drag: 0.35, flicker: 0.55,
         });
       }
@@ -237,16 +240,16 @@ export class Atmosphere {
     this.mistAcc = life?.takes('mist') ? 0 : (this.mistAcc ?? 0) + dt * 3.2;
     while (this.mistAcc >= 1) {
       this.mistAcc -= 1;
-      const a = Math.random() * TAU, r = range(Math.random, 24, 44);
+      const a = atmRnd() * TAU, r = range(atmRnd, 24, 44);
       const x = Math.cos(a) * r, z = Math.sin(a) * r;
       if (Math.abs(x - focus.x) > 34 || Math.abs(z - focus.z) > 26) continue;
       // low alpha so overlapping strokes build soft banks
       fxB.spawn({
-        x, y: range(Math.random, 0.3, 1.2), z,
-        vx: wind ? wF.x * 0.3 + (Math.random() - 0.5) * 0.25 : 0.35 + Math.random() * 0.25, vy: 0, vz: (Math.random() - 0.5) * 0.15 + wF.z * 0.3,
-        life: 9 + Math.random() * 5, size: range(Math.random, 2.2, 4.2), sizeEnd: 4.8,
+        x, y: range(atmRnd, 0.3, 1.2), z,
+        vx: wind ? wF.x * 0.3 + (atmRnd() - 0.5) * 0.25 : 0.35 + atmRnd() * 0.25, vy: 0, vz: (atmRnd() - 0.5) * 0.15 + wF.z * 0.3,
+        life: 9 + atmRnd() * 5, size: range(atmRnd, 2.2, 4.2), sizeEnd: 4.8,
         glyph: '~-', color: [0.2, 0.24, 0.3], alpha: 0.07, alphaEnd: 0,
-        rot: (Math.random() - 0.5) * 0.15,
+        rot: (atmRnd() - 0.5) * 0.15,
       });
     }
 
@@ -254,15 +257,15 @@ export class Atmosphere {
     this.leafAcc = life?.takes('leaves') ? 0 : this.leafAcc + dt * 2.2;
     while (this.leafAcc >= 1) {
       this.leafAcc -= 1;
-      const a = Math.random() * TAU, r = range(Math.random, 26, 40);
+      const a = atmRnd() * TAU, r = range(atmRnd, 26, 40);
       const x = focus.x + Math.cos(a) * r * 0.6, z = focus.z + Math.sin(a) * r * 0.5;
       if (Math.hypot(x, z) < 27) continue;
       fxB.spawn({
-        x, y: range(Math.random, 5, 8), z,
-        vx: wind ? wF.x * 0.7 + (Math.random() - 0.5) * 0.6 : 0.6 + Math.random() * 0.6, vy: -0.7, vz: (Math.random() - 0.5) * 0.4 + wF.z * 0.7,
+        x, y: range(atmRnd, 5, 8), z,
+        vx: wind ? wF.x * 0.7 + (atmRnd() - 0.5) * 0.6 : 0.6 + atmRnd() * 0.6, vy: -0.7, vz: (atmRnd() - 0.5) * 0.4 + wF.z * 0.7,
         life: 7, size: 0.28, glyph: ",`'~",
         color: [0.16, 0.26, 0.14], colorEnd: [0.1, 0.14, 0.08],
-        alpha: 0.9, alphaEnd: 0.0, spin: (Math.random() - 0.5) * 4, drag: 0.2,
+        alpha: 0.9, alphaEnd: 0.0, spin: (atmRnd() - 0.5) * 4, drag: 0.2,
       });
     }
   }
@@ -275,24 +278,24 @@ export class Atmosphere {
     this.ashAcc = this.game.world?.life?.takes('ash') ? 0 : this.ashAcc + dt * 26;
     while (this.ashAcc >= 1) {
       this.ashAcc -= 1;
-      const x = focus.x + (Math.random() - 0.5) * 46, z = focus.z + (Math.random() - 0.5) * 34 - 4;
-      const pale = Math.random();
+      const x = focus.x + (atmRnd() - 0.5) * 46, z = focus.z + (atmRnd() - 0.5) * 34 - 4;
+      const pale = atmRnd();
       fxB.spawn({
-        x, y: range(Math.random, 4, 9), z,
-        vx: w ? wx * 0.45 + (Math.random() - 0.5) * 0.35 : 0.25 + Math.random() * 0.35, vy: -0.55 - Math.random() * 0.35, vz: (Math.random() - 0.5) * 0.3 + wz * 0.45,
-        life: 9 + Math.random() * 4, size: 0.12 + pale * 0.1, glyph: ".,'`",
+        x, y: range(atmRnd, 4, 9), z,
+        vx: w ? wx * 0.45 + (atmRnd() - 0.5) * 0.35 : 0.25 + atmRnd() * 0.35, vy: -0.55 - atmRnd() * 0.35, vz: (atmRnd() - 0.5) * 0.3 + wz * 0.45,
+        life: 9 + atmRnd() * 4, size: 0.12 + pale * 0.1, glyph: ".,'`",
         color: [0.3 + pale * 0.12, 0.29 + pale * 0.11, 0.28 + pale * 0.1], colorEnd: [0.16, 0.15, 0.15],
-        alpha: 0.85, alphaEnd: 0, spin: (Math.random() - 0.5) * 3, drag: 0.15,
+        alpha: 0.85, alphaEnd: 0, spin: (atmRnd() - 0.5) * 3, drag: 0.15,
       });
     }
     this.leafAcc += dt * 1.6 * (1 + 0.85 * (this.phase - 1) + 1.8 * this._squall);
     while (this.leafAcc >= 1) {
       this.leafAcc -= 1;
-      const x = focus.x + (Math.random() - 0.5) * 40, z = focus.z + (Math.random() - 0.5) * 30 - 4;
+      const x = focus.x + (atmRnd() - 0.5) * 40, z = focus.z + (atmRnd() - 0.5) * 30 - 4;
       fxA.spawn({
-        x, y: range(Math.random, 0.5, 4), z,
-        vx: w ? wx * 0.4 + (Math.random() - 0.5) * 0.3 : 0.3 + Math.random() * 0.3, vy: 0.15 + Math.random() * 0.25, vz: (Math.random() - 0.5) * 0.3 + wz * 0.4,
-        life: 3 + Math.random() * 3, size: 0.1, sizeEnd: 0.04, glyph: ".'",
+        x, y: range(atmRnd, 0.5, 4), z,
+        vx: w ? wx * 0.4 + (atmRnd() - 0.5) * 0.3 : 0.3 + atmRnd() * 0.3, vy: 0.15 + atmRnd() * 0.25, vz: (atmRnd() - 0.5) * 0.3 + wz * 0.4,
+        life: 3 + atmRnd() * 3, size: 0.1, sizeEnd: 0.04, glyph: ".'",
         color: [1.6, 0.5, 0.1], colorEnd: [0.4, 0.06, 0.01], alpha: 1, alphaEnd: 0, drag: 0.3, flicker: 0.5,
       });
     }

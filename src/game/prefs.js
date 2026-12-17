@@ -19,6 +19,9 @@ export const PREF_DEFS = [
   { id: 'shake', group: 'VIEW', label: 'screen shake', steps: [0, 0.5, 1], names: ['OFF', 'HALF', 'FULL'], def: 1 },
   { id: 'flash', group: 'VIEW', label: 'flashes', steps: [1, 0.4, 0], names: ['FULL', 'REDUCED', 'OFF'], def: 1 },
   { id: 'camera', group: 'VIEW', label: 'camera distance', steps: [0.85, 1, 1.15, 1.3], names: ['CLOSE', 'NORMAL', 'FAR', 'FARTHEST'], def: 1 },
+  { id: 'deathblowCam', group: 'VIEW', label: 'deathblow camera', steps: ['classic', 'orbit'], names: ['CLASSIC', 'ORBIT'], def: 'classic' },
+  { id: 'lockOnRing', group: 'VIEW', label: 'lock-on ground ring', steps: [false, true], names: ['OFF', 'ON'], def: false },
+  { id: 'cinemaHud', group: 'VIEW', label: 'cinema mode (hide hud)', steps: [false, true], names: ['OFF', 'ON'], def: false },
   { id: 'hud', group: 'VIEW', label: 'hud size', steps: [0.85, 1, 1.2, 1.4], names: ['SMALL', 'NORMAL', 'LARGE', 'LARGEST'], def: 1 },
   { id: 'tellLabels', group: 'VIEW', label: 'tell labels (colour-blind)', steps: [false, true], names: ['OFF', 'ON'], def: false },
   { id: 'subtitles', group: 'VIEW', label: 'subtitles & captions', steps: [false, true], names: ['OFF', 'ON'], def: false },
@@ -132,10 +135,14 @@ export function applyPrefs(game) {
   try {
     game.hud?.root?.style?.setProperty?.('--ab-hud', String(P.get('hud')));
     game.hud?.root?.classList?.toggle?.('tell-labels', !!P.get('tellLabels'));
+    game.hud?.root?.classList?.toggle?.('cinema-hud', !!P.get('cinemaHud'));
     game.hud?.setSubtitles?.(!!P.get('subtitles'));
   } catch {
     /* no HUD (the tests) */
   }
+  game.deathblowCam = P.get('deathblowCam') ?? 'classic';
+  game.lockOnRing = !!P.get('lockOnRing');
+  game.cinemaHud = !!P.get('cinemaHud');
   game.flashScale = P.get('flash') ?? 1;
   game.guardMode = P.get('guard') ?? 'hold';
 }

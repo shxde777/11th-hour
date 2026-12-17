@@ -30,7 +30,7 @@ const FIGHTING = new Set(['combat', 'staggered', 'airborne']);
 const NON_DISMISS = new Set(['Escape', 'Backquote', 'ContextMenu', 'CapsLock', 'NumLock', 'ScrollLock', 'PrintScreen']);
 // ... nor do the keys / buttons bound to these actions (core/bindings.js; help and mute are remappable)
 const NON_DISMISS_ACTIONS = ['help', 'mute', 'pause'];
-const MOUSE_CODES = ['Mouse0', 'Mouse1', 'Mouse2'];
+const MOUSE_CODES = ['Mouse0', 'Mouse1', 'Mouse2', 'Mouse3', 'Mouse4'];
 const NON_DISMISS_RE = /^(F\d+|Alt|Control|Meta|OS)/;
 const QUEUED = ['dragon:introDone', 'dragon:phase2', 'dragon:phase3', 'dragon:phase4', 'dragon:death', 'dragon:dead', 'player:died'];
 const DEBUG_STATES = new Set(['explore', 'boss', 'dead', 'victory']);
@@ -374,6 +374,17 @@ export class GameFlow {
     this._log(`${CONFIG.fpsCap.fps} fps cap: ${g.settings.fpsCap ? 'on' : 'off'}`, 'system');
   }
 
+  /** Toggle 30 FPS battery/eco thermal cap (Roadmap S1). */
+  toggleEcoMode(force) {
+    const g = this.game;
+    if (!g.settings) return false;
+    const next = force === undefined ? !g.settings.ecoMode : !!force;
+    g.settings.ecoMode = next;
+    g?.save?.saveSettings?.({ ecoMode: next });
+    this._log(`Battery eco 30 fps mode: ${next ? 'on' : 'off'}`, 'system');
+    return next;
+  }
+
   toggleInGameMusic(force) {
     const g = this.game;
     if (!g.settings) return false;
@@ -469,7 +480,7 @@ export class GameFlow {
     const dur = clamp(finite(o.dur, 0.8), 0.1, 3);
     const slowmo = clamp(finite(o.slowmo, 0.3), 0.05, 1);
     const ein = clamp(finite(o.ease?.[0], 0.2), 0.02, 0.9), eout = clamp(finite(o.ease?.[1], 0.4), 0.02, 0.9);
-    this.cine = { t: 0, dur, x, z, slowmo, zoom: finite(o.zoom, -9), weight: clamp(finite(o.weight, 0.6), 0, 1), ein, eout, back: clamp(finite(o.back, 0.34), 0.02, 1) };
+    this.cine = { t: 0, dur, x, z, slowmo, zoom: finite(o.zoom, -9), weight: clamp(finite(o.weight, 0.6), 0, 1), ein, eout, back: clamp(finite(o.back, 0.34), 0.02, 1), kind: String(o.kind ?? 'moment') };
     this.cineScale = slowmo;
     if (!o.quiet) this.game.events?.emit('game:cinematic', { kind: String(o.kind ?? 'moment') });
     return true;
@@ -479,7 +490,7 @@ export class GameFlow {
     const rig = this.game.cameraRig, C = this.cine;
     if (!C) {
       this.cineScale = 1;
-      if (rig?.cine) rig.cine.w = rig.cine.zoom = 0;
+      if (rig?.cine) { rig.cine.w = rig.cine.zoom = rig.cine.yaw = 0; }
       return;
     }
     C.t += rdt;
@@ -494,7 +505,12 @@ export class GameFlow {
     rig.cine.z = C.z;
     rig.cine.w = C.weight * k;
     rig.cine.zoom = C.zoom * k;
-    if (u >= 1) this.cine = null;
+    const orbitOn = this.game.deathblowCam === 'orbit' && (C.kind === 'deathblow' || C.kind === 'plunge' || C.kind === 'perfectParry');
+    rig.cine.yaw = orbitOn ? Math.sin(u * Math.PI) * 0.42 * k : 0;
+    if (u >= 1) {
+      this.cine = null;
+      rig.cine.yaw = 0;
+    }
   }
 
   toggleMute() {
@@ -729,7 +745,7 @@ export class GameFlow {
     const bf = nearBf ?? g.world?.bonfire;
     const near = !!bf && Math.hypot(pos.x - bf.x, pos.z - bf.z) < TUNE.restRadius;
     const npcPrompt = !near && (g.level?.id === 'testing' || g.level?.isOpenWorld) ? g.dragon?.interactPrompt?.(pos) : null;
-    if (g.hud?.npcDialogUi?.on || g.hud?.worldMapUi?.on || g.hud?.bonfireUi?.on || g.hud?.armorStandUi?.on || g.hud?.coopUi?.on) {
+    if (g.hud?.npcDialogUi?.on || g.hud?.worldMapUi?.on || g.hud?.bonfireUi?.on || g.hud?.armorStandUi?.on || g.hud?.coopUi?.on || g.hud?.codexUi?.on || g.hud?.talismansUi?.on || g.hud?.oathsUi?.on) {
       g.hud?.prompt?.(null);
     } else if (near) {
       const bfPrompt = g.level?.isOpenWorld && nearBf?.region
@@ -956,6 +972,7 @@ export class GameFlow {
     const g = this.game;
     if (g.state === 'dead') return;
     this._setState('dead');
+    if (g.level?.isOpenWorld && !g.rush?.active) this._try(() => g.dragon?.onPlayerDeath?.(g), 'dragon.onPlayerDeath');
     this.stats.deaths++;
     this._try(() => this.recorder.death(), 'recorder.death');
     // (a death no blow dealt: the burn's ticks)
@@ -1480,7 +1497,7 @@ export class GameFlow {
     // (a key the title's new layouts used to walk or pick, ?menu=: not a "press any key")
     const T = this.game.state === 'title' ? this.game.hud?.titleUi : null;
     const skip = (code) => !!T?.eatsKey?.(code) || NON_DISMISS_ACTIONS.some((a) => code === `@${a}` || !!B?.codes?.(a)?.includes(code));
-    for (let b = 0; b < 3; b++) if (inp.mousePressed?.(b) && !skip(MOUSE_CODES[b])) return true;
+    for (let b = 0; b < 5; b++) if (inp.mousePressed?.(b) && !skip(MOUSE_CODES[b])) return true;
     const keys = inp.pressedKeys;
     if (keys && typeof keys[Symbol.iterator] === 'function') {
       for (const k of keys) if (!NON_DISMISS.has(k) && !NON_DISMISS_RE.test(k) && !skip(k)) return true;

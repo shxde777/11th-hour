@@ -15,6 +15,40 @@ const TECH = {
   starless: 'starlessEdge',
 };
 
+export const LEVEL_UNLOCK_REWARDS = Object.freeze({
+  cinderwood: 'cinderFang',
+  ash: 'ashPin',
+  starless: 'starlessEdge',
+  ring: 'ascendantVow',
+  fox: 'paperDouble',
+  grove: 'oneBreath',
+  sheathed: 'oneBreath',
+  code: 'longSecond',
+  woke: 'longSecond',
+  city: 'skybreakCut',
+  halcyon: 'skybreakCut',
+  veil: 'veiledWard',
+  foundry: 'glassCovenant',
+  interchange: 'chronoOverride',
+});
+
+export const UNLOCK_ALIASES = Object.freeze({
+  sheathed: 'oneBreath',
+  halcyon: 'skybreakCut',
+  woke: 'longSecond',
+  foxfire: 'paperDouble',
+  crossing: 'veiledWard',
+  wyrm: 'cinderFang',
+  disciple: 'ashPin',
+  lord: 'starlessEdge',
+  ...TECH,
+});
+
+export function resolveUnlockId(id) {
+  if (typeof id !== 'string' || !id) return id;
+  return UNLOCK_ALIASES[id] ?? LEVEL_UNLOCK_REWARDS[id] ?? id;
+}
+
 export class Unlocks {
   /** storage: a localStorage-like object, or null (nothing saved); search: the URL's query (?tech= / ?sub=). */
   constructor(storage = globalThis.localStorage ?? null, search = globalThis.location?.search ?? '') {
@@ -59,6 +93,18 @@ export class Unlocks {
     if (this.forced !== null) this.forced = null;
     this._save();
     return this.has(id);
+  }
+
+  /** Grant the canonical reward tag/technique/sub-weapon associated with a Keeper levelId or alias. */
+  grantForLevel(levelId) {
+    const key = typeof levelId === 'string' ? LEVEL_UNLOCK_REWARDS[levelId.trim().toLowerCase()] : null;
+    return key ? this.grant(key) : false;
+  }
+
+  /** Canonical check accepting level aliases ('sheathed' -> 'oneBreath', 'halcyon' -> 'skybreakCut'). */
+  hasCanonical(id) {
+    const resolved = resolveUnlockId(id);
+    return this.has(id) || (typeof resolved === 'string' && this.has(resolved));
   }
 
   all() {

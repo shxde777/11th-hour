@@ -452,6 +452,41 @@ html.gcd-touch #game { cursor: default; image-rendering: pixelated; }
 .look-c .tc-guard::before { display: none; }
 .look-c .tc-guard.on { background: none; }
 .look-c .tc-guard.on .g { color: #ffe2cc; }
+
+/* ---------- First-run Touch Controls Tutorial Overlay (Roadmap S5) ---------- */
+.tc-tut {
+  position: absolute;
+  top: max(62px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(460px, calc(100vw - 24px));
+  padding: 10px 12px;
+  background: rgba(6, 9, 14, 0.9);
+  border: 1px solid rgba(255, 138, 61, 0.55);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.72);
+  display: none;
+  flex-direction: column;
+  gap: 5px;
+  pointer-events: auto;
+  z-index: 12;
+}
+.tc-tut.on { display: flex; }
+.tc-tut-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid rgba(207, 214, 230, 0.14); padding-bottom: 5px; }
+.tc-tut-title { font-size: 10px; font-weight: 700; letter-spacing: 0.18em; color: var(--tc-ember); }
+.tc-tut-close {
+  pointer-events: auto;
+  font: inherit;
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  color: #fff;
+  background: rgba(255, 138, 61, 0.24);
+  border: 1px solid rgba(255, 138, 61, 0.7);
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.tc-tut-row { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 8px; align-items: baseline; font-size: 9.5px; line-height: 1.35; }
+.tc-tut-k { color: var(--tc-gold); font-weight: 700; letter-spacing: 0.08em; }
+.tc-tut-v { color: var(--tc-ink); }
 `;
 
 export function injectTouchStyle() {

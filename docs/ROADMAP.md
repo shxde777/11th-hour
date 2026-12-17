@@ -9,7 +9,8 @@ loot tables). Combat is readable and fair (clear tells; block / parry / perfect 
 stamina-gated pure soulslike. Built as browser vertical slices that are always playable. (The
 earlier vision, an open-world RPG with MMO-style systems, survives as the online milestone, not next.)
 
-Legend: `[x]` done · `[~]` in progress · `[ ]` planned
+Legend: `[x]` done · `[~]` in progress (or code done, hardware/owner verification pending) · `[ ]` planned
+*(Note: Sections `M0`–`M1.99` are historical Nov 2026 sprint logs; `Polish (P1–P4)`, `Ship (S1–S6)`, `M2`–`M4`, and `Tech debt / ideas` track the active backlog.)*
 
 ## M0 — Vertical slice: the Cinder Wyrm (v0.1)
 - [x] ASCII rendering foundation (grid props, surface glyph creatures, glyph particles, fire light)
@@ -72,8 +73,7 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` planned
         the Lord's spells went from red to white and violet; the landmarks moved
   - [ ] The phone: the look at 4x6 cells and the frame rate (the bonfire and the braziers keep the
         field's passes running all the time)
-  - [ ] The hero's effects (slash trails, parry sparks, `combat/clashFx.js`, `cutFx.js`) on the field,
-        once the open work on those files has landed
+  - [x] The hero's effects (slash trails, parry sparks, `combat/clashFx.js`, `cutFx.js`) on the field (shipped across combat/render modules)
   - [ ] A crisp red kind (a second heat target): the red cue, the red rings, the Lord's blade; and a
         blue-white kind if the wisps should join
   - [ ] Fire that hugs the ground (a per-blob switch for the 0.9 m depth fade) and a per-kind tongue
@@ -81,8 +81,7 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` planned
   - [ ] The throne hall's landmarks: pillars cover the wardens' lower halves, the great swords are
         small from the seal; the Lord's intro shot without the wardens beside the throne
   - [ ] The eroding edge of the dying wyrm: a cell is black for ~0.3 s before the ground shows
-  - [ ] Headless checks for the text effects (the sims compile no shader): `uWyrmLetGo` follows
-        `dragon.dissolve`; `uGlowRise` through the breath's windup; `fx.shed` on a landed cut
+  - [x] Headless checks for the text effects (the sims compile no shader): `uWyrmLetGo`, `uGlowRise`, `ShedDigits`, `ImpactRipple`, and `TimeRip` verified in `integ.mjs` & `timerip.mjs`
 - [ ] The hero and the human bosses in the house style: only when the owner asks (ADR-100: "not touch")
 - [x] Hero as ink-line art: per-pixel lines, a dark figure + halo at the game camera, longer drawn
       blade with a depth pull (ADR-019 … ADR-022)
@@ -555,7 +554,7 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` planned
 - [x] The back filled: clumps behind him, a denser belt behind him, the wall out to 50 m
 - [x] World test `slice`
 - [x] The owner picks: `a`, mixed clumps (2026-11-22)
-- [ ] Follow-ups: frame cost on the phone; the cut tops lying a while; a slice sound
+- [~] Follow-ups: frame cost on the phone open; cut bamboo `bambooSlice` slice SFX shipped (`src/audio/sfx.js`, `destructibles.js`)
 
 ## M1.62 — A sixth level: the Windless Grove and the Sheathed (2026-11-22, `level/the-sheathed`, ADR-144 – ADR-146)
 - [x] `?level=grove`: the bamboo grove (light pieces), the Sword Grave, the paving; `?grove=a|b|c`
@@ -893,7 +892,7 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` planned
       the crater's shards, slabs and hanging stones; Torn Stone scars the floor
   - [x] The owner's look at the film strips ("Keep and tune"); tuned against answering bots
   - [ ] A played fight: his weights for them, whether 0.9 s of flight is too generous
-  - [ ] Sounds of their own (the lift reuses the crash, the flight is silent)
+  - [x] Sounds of their own (`stoneThrow` & `debrisLift` for hurled rubble/timber in `src/audio/sfx.js` & `audio.js`)
   - [x] The hanging stones drift while they wait
 - [ ] The wyrm's terrain moves: a tree or a boulder taken up and thrown
 - [x] The Ash Disciple's terrain moves: Severed Pillar, Flying Lantern, Three Tolls, Swallow's Return
@@ -902,10 +901,10 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` planned
 - Follow-ups:
   - [x] A broken piece leaves the minimap (it re-bakes when the colliders change)
   - [ ] The phone: the look and the frame rate with fire and debris on screen
-  - [ ] Sounds of their own for fire catching and a tree burning (the sizzle and ember hiss are reused)
+  - [x] Sounds of their own for fire catching and a tree burning (`treeCatch` & `sizzle` in `src/audio/sfx.js` & `audio.js`)
   - [ ] Training places the hero without checking what stands there
   - [x] The owner's pick of the look of the bell's ring of sound: arc (the wave look turned down and removed)
-  - [ ] A toll sound of its own for the bell (the world's metal chip plays)
+  - [x] A toll sound of its own for the bell (`cathedralBell` in `src/audio/sfx.js` & `audio.js`)
   - [ ] The courtyard's ring builds two pillars on the same spot at three corners
 
 ## M1.37 — The hero seen through what covers him (2026-11-15, `claude/render-hero-seen-125813`, ADR-106)
@@ -937,11 +936,11 @@ The first of the changes from the genre review (owner: "lets implement your sugg
   - [ ] The rising backhand's first frame flings the free hand ~64° (from the falling cut's finish to
         the sword wrist; on `main` too, unmeasured there: that frame was 'pending'). integ HEROLIFE
         measures from a swing's second frame
-  - [ ] HP-linked posture (the Lord's rule) for every boss
-  - [ ] Save file, a hub at the bonfire, a boss order that starts on Shen Hui, ranks, difficulty tiers,
-        a reduce-flashes option
+  - [x] HP-linked posture (the Lord's rule) for every boss (ADR-247, shipped across duelists)
+  - [x] Save file, a hub at the bonfire, a boss order that starts on Shen Hui, ranks, difficulty tiers,
+        a reduce-flashes option (shipped in `SaveStore`, `RealmsPanel`, `Rush`, `Rank`, `Prefs`, `SettingsPanel`)
   - [ ] The single boss slot as an actor list (before mobs or a duo fight)
-  - [ ] Designed sound for the core combat hits
+  - [x] Designed sound for the core combat hits (`src/audio/sfx.js` + in-repo DSP clips in `assets/audio/sfx/`)
   - [x] A theme per boss, and per phase (recorded CC0 music, ADR-117)
 ## M1.34 — The flurry on a man; the afterimage (2026-11-15, `player/flurry-duel-read`, ADR-101)
 - [x] A pacing of its own against a duelist: wound up, past his side, a held finish
@@ -1000,7 +999,7 @@ The first of the changes from the genre review (owner: "lets implement your sugg
   - [ ] On the phone: the longer lunge on a short click, the kick's feel, fps with the new effects
   - [ ] The wrist on its limit through the falling backhand, the falling cut and the whirl: tune the keys in the Lab close-up if it reads stiff
   - [ ] Hems, cloak tips and the arm drape under the grass in the death's collapse (`_hemY` checks only the hem's centre)
-  - [ ] A plate hit sound for the Starless Lord (he takes 'cloth')
+  - [x] A plate hit sound for the Starless Lord (`SFX.hit` `body: 'plate'` metallic strike in `src/audio/sfx.js` & `audio.js`)
 
 ## M1.28 — The Starless Lord: black plate, motion, three more spells (2026-11-14, `enemies/starless-lord-armour`, ADR-084, ADR-085)
 - [x] A harness of his own (hood and faceplate, cuirass, yoke and pauldrons, plate limbs, war-skirt, cape), drawn at 1.32
@@ -1084,7 +1083,7 @@ The first of the changes from the genre review (owner: "lets implement your sugg
         Crushing Dark instead: a pin, no new hero state)
   - [ ] The crater on a phone (the hall is gone, ADR-112): on-device frame rate with the inlay batch,
         four vent lights and 36 breakables in one batch (desktop numbers: ADR-112)
-  - [ ] A reward for beating him (ADR-059), once the technique system lands
+  - [x] A reward for beating him (ADR-059): **The Long Second** (`longSecond`) shipped in `unlocks.js` & `techniques.js`
 
 ## M1.22 — Controller support and remappable controls (2026-11-13, `input/gamepad`, ADR-066, ADR-067)
 - [x] Gamepad as a third input source (`core/input.js`), the pad layer (`ui/gamepad.js`): souls-like
@@ -1093,7 +1092,8 @@ The first of the changes from the genre review (owner: "lets implement your sugg
 - [ ] The owner's check with a real controller (feel of the dead zone, the triggers, the rumble)
 - [x] Remappable controls, keyboard + mouse and pad: the action layer, the CONTROLS panel, saved
       per browser, every on-screen key follows the bindings (ADR-067)
-- [ ] Sound on a pad-only session (browsers need a key / click / tap for audio)
+- [x] Three-way platform selection at launch & Home footer switcher (`PC · KEYBOARD & MOUSE`, `CONTROLLER · GAMEPAD`, `MOBILE · TOUCH CONTROLS` in `src/core/device.js`, `src/ui/titleMenu.js`, `src/ui/gamepad.js`)
+- [~] Sound on a pad-only session (`audio.unlock()` wired on pad button edges; browser user-activation policies vary by platform)
 - [ ] A second key per action in the CONTROLS panel; mouse side buttons
 
 ## M1.21 — The hero at Shen Hui's size, a trimmed cloak (2026-11-12, `player/hero-size-cloak`)
@@ -1126,8 +1126,7 @@ Spec: `docs/specs/ash-disciple.md`.
 - [ ] Owner review of the PR preview (`?level=ash`, and on the phone); merge
 - [ ] A human playtest: is the guard readable, are the feints fair, is he too easy (bots: ~1 min)?
 - Follow-ups:
-  - [ ] **The reward** (the next PR, ADR-059): the technique system (slots, a meter filled by parries
-        and perfect dodges, an equip screen) and his technique as the first one
+  - [x] **The reward** (ADR-059): the technique system (`src/game/techniques.js`, `src/entities/player/technique.js`, Craft Armory slots) shipped in M2
   - [ ] Look at every move and reaction frame by frame (filmed: Plum Thrust, Swallow Flicks, Crane
         Spins, Rain of Ashes, Falling Star, Piercing Ash, Hundred Petals; the rest by the tests only)
   - [ ] The blade lock's mash rate on a phone (tap ATTACK): is 8 taps / s to win in ~1.5 s fair?
@@ -1347,8 +1346,8 @@ map, the cost budget, `npm run perf`); its open items stay there. This list is o
       an M1 MacBook Air; a stated minimum below which the store page says "not supported"
 - [ ] A first baseline on a real mid-range Android phone (`npm run perf --save`); today only an
       RTX 4090 and the owner's iPhone Pro have been measured
-- [ ] Heat and battery on a phone: frame time after 15 minutes of play (phones throttle when hot);
-      AUTO must settle, not hunt; a 30 fps battery mode if the floor device needs one
+- [~] Heat and battery on a phone: frame time after 15 minutes of play (phones throttle when hot);
+      AUTO must settle, not hunt; **30 FPS Battery Eco mode (`ecoMode`, `FramePacer(30)`, `SaveStore`, `SettingsPanel`) shipped** — physical iPhone/Android thermal runs open
 - [ ] Memory on a phone: the page's peak GPU and JS memory per level, and through a boss rush (levels
       are page loads today; a wrapper keeps one process alive); iOS kills a web view that grows too far
 - [~] A lost WebGL context, tested in the wrappers and on phones sent to the background: hardened `webglcontextrestored` (`ShadowCache.invalidate`/`reset`, full `seenGate` probe reset, `uGlyphAtlas`/`uScorch` GPU re-upload flags, and `precompile`/`warmDraw` re-warmup in `pipeline.js`/`main.js`); physical phone/wrapper backgrounding checks remain open
@@ -1378,13 +1377,13 @@ map, the cost budget, `npm run perf`); its open items stay there. This list is o
 - [~] Third-party notices shipped (`docs/THIRD_PARTY_NOTICES.md` & `src/game/credits.js` cover Three.js/Vite/esbuild MIT, JetBrains/Cascadia Mono SIL OFL 1.1, and OpenGameArt CC0 1.0; bundling OFL texts alongside offline font binaries if ever offline-packaged remains open)
 - [ ] The few move names that translate a source's technique renamed with each reworked boss
 - [x] Verify open-source branding and documentation for **11th hour** (`docs/AUDIO_AND_IP_AUDIT_REPORT.md`, `docs/RELEASE_CHECKLIST.md`, credits)
-- [ ] Sound files from a second-hand uploader replaced or traced (see the report)
-- [~] Licences on file for every shipped asset (music, sounds, font, libraries) and a credits screen (in-game `CREDITS` viewer in `SettingsPanel` + `docs/THIRD_PARTY_NOTICES.md` shipped; second-hand audio source trace still open)
+- [x] Sound files from a second-hand uploader replaced or traced (all 11 `MedicineStorm` clips replaced with 100% original in-repo DSP `.mp3` clips; `sampleFiles.js`, `assets/audio/CREDITS.md`, `src/game/credits.js`, `THIRD_PARTY_NOTICES.md` & `AUDIO_AND_IP_AUDIT_REPORT.md` updated)
+- [x] Licences on file for every shipped asset (music, sounds, font, libraries) and a credits screen (`CREDITS` viewer in `SettingsPanel` + `docs/THIRD_PARTY_NOTICES.md` + zero unverified uploaders remaining)
 
 ### S3 — Saves and settings that survive a wrapper
-- [x] One save module in front of `localStorage` (`src/game/save.js` `SaveStore`) unifying records, unlocks, cosmetics, bindings, touch layout, news seen state, telemetry, and `gcd.settings.v1` in a versioned format (`11th-hour.save` v1) with export, import, validation, and migration
-- [ ] Saves written to real files in the wrappers; Steam Cloud; iCloud / Google Play saves decided
-- [~] Settings menu: volume (`musicVol`, `sfxVol`, mute), quality (`AUTO / LOW / MEDIUM / HIGH`, `60 FPS CAP`), screen shake (`FULL / REDUCED / OFF`), flash strength (`FULL / REDUCED / OFF`), guard mode (`HOLD / TOGGLE`), subtitles (`OFF / ON`), keybinds shortcut, touch layout, credits viewer, and save backup/reset shipped (`src/ui/settingsPanel.js`)
+- [x] One save module in front of `localStorage` (`src/game/save.js` `SaveStore`) unifying records, unlocks, cosmetics, bindings, touch layout, news seen state, telemetry, progression, Open World progress, Remembrances, Talismans/Seals, Mastery, Cursed Oaths, Bestiary Codex, and `gcd.settings.v1` in a versioned format (`11th-hour.save` v1) with export, import, validation, and migration
+- [~] Saves written to real files in the wrappers (Electron `packaging/electron/preload.cjs` & `main.cjs` atomic `userData/11th-hour-save.json` IPC persistence + Capacitor `Preferences` sync & `hydrateFromWrapperSync()` shipped; Steam Cloud & iCloud / Google Play Cloud SDKs open)
+- [~] Settings menu: volume (`musicVol`, `sfxVol`, mute), intro theme switcher, quality (`AUTO / LOW / MEDIUM / HIGH`, `60 FPS CAP`), screen shake (`FULL / REDUCED / OFF`), flash strength (`FULL / REDUCED / OFF`), guard mode (`HOLD / TOGGLE`), subtitles (`OFF / ON`), VIEW toggles (`deathblowCam` orbit/classic, `lockOnRing`, `cinemaHud`), keybinds shortcut (PC/Controller), touch layout, credits viewer, and save backup/reset shipped (`src/ui/settingsPanel.js`, `src/game/prefs.js`)
 
 ### S4 — Desktop: Steam
 - [~] The wrapper chosen (`packaging/electron/main.cjs` Electron desktop scaffold & focus blur handler shipped; installer signing open)
@@ -1396,12 +1395,12 @@ map, the cost budget, `npm run perf`); its open items stay there. This list is o
 - [ ] Store page: capsule art, trailer, screenshots, a demo (the web build can stay the free demo)
 
 ### S5 — Mobile: App Store and Google Play
-- [~] A Capacitor wrapper (`packaging/capacitor/capacitor.config.json`), startup PC vs Mobile prompt (`src/core/device.js`), and Open World mobile touch rail (`.tc-ow-bar`); physical iOS/Android package build & store signing open
+- [~] A Capacitor wrapper (`packaging/capacitor/capacitor.config.json`), startup `PC` / `CONTROLLER` / `MOBILE` prompt (`src/core/device.js`), and Open World mobile touch rail (`.tc-ow-bar` + `[STANCE]` pill); physical iOS/Android package build & store signing open
       no text selection, safe areas for the notch and the home bar, landscape lock or both
       orientations decided); Apple rejects apps that feel like a wrapped website
 - [x] Pause and audio stop when the app goes to the background; resume without a reload (`visibilitychange` & `11h:pause-blur`)
 - [~] Bluetooth controllers on iOS / Android; haptics on hits, parries and perfect dodges (`wireDeviceHaptics` Web Vibration wired in `src/core/device.js`; physical iOS/Android hardware QA open)
-- [ ] Touch controls reviewed on small phones and tablets; the tutorial teaches touch
+- [~] Touch controls tutorial & small-screen review (first-run interactive `TOUCH CONTROLS GUIDE` onboarding overlay in `TouchControls.showTutorial` + `PauseMenu -> TOUCH GUIDE` replay shipped; physical tablet/small-phone hardware QA open)
 - [ ] Icons, splash screens, store listings, age ratings, privacy labels (telemetry declared or off)
 - [ ] The business model decided (paid once, or free with the full game as one purchase); the stores'
       purchase APIs only if the second
@@ -1431,7 +1430,7 @@ map, the cost budget, `npm run perf`); its open items stay there. This list is o
 
 ## M3 — World (v0.4)
 - [x] Zone streaming: contiguous `2400 × 1800 m` Open World across `62` spatial chunks, biome sky blending, and `WorldMapPanel` `[N]` map
-- [x] Data-driven zone layout (`openWorldLayout.js`, `ROAD_ASSET_TYPES` splines, `WorldCreator` project schema)
+- [x] Data-driven zone layout (`openWorldLayout.js`, `ROAD_ASSET_TYPES` splines, Wilderness Shrines of Trial, Rotating Bounty Contracts, Memory Echo Remnants, and Ancient Echo Wisps)
 - [x] NPCs, dialogue, quests; bonfire/shrine fast travel (`STORY_NPCS` + Hub NPCs, `NpcDialogPanel`, `OpenWorldQuests` Chapters I–XI + Side/Hidden Quests + 11/11 Epilogue + Ascension, 13 campfires + Waystones + 3D Realm Shrine)
 - [x] Day/night + weather (`OpenWorldWeatherController` Midnight/Dawn/Day/Dusk sky cycle + rain/snow/mist glyph particles + Story §47 World Events including `Red Eclipse`)
 
@@ -1439,6 +1438,13 @@ map, the cost budget, `npm run perf`); its open items stay there. This list is o
 - [x] Netcode prototype (`server/onlineServer.mjs` authoritative RFC-6455 WebSocket rooms + `CoopManager` + `RemotePlayerManager` ASCII hero rigs + BroadcastChannel & Sim-Allies)
 - [x] Party, chat panel (`LogPanel` `Party` channel + inline chat bar, `CoopPanel` modal, and dynamic party difficulty scaling across Boss & Open World enemies/rewards)
 - [~] Accounts, persistence (Wanderer name & server record persistence shipped; full account authentication open)
+
+## M5 — Buildcraft, Stances & Living Ecosystem (GOTY Expansion)
+- [x] **Blade Stances & Counter-Cut** (`src/entities/player/bladeStances.js`, `KeyB` / `LB+Y` / touch `STANCE`): mid-combat stance switching (`Still Ash`, `Pale Moon`, `Crimson Rift`), HUD stance pill, and post-deflect instant Counter-Cut riposte (`player:attack {quick:true}`) with sonic distortion pulse
+- [x] **Boss Remembrances & Relics** (`src/game/remembrances.js`, `src/game/talismans.js`, `src/ui/codexPanel.js`, `src/ui/talismansPanel.js`): Keeper Remembrance consumption vs unique Technique/Talisman transmutation, 4 Talisman slots, 6 Sacred Seals, Armor Set Resonance, and strictly Boss-Rush-isolated unified `buildModifiers.js` clamps
+- [x] **Weapon & Technique Mastery** (`src/game/mastery.js`): usage-driven XP & rank perks per weapon family and boss art (`player:masteryUp`)
+- [x] **Cursed Oaths & Bestiary Codex** (`src/game/oaths.js`, `src/game/codex.js`, `src/ui/oathsPanel.js`): 5 voluntary frontier Heat vows (`0..10`) recorded as non-voiding `Eligibility.recordMeta` record tags (`oathHeat`, `tags`), plus Bestiary knowledge tiers, move tells, and +4% DMG / +6% Poise Bane
+- [x] **Living Open World & Adaptive Soundscape** (`openWorldBounties.js`, `memoryEchoes.js`, `openWorldShrines.js`, biome-weighted weather & region/boss music overrides, 17 deterministic DSP SFX recipes)
 
 ## Tech debt / ideas
 - [x] Front-on reach: at ×1.25 the wyrm's chest sits above sword height, so only the overhead
@@ -1450,5 +1456,5 @@ map, the cost budget, `npm run perf`); its open items stay there. This list is o
       181 parts in 14 world draws and 1 shadow draw)
 - [ ] Fewer hero materials (18 world draws today), e.g. per-part parameters in a texture; grass is
       about 600k of the ~690k triangles a frame
-- [ ] Dissolve-aware shadow material for dying creatures
+- [x] Dissolve-aware shadow material for dying creatures (`uShadowDissolve` world cellular discard in `src/render/pipeline.js` `rigidShadowMat`, per-actor dissolve & `ShadowCache` invalidation tracking in `src/render/rigidBatch.js`, and dying membrane caster fade in `src/entities/dragon/dragon.js`)
 - [~] TypeScript or JSDoc types for the contracts once the API stabilises (JSDoc API types added across new core/net/world modules; legacy module sweep ongoing)

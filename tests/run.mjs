@@ -120,6 +120,7 @@ const TASKS = [
   ['waterSystem', ['tests/integration/waterSystem.mjs', '.'], {}, 3],
   // every boss against the combat standard's floors (ADR-combat-standard)
   ['standard', ['tests/integration/standard.mjs', '.'], {}, 3],
+  ['duelcontact', ['tests/integration/duelContact.mjs', '.'], {}, 32],
   ['autoq', ['tests/integration/autoq.mjs', '.', 'all'], {}, 1],
   ['bosshero', ['tests/integration/bosshero.mjs', '.'], {}, 3],
   ['bossstyle', ['tests/integration/bossStyleAudit.mjs', '.'], {}, 2],

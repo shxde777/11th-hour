@@ -128,6 +128,7 @@ const setVar = (node, name, v) => {
 
 export const PAD_POS = ['low', 'mid', 'high'];
 export const PAD_SIZE = ['s', 'm', 'l'];
+const TOUCH_TUTORIAL_KEY = 'gcd.touchTutorial.v1';
 export const PAD_LAYOUT = ['classic', 'split'];
 const PAD_KEY = 'gcd.touchPad';
 const LOCK_SVG = (open) =>
@@ -291,6 +292,7 @@ export class TouchControls {
     if (live !== this._shown) {
       this._shown = live;
       this.ui?.root.classList.toggle('off', !live);
+      if (live && this._shouldAutoTutorial()) this.showTutorial(true);
       if (!live) {
         this._releaseControls();
         if (this.editing) this.setEditing(false);
@@ -813,6 +815,42 @@ export class TouchControls {
         const ch = this.game?.hud?.charUi;
         ch?.toggle?.(!ch.on);
       });
+      addUtil('stance', 'STANCE', () => {
+        this.game?.player?.stances?.cycle?.(1);
+      });
+
+      // First-run Touch Controls Tutorial Overlay (Roadmap S5; non-blocking & dismissible)
+      const tut = el('div', 'tc-tut', null, root);
+      const th = el('div', 'tc-tut-head', null, tut);
+      el('span', 'tc-tut-title', 'TOUCH CONTROLS GUIDE', th);
+      const dismissBtn = el('button', 'tc-tut-close', 'GOT IT [×]', th);
+      dismissBtn.type = 'button';
+      dismissBtn.tabIndex = -1;
+      dismissBtn.dataset.tcTutorialClose = '1';
+      dismissBtn.addEventListener('pointerdown', (e) =>
+        this._guard('tutorialClose', () => {
+          e.preventDefault?.();
+          e.stopPropagation?.();
+          this.showTutorial(false, { persist: true });
+        }, e),
+      );
+      dismissBtn.addEventListener('click', (e) => {
+        e.preventDefault?.();
+        this.showTutorial(false, { persist: true });
+      });
+      const rows = [
+        ['LEFT THUMB', 'Move analog ring · Drag to outer rim to SPRINT'],
+        ['ATTACK / HEAVY', 'Tap ATTACK for combo · Hold HEAVY to cleave'],
+        ['BLOCK / PARRY', 'Hold BLOCK to guard · Tap on flash to PARRY'],
+        ['DODGE / SWIPE', 'Tap DODGE or flick right half of screen to evade'],
+        ['QUICK BAR & PINCH', 'Top pills: JUMP · SUB · USE · RIDE · MAP · RPG · Pinch to zoom'],
+      ];
+      for (const [k, v] of rows) {
+        const r = el('div', 'tc-tut-row', null, tut);
+        el('span', 'tc-tut-k', k, r);
+        el('span', 'tc-tut-v', v, r);
+      }
+      this.ui.tutorial = tut;
     } catch (err) {
       this._report('build', err);
       this.ui?.root?.remove?.();
@@ -1124,6 +1162,29 @@ export class TouchControls {
   }
 
   // ---------------------------------------------------------------- window pointers
+  _shouldAutoTutorial() {
+    if (this._tutDismissedSession) return false;
+    try {
+      const q = new URLSearchParams(String(globalThis.location?.search ?? ''));
+      if (q.get('tutorial') === '0') return false;
+      return globalThis.localStorage?.getItem?.(TOUCH_TUTORIAL_KEY) !== '1';
+    } catch {
+      return false;
+    }
+  }
+
+  /** Show or hide the touch controls tutorial card (optionally marking seen). */
+  showTutorial(on = true, { persist = false } = {}) {
+    const show = !!on;
+    if (!show) {
+      this._tutDismissedSession = true;
+      if (persist) {
+        try { globalThis.localStorage?.setItem?.(TOUCH_TUTORIAL_KEY, '1'); } catch { /* ignore */ }
+      }
+    }
+    this.ui?.tutorial?.classList?.toggle?.('on', show);
+  }
+
   /** Controls accept presses: active, landscape, in play, not hidden by the model viewer. */
   _live() {
     return this.active && this._shown === true;

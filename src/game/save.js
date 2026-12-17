@@ -20,6 +20,12 @@ export const SAVE_KEYS = Object.freeze({
   whatsNew: 'gcd.whatsnew.seen',
   telemetry: 'gcd.telemetry.v1',
   progression: 'gcd.progression.v1',
+  openworld: 'gcd.openworld.v1',
+  remembrances: 'gcd.remembrances.v1',
+  talismans: 'gcd.talismans.v1',
+  mastery: 'gcd.mastery.v1',
+  oaths: 'gcd.oaths.v1',
+  codex: 'gcd.codex.v1',
 });
 
 export const SHAKE_PRESETS = Object.freeze([
@@ -63,6 +69,7 @@ export function defaultSettings() {
     qualityPicked: false,
     autoQuality: !!(CONFIG.autoQuality?.on ?? true),
     fpsCap: null,
+    ecoMode: false,
     muted: false,
     musicVol: 1,
     sfxVol: 1,
@@ -85,6 +92,7 @@ export function sanitizeSettings(raw, base = defaultSettings()) {
     : d.quality;
 
   const fpsCap = raw.fpsCap === true || raw.fpsCap === false || raw.fpsCap === null ? raw.fpsCap : d.fpsCap;
+  const ecoMode = typeof raw.ecoMode === 'boolean' ? raw.ecoMode : d.ecoMode;
 
   const musicRaw = raw.musicVol !== undefined ? raw.musicVol : raw.volumeMusic;
   const sfxRaw = raw.sfxVol !== undefined ? raw.sfxVol : raw.volumeSfx;
@@ -101,6 +109,7 @@ export function sanitizeSettings(raw, base = defaultSettings()) {
     qualityPicked: typeof raw.qualityPicked === 'boolean' ? raw.qualityPicked : d.qualityPicked,
     autoQuality: typeof raw.autoQuality === 'boolean' ? raw.autoQuality : d.autoQuality,
     fpsCap,
+    ecoMode,
     muted: typeof raw.muted === 'boolean' ? raw.muted : d.muted,
     musicVol: clampRange(musicRaw, 0, 2, d.musicVol),
     sfxVol: clamp01(sfxRaw, d.sfxVol),
@@ -142,11 +151,101 @@ export function resolveBootSettings(save, search = '') {
   return base;
 }
 
+export const WRAPPER_EXTRA_KEYS = Object.freeze([
+  '11th-hour.openworld.v1',
+  '11th-hour.deviceChoice.v1',
+  'gcd.prefs.v1',
+  'gcd.touchTutorial.v1',
+]);
+
 export class SaveStore {
   /** storage: a localStorage-like object, or null (tests/private mode: safe in-memory fallback). */
-  constructor(storage = globalThis.localStorage ?? null) {
+  constructor(storage = globalThis.localStorage ?? null, native = null) {
     this.storage = storage;
+    this.native = native;
     this._memSettings = null;
+  }
+
+  _nativeBridge() {
+    if (this.native !== undefined && this.native !== null) return this.native;
+    return globalThis.__11hNativeSave ?? null;
+  }
+
+  /** Synchronously hydrate storage from Electron preload native save file if storage has no records/settings yet. */
+  hydrateFromWrapperSync() {
+    if (!this.storage) return { hydrated: false, keys: [] };
+    const restored = [];
+    // Fallback migration cleanup for legacy Open World key -> gcd.openworld.v1
+    try {
+      const legacyOw = this.storage.getItem?.('11th-hour.openworld.v1');
+      if (legacyOw != null) {
+        if (this.storage.getItem?.(SAVE_KEYS.openworld) == null) {
+          this.storage.setItem?.(SAVE_KEYS.openworld, legacyOw);
+          restored.push(SAVE_KEYS.openworld);
+        }
+        this._removeRaw('11th-hour.openworld.v1');
+      }
+    } catch { /* ignore storage errors */ }
+
+    const nat = this._nativeBridge();
+    if (!nat || typeof nat.loadSync !== 'function') return { hydrated: restored.length > 0, keys: restored };
+    try {
+      const raw = nat.loadSync();
+      if (typeof raw !== 'string' || !raw) return { hydrated: restored.length > 0, keys: restored };
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || parsed.format !== SAVE_FORMAT) {
+        return { hydrated: restored.length > 0, keys: restored };
+      }
+      for (const [section, key] of Object.entries(SAVE_KEYS)) {
+        if (!Object.prototype.hasOwnProperty.call(parsed.data ?? {}, section)) continue;
+        if (this.storage.getItem?.(key) != null) continue;
+        this.storage.setItem?.(key, JSON.stringify(parsed.data[section]));
+        restored.push(key);
+      }
+      for (const k of WRAPPER_EXTRA_KEYS) {
+        if (!Object.prototype.hasOwnProperty.call(parsed.extra ?? {}, k)) continue;
+        const val = parsed.extra[k];
+        if (k === '11th-hour.openworld.v1') {
+          if (this.storage.getItem?.(SAVE_KEYS.openworld) == null) {
+            this.storage.setItem?.(SAVE_KEYS.openworld, typeof val === 'string' ? val : JSON.stringify(val));
+            restored.push(SAVE_KEYS.openworld);
+          }
+          this._removeRaw(k);
+          continue;
+        }
+        if (this.storage.getItem?.(k) != null) continue;
+        this.storage.setItem?.(k, typeof val === 'string' ? val : JSON.stringify(val));
+        restored.push(k);
+      }
+      return { hydrated: restored.length > 0, keys: restored };
+    } catch {
+      return { hydrated: restored.length > 0, keys: restored };
+    }
+  }
+
+  /** Persist full game save envelope to Electron native userData file or Capacitor Preferences when running inside a wrapper. */
+  syncWrapper() {
+    const payload = this.exportSave();
+    const extra = {};
+    for (const k of WRAPPER_EXTRA_KEYS) {
+      try {
+        const raw = this.storage?.getItem?.(k);
+        if (typeof raw === 'string' && raw.length) {
+          try { extra[k] = JSON.parse(raw); } catch { extra[k] = raw; }
+        }
+      } catch { /* ignore */ }
+    }
+    if (Object.keys(extra).length) payload.extra = extra;
+    const json = JSON.stringify(payload);
+    const nat = this._nativeBridge();
+    if (nat && typeof nat.save === 'function') {
+      try { nat.save(json); return true; } catch { /* ignore */ }
+    }
+    const capPrefs = globalThis.Capacitor?.Plugins?.Preferences;
+    if (capPrefs && typeof capPrefs.set === 'function') {
+      try { capPrefs.set({ key: SAVE_FORMAT, value: json })?.catch?.(() => {}); return true; } catch { /* ignore */ }
+    }
+    return false;
   }
 
   _readEntry(key) {
@@ -222,6 +321,7 @@ export class SaveStore {
     );
     this._memSettings = merged;
     const ok = this._writeRaw(SETTINGS_KEY, merged);
+    if (ok) this.syncWrapper();
     return { ok, settings: { ...merged } };
   }
 
@@ -287,6 +387,15 @@ export class SaveStore {
       }
       staged.push([section, key, section === 'settings' ? sanitizeSettings(val) : val]);
     }
+    if (
+      !Object.prototype.hasOwnProperty.call(obj.data, 'openworld') &&
+      obj.extra &&
+      typeof obj.extra['11th-hour.openworld.v1'] === 'object' &&
+      obj.extra['11th-hour.openworld.v1'] !== null &&
+      !Array.isArray(obj.extra['11th-hour.openworld.v1'])
+    ) {
+      staged.push(['openworld', SAVE_KEYS.openworld, obj.extra['11th-hour.openworld.v1']]);
+    }
 
     const written = [];
     let allOk = true;
@@ -295,6 +404,7 @@ export class SaveStore {
       if (this._writeRaw(key, val)) written.push(section);
       else allOk = false;
     }
+    if (written.length) this.syncWrapper();
     return {
       ok: allOk,
       reason: allOk ? null : 'storage-error',
@@ -317,6 +427,14 @@ export class SaveStore {
     for (const [section, key] of Object.entries(SAVE_KEYS)) {
       this._removeRaw(key);
       cleared.push(section);
+    }
+    for (const extraKey of WRAPPER_EXTRA_KEYS) {
+      this._removeRaw(extraKey);
+      cleared.push(extraKey);
+    }
+    const nat = this._nativeBridge();
+    if (nat && typeof nat.clear === 'function') {
+      try { nat.clear(); } catch { /* ignore */ }
     }
     return { ok: true, cleared };
   }

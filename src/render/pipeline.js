@@ -243,24 +243,44 @@ export class Pipeline {
     this.shadowCam = new THREE.OrthographicCamera(-E, E, E, -E, 1, 320);
     this.shadowCam.layers.set(LAYER_CASTER);
     this.shadowMat = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
-    // rigid batches (rigidBatch.js): the same depth, each vertex placed by its bone's matrix
+    // rigid batches (rigidBatch.js): the same depth, dissolve-aware for dying creatures & Ghostep
     this.rigid = rigidBones(U);
     this.rigidShadowMat = new THREE.ShaderMaterial({
-      uniforms: { uBoneTex: U.uBoneTex },
+      uniforms: {
+        uBoneTex: U.uBoneTex,
+        uShadowDissolve: { value: 0 },
+      },
       vertexShader: /* glsl */ `
         ${RIGID_VERT_GLSL}
+        varying vec3 vShadowWorld;
         void main() {
-          gl_Position = projectionMatrix * viewMatrix * (rigidMatrix() * vec4(position, 1.0));
+          vec4 wp = rigidMatrix() * vec4(position, 1.0);
+          vShadowWorld = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
         }
       `,
       fragmentShader: /* glsl */ `
+        uniform float uShadowDissolve;
+        varying vec3 vShadowWorld;
+        float shadowDissolveHash(vec3 p) {
+          vec3 c = floor(p * 7.5);
+          return fract(sin(dot(c, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+        }
         void main() {
+          if (uShadowDissolve > 0.0 && shadowDissolveHash(vShadowWorld) < uShadowDissolve) discard;
           gl_FragColor = vec4(1.0); // only the depth texture is read
         }
       `,
       side: THREE.DoubleSide,
     });
     this.rigidShadowMat.index0AttributeName = 'position';
+    this.rigidShadowMat.onBeforeRender = (_r, _s, _c, _g, obj) => {
+      const dis = obj?.userData?.shadowDissolve ?? 0;
+      if (this.rigidShadowMat.uniforms.uShadowDissolve.value !== dis) {
+        this.rigidShadowMat.uniforms.uShadowDissolve.value = dis;
+        this.rigidShadowMat.uniformsNeedUpdate = true;
+      }
+    };
     this.shadowBias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
     U.uShadowMap.value = this.shadowRT.depthTexture;
     this.shadowCenter = new THREE.Vector3();
@@ -2383,7 +2403,7 @@ export class Pipeline {
     // a kit's letterBold: that many steps bolder on any frame (bigger letters hide the model's facets)
     const bold = this.bossLetterBold | 0;
     const ci = HERO_CELLS.indexOf(cell);
-    if (bold && ci >= 0) cell = HERO_CELLS[Math.min(HERO_CELLS.length - 1, ci + bold)];
+    if (bold && ci >= 0) cell = HERO_CELLS[Math.max(0, Math.min(HERO_CELLS.length - 1, ci + bold))];
     let art = this._selfArt.get(cell);
     if (!art) this._selfArt.set(cell, (art = createPixelArtAtlas(cell / 4)));
     const px = Math.max(1, Math.round(cell / 4 - (CONFIG.render.heroLetters?.thin ?? 0.01)));

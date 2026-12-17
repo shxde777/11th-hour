@@ -4,7 +4,7 @@ import { DIM } from './heroDims.js';
 import { solveTwoBone } from './anim.js';
 import * as GCD1 from './tripoParts.js';
 import { TRIPO_MODEL, TRIPO_MODEL_PARTS } from './tripoModel.js';
-import { tripoCharge, tripoChargeFlat, tripoGuard, tripoRunSword } from './tripoPose.js';
+import { diagRun, guardCharge, runSwing, tripoCharge, tripoChargeFlat, tripoGuard, tripoRunSword } from './tripoPose.js';
 
 // the clips of the model worn: gcd.glb's, or another's (`?tripoModel=`, tripoModel.js)
 const { TRIPO_CLIPS, TRIPO_CLIP_JOINTS } = TRIPO_MODEL_PARTS ?? GCD1;
@@ -70,8 +70,13 @@ function decode(C) {
 }
 
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _v = new THREE.Vector3(), _h = new THREE.Vector3(), _h2 = new THREE.Vector3();
-const _qm = new THREE.Quaternion(), _qc = new THREE.Quaternion();
+const _qm = new THREE.Quaternion(), _qc = new THREE.Quaternion(), _qd = new THREE.Quaternion(), _yUp = new THREE.Vector3(0, 1, 0);
 const DEG = Math.PI / 180;
+const _xAx = new THREE.Vector3(1, 0, 0);
+const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const FP_RATE = 1.5; // 1/s: the forearm's running mean pitch (`?runSwing=b`) follows his stride's
+/** A joint's turn mirrored left for right (x → -x): the arms' joints rest unturned, mirror images of each other. */
+const mirrorQ = (q) => q.set(q.x, -q.y, -q.z, q.w);
 /** The mean of unit quaternions (each flipped to the first's hemisphere; fine for a clip's one joint). */
 function meanQ(qs) {
   const m = new THREE.Quaternion(0, 0, 0, 0), a = qs[0];
@@ -107,6 +112,41 @@ export class TripoClip {
     this.rs = tripoRunSword(rig);
     if (this.rs && !this.rs.game) this.armMean = [this.walk, this.run].map((C) => this.iArm.map((j) => meanQ(C.frames.map((f) => f.q[j]))));
     this.legJ = TRIPO_CLIP_JOINTS.map((j) => /^(thigh|shin|foot)/.test(j));
+    this.dr = diagRun(rig);
+    this.dth = 0; // (the diagonal's turn, eased: `?diagRun`)
+    this.sw = this.rs && !this.rs.game ? runSwing(rig) : null; // (`?runSwing=a|b`: the arm's swing along his side)
+    if (this.sw?.mirror) {
+      // (`b`: the free arm's joints, and each clip's mean of them mirrored onto the sword side)
+      this.iArmL = [TRIPO_CLIP_JOINTS.indexOf('upperL'), TRIPO_CLIP_JOINTS.indexOf('foreL')];
+      this.armMeanL = [this.walk, this.run].map((C) => this.iArmL.map((j) => mirrorQ(meanQ(C.frames.map((f) => f.q[j])))));
+    }
+    this.pitch = [0, 0]; // (the upper arm's and the forearm's swing round their side-to-side axis, rad, this frame)
+  }
+
+  /** THE DIAGONAL RUN (`?diagRun=a|b`, ADR-diag-run, tripoPose.js DIAG_RUN): the clip runs forward along his facing; when
+   *  he goes off it (θ, the way he moves against his heading, up to DR.max), the hips (and the legs on them) turn by θ so
+   *  the stride runs along the ground he covers, the body by DR.body of it, the chest back toward the aim by DR.chest and
+   *  the head by DR.head (both all the way in the fight stance). θ eases at DR.rate; all of it weighted by the clip's w.
+   *  Joint space, after the clip's pose, before the sword is set on the forearm; allocates nothing. */
+  _diag(anim, pl, dt, w, want, DR) {
+    const r = this.rig, vx = pl?.vel?.x || 0, vz = pl?.vel?.z || 0, sp = Math.hypot(vx, vz);
+    let th = 0;
+    if (want > 0 && sp > 0.5) {
+      th = Math.atan2(vx, vz) - (pl.yaw || 0);
+      th = Math.atan2(Math.sin(th), Math.cos(th));
+      th = Math.max(-DR.max, Math.min(DR.max, th));
+    }
+    this.dth += (th - this.dth) * Math.min(1, dt * DR.rate);
+    if (!Number.isFinite(this.dth)) this.dth = 0;
+    const t = this.dth * w;
+    if (Math.abs(t) < 1e-4) return;
+    const f = Math.min(1, Math.max(0, anim.fightW || 0));
+    const B = DR.body * (1 - f), C = DR.chest + (1 - DR.chest) * f, H = DR.head + (1 - DR.head) * f;
+    const turn = (o, a) => o.quaternion.premultiply(_qd.setFromAxisAngle(_yUp, a));
+    if (B) turn(r.body, t * B);
+    turn(r.pelvis, t * (1 - B));
+    turn(r.spine, -t * C);
+    turn(r.head, t * (C - H));
   }
 
   /** The stick let go: the game's foot planner takes the feet where the clip has them (its own were planted elsewhere,
@@ -130,6 +170,12 @@ export class TripoClip {
         f.cx = f.cz = f.cyaw = 0;
       }
     }
+  }
+
+  /** One joint of the clip at phase u into out. */
+  _sampleJ(C, u, j, out) {
+    const x = (((u % 1) + 1) % 1) * C.n, f0 = Math.floor(x) % C.n, f1 = (f0 + 1) % C.n;
+    return out.slerpQuaternions(C.frames[f0].q[j], C.frames[f1].q[j], x - Math.floor(x));
   }
 
   /** The clip's pose at phase u into qs[] and hip. */
@@ -158,6 +204,7 @@ export class TripoClip {
     if (!handNow) this.w += (want - this.w) * Math.min(1, dt / (stopOn && want < this.w ? FADE_STOP : FADE));
     if (this.w < 0.002) {
       this.w = 0;
+      this.dth = 0;
       anim.tripoArmW = 0;
       anim.tripoRunW = 0;
       return;
@@ -211,9 +258,64 @@ export class TripoClip {
         if (RS.game) continue; // (`b`: the game's own sword arm, ?runSword's carry)
         // (`a`: the clip's swing kept RS.swing of the way out from its own mean)
         _qm.copy(this.armMean[0][ai]).slerp(this.armMean[1][ai], k);
-        _qa.copy(_qm.slerp(_qa, RS.swing));
+        const SW = this.sw;
+        if (SW?.mirror) {
+          // (`?runSwing=b`, tripoPose.js RUN_SWING: the sword arm moves as the free arm does, mirrored, SW.shift of the
+          // clip's cycle on (each clip cycle holds two strides: a quarter is the other arm's beat); of its swing about its
+          // mean SW.side of the turn across him kept and SW.arm of all of it)
+          const jl = this.iArmL[ai];
+          this._sampleJ(W, this.u + SW.shift, jl, _qd);
+          this._sampleJ(R, this.u + SW.shift, jl, _qc);
+          _qd.slerp(_qc, k);
+          mirrorQ(_qd);
+          _qm.copy(this.armMeanL[0][ai]).slerp(this.armMeanL[1][ai], k);
+          _qd.multiply(_qc.copy(_qm).invert()); // (the swing, in the parent's frame)
+          if (_qd.w < 0) _qd.set(-_qd.x, -_qd.y, -_qd.z, -_qd.w);
+          let ang = 2 * Math.atan2(_qd.x, _qd.w);
+          if (!Number.isFinite(ang)) ang = 0;
+          if (ai === 0) this.pitch[0] = ang;
+          _qc.setFromAxisAngle(_xAx, ang); // (the turn fore and aft, round the side-to-side axis)
+          _qd.multiply(_qb.copy(_qc).invert()); // (the rest: across him)
+          if (_qd.w < 0) _qd.set(-_qd.x, -_qd.y, -_qd.z, -_qd.w);
+          const amp = ai ? SW.fore : SW.arm; // (the elbow's bend scaled apart: the wrist must hold the blade on the forearm)
+          _qa.identity().slerp(_qd, SW.side * amp).multiply(_qc.setFromAxisAngle(_xAx, ang * amp)).multiply(_qm);
+        } else if (SW) {
+          // (`?runSwing=a`, tripoPose.js RUN_SWING: of the swing only its turn round the joint's side-to-side axis (x),
+          // SW.arm of it, the joint held at its mean here and swung below, after the body, round HIS side-to-side axis:
+          // the clip's chest twists ±16° a stride, and a swing round the chest's axis went 23 cm across him with it; the
+          // model's elbow hinge is angled in, and its bend brought the hand 18 cm in to his middle as it came forward)
+          _qd.copy(_qa).multiply(_qc.copy(_qm).invert());
+          if (_qd.w < 0) _qd.set(-_qd.x, -_qd.y, -_qd.z, -_qd.w);
+          const ang = 2 * Math.atan2(_qd.x, _qd.w);
+          this.pitch[ai] = Number.isFinite(ang) ? ang : 0;
+          _qa.copy(_qm);
+        } else _qa.copy(_qm.slerp(_qa, RS.swing));
       }
       this.joints[j].quaternion.slerp(_qa, this.legJ[j] ? w : wu);
+    }
+    // (`?diagRun=a|b`, tripoPose.js DIAG_RUN: on a diagonal the hips and legs run along the way he goes)
+    const DR = this.dr;
+    if (DR) this._diag(anim, pl, dt, w, want, DR);
+    // (`?runSwing=a`: the upper arm, then the forearm, swung round his body's side-to-side axis as each joint's parent
+    // sees it: the hand goes front and back along his side)
+    // (and first the upper arm turned back by SW.steady of the chest's twist on his hips: the clip's chest turns ±16° a
+    // stride, and the arm hanging from it swung its forearm 12 cm across him with it)
+    // (`b`: the free arm's motion is set in the joints above; no swing here)
+    if (this.sw && !this.sw.mirror && wu > 0.002) {
+      r.body.getWorldQuaternion(_qc);
+      for (let i = 0; i < 2; i++) {
+        const J = i ? r.arms.R.fore : r.arms.R.upper;
+        J.parent.updateWorldMatrix(true, false);
+        J.parent.getWorldQuaternion(_qd).invert();
+        if (i === 0 && this.sw.steady) {
+          _qb.copy(_qd).invert().premultiply(_qm.copy(_qc).invert()); // (the chest in his body's frame)
+          const yaw = 2 * Math.atan2(_qb.y, _qb.w);
+          _v.set(0, 1, 0).applyQuaternion(_qc).applyQuaternion(_qd);
+          if (Number.isFinite(yaw + _v.x + _v.y + _v.z)) J.quaternion.premultiply(_qm.setFromAxisAngle(_v.normalize(), Math.atan2(Math.sin(yaw), Math.cos(yaw)) * this.sw.steady * wu));
+        }
+        _v.copy(_xAx).applyQuaternion(_qc).applyQuaternion(_qd);
+        if (Number.isFinite(_v.x + _v.y + _v.z)) J.quaternion.premultiply(_qd.setFromAxisAngle(_v.normalize(), this.pitch[i] * this.sw.arm * wu));
+      }
     }
     // the outfit's joints that follow the arms and thighs (a cape's sides, skirt panels: `?tripoFix=1`) follow the clip's
     anim._outfitFollows?.(r);
@@ -227,9 +329,23 @@ export class TripoClip {
     _qb.copy(this.qa[this.iSword]).slerp(this.qb[this.iSword], k);
     if (RS && !RS.game) {
       // (`a`: the blade turned to the carry, body axes; TripoGrip's rest hand bends the wrist toward it, RS.bend)
-      const az = RS.carry[0] * DEG, el = RS.carry[1] * DEG;
+      // (`?runSwing=a`: the carry pitched with the upper arm's swing; `b`: with the forearm's, SW.pitch of its swing
+      // about its running mean (a wrist holds a blade only so far off its forearm); held SW.hold of the way)
+      const SW = this.sw;
+      let lean = SW ? -this.pitch[0] * SW.arm * SW.pitch : 0;
+      if (SW?.mirror) {
+        r.arms.R.fore.getWorldQuaternion(_qd);
+        r.body.getWorldQuaternion(_qc).invert();
+        _v.set(0, -1, 0).applyQuaternion(_qd).applyQuaternion(_qc);
+        const fp = Math.atan2(_v.z, -_v.y);
+        if (Number.isFinite(fp)) {
+          this.fpMean = this.fpMean == null || this.w < 0.05 ? fp : this.fpMean + wrapA(fp - this.fpMean) * Math.min(1, dt * FP_RATE);
+          lean = Math.max(-SW.low * DEG - RS.carry[1] * DEG, wrapA(fp - this.fpMean) * SW.pitch);
+        } else lean = 0;
+      }
+      const az = RS.carry[0] * DEG, el = RS.carry[1] * DEG + lean + (SW?.lift ?? 0) * DEG; // (SW.lift: deg, the carry raised)
       _qc.setFromUnitVectors(_v.set(0, 0, 1).applyQuaternion(_qb), _h2.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)));
-      _qb.premultiply(_qm.identity().slerp(_qc, RS.hold));
+      _qb.premultiply(_qm.identity().slerp(_qc, SW ? SW.hold : RS.hold));
     }
     if (!RS?.game) {
       r.arms.R.fore.localToWorld(_v.set(0, -DIM.foreArm, 0));
@@ -270,7 +386,7 @@ const gripRollOn = !TRIPO_MODEL && (() => {
 })();
 /** For a rig wearing the Tripo sleeves, the grip's turn (`gripRoll`), else 0: gear/tripo.js turns the fist by it. */
 export const tripoGripRoll = () => (gripRollOn ? GRIP_ROLL : 0);
-const _qr = new THREE.Quaternion(), _zAxis = new THREE.Vector3(0, 0, 1), _gs = new THREE.Vector3();
+const _qr = new THREE.Quaternion(), _zAxis = new THREE.Vector3(0, 0, 1), _gs = new THREE.Vector3(), _gzV = new THREE.Vector3(), _qI = new THREE.Quaternion();
 // THE GUARD'S HAND ON ITS FOREARM (ADR-tripo-guard-run, round 7; `?tripoGuardHand=0` the guard's hand before). The owner,
 // 2026-12-07: "the right hand looks all messed up on the guard". The guard (`block`) holds the cutting grip, and the pose
 // brings the forearm in along the grip from the pommel's side, on the far side of it from the glove's wrist: measured
@@ -325,8 +441,46 @@ const ELBOW_HIGH = 0.25; // m: hands this far above the shoulder (overhead) may 
 // the charge's elbow pole leant out to the sword arm's side (chest space, a share of the unit pole; `?tripoChargeArm`): over
 // the charge-up the elbow keeps 24 cm or more out from his middle (none: 4 cm), its worst jolt 4.3 cm/frame² (8.8); 2: 28 cm, 5.4
 const CHARGE_ELBOW_OUT = 1;
+// (the cleave's share: the whole push bent the wrist 64 - 84 degrees off the forearm through the cut, a wrist no hand has; none
+// left the elbow at his middle, though 20 cm in front of his chest, as a diagonal cut carries it)
+const CLEAVE_ELBOW_OUT = 0.6;
+// (and through the cleave that follows (ADR-cleave-hold; the owner, 2026-12-07: "during the swing the right arm detaches"): the
+// diagonal cut to his left brought the sword elbow in to 1 - 9 cm right of his chest's middle, the upper arm through his
+// chest; `?cleaveElbow=0` as before)
+const CLEAVE_ELBOW = (() => {
+  try {
+    return !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('cleaveElbow') === '0');
+  } catch {
+    return true;
+  }
+})();
+const ELBOW_SPRING = Object.freeze({ hold: 14, cut: 30 }); // rad/s: the elbow's pole spring (ELBOW_EASE), holds and cuts
+const ELBOW_IN = 0.12; // s: the solver eased onto the arm (ELBOW_EASE)
+const ELBOW_EASE = (() => {
+  try {
+    return !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('elbowEase') === '0');
+  } catch {
+    return true;
+  }
+})();
 const ELBOW_RATE = 14; // rad/s: the most the elbow swings round the shoulder → wrist line (anim.js ELBOW_RATE)
 const TWIST_MAX = 1.6; // rad: the most the forearm turns round its own line
+// THE FOREARM'S TWIST, CONTINUOUS (`?foreTwist=a`, ADR-fore-twist; the owner's plan 2026-12-10, step 2: the arm fixed once in
+// shared code). The solvers below take the forearm's turn round its own line as "what is left between it and the hand", the
+// short way round, then cap it at TWIST_MAX. Measured on the game's hero (moveChecks, 2026-12-10): in the light combo the
+// turn it asks for is past the cap on 107 of 192 frames, and where it passes half a turn the short way changes side: the
+// forearm flipped +92° to -92° and back within three frames of the first cut (177° a frame) and the elbow jumped 17 then 27
+// cm. With `a` the turn is picked among the three ways round (-1, 0, +1 whole turns) by what the hand is left to bend
+// after the cap, a change of side costing `hyst` more, and it turns from last frame's at most
+// `rate` rad/s. Default off.
+export const TRIPO_FORE_TWIST = Object.freeze({ rate: 25, hyst: 0.8 });
+const FORE_TWIST = (() => {
+  try {
+    return typeof location !== 'undefined' && new URLSearchParams(location.search).get('foreTwist') === 'a' ? TRIPO_FORE_TWIST : null;
+  } catch {
+    return null;
+  }
+})();
 const CHARGE_ELBOW_FADE = 0.15; // s: the solver off into the charge, back on after it (`?tripoCharge=c|d`)
 const _eD0i = new THREE.Quaternion(...TRIPO_WRIST).normalize().invert();
 const _eW = new THREE.Vector3(), _eS = new THREE.Vector3(), _eT = new THREE.Vector3(), _eP = new THREE.Vector3(), _eC = new THREE.Vector3(), _eE = new THREE.Vector3();
@@ -355,6 +509,34 @@ const restOn = (() => {
 // between two near-equal turns)
 const REST_TWIST = Object.freeze({ n: 24, keep: 0.02 });
 const REST_RATE = 10; // rad/s: the most the forearm's turn changes
+// THE REST TWIST HELD THROUGH THE IDLES (`?restTwist=0` as before; ADR-rest-twist-idle). The owner, 2026-12-10: "while idle,
+// gcd's sword movement twirls randomly ... throughout the different idle animations". Measured standing 240 s through the
+// idles (the rendered sword, a frame at a time): the shoulder carry rolled the sword round its own line up to 51° a frame
+// for 150 frames, the figure-eight 72°, the toss 17°, the put-away 12° (with `?tripoRest=0`, the pose's own sword: 7, 13, 3,
+// 5). Two causes in _restHand: (1) its turn was kept relative to the forearm the elbow solver had just set, and that
+// solver's own turn flips across ±TWIST_MAX the short way round (+92° to -92° in a frame, ADR-fore-twist): the rest turn
+// kept its value and the sword flipped with the forearm, 133° in one frame; (2) when the pose's blade comes near the
+// forearm's own line (the blade onto the shoulder, over the head, the eight's loops) every turn of the forearm lays the
+// blade about as well, the best turn runs round the arm as fast as REST_RATE lets it, and the sword rolls round with it.
+// So: (1) a flip of the solver's turn (`flip` rad or more from last frame's, in one frame) is taken back by the rest's, the
+// forearm's whole turn kept; a smooth turn of the solver's own is the hand following the pose and is kept (taken back too,
+// at the toss's catch opening out, 66° over four frames, it swung the blade 27° a frame); (2) the rest turn moves only as
+// fast as turning the forearm still matters for where the blade lies: REST_RATE times a share of the candidates' spread
+// (max - min of the 24 scores), none below `c0`, all of it from `c1`. The same 240 s with both: the blade's worst step
+// 139° → 25° a frame (frames over 25°: 23 → 0, over 15°: 84 → 35), the eight's roll 72° → 7°, the shoulder carry's 51° →
+// 17° (its swing up is the arm's own turn, the solver following the pose's hand: as fast with the rest turn's rate at 4).
+// Tried and dropped: letting the blade go to the pose's where the rest hand cannot reach it (60° and more off: the shoulder,
+// the eight, the put-away), as into a cut: the two swords are up to half a turn apart round the blade, so the fade between
+// them is itself a twirl (salute, perch and eight 15 - 21° a frame), and a slerp across half a turn changes side (77° in a
+// frame); a wrist bent further toward the pose's blade: no better (the roll is round the blade, which a bend does not touch).
+export const REST_TWIST_HOLD = Object.freeze({ c0: 0.6, c1: 1.2, flip: Math.PI / 2 });
+const REST_HOLD = (() => {
+  try {
+    return typeof location !== 'undefined' && new URLSearchParams(location.search).get('restTwist') === '0' ? null : REST_TWIST_HOLD;
+  } catch {
+    return REST_TWIST_HOLD;
+  }
+})();
 // (the owner, 2026-12-06, of the first try, REST_BEND 0.4 and no drop: "something about it doesn't look like the hand
 // is holding the sword correctly. like i'm not seeing the bottom tip of the sword. it looks like the sword is the hand".
 // The wrist bent 0.4 toward the pose's blade brought the blade within 39° of the forearm's line, and the hilt's end (21 cm
@@ -370,6 +552,180 @@ const REST_STRAIGHT = 0.2; // rad: the least bend the elbow keeps
 const _rH = new THREE.Quaternion(...TRIPO_WRIST).normalize().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -GRIP_ROLL));
 const _rS = new THREE.Quaternion(), _rF = new THREE.Quaternion(), _rQ = new THREE.Quaternion();
 const _rB = new THREE.Vector3(), _rT = new THREE.Vector3(), _rP = new THREE.Vector3(), _rP0 = new THREE.Vector3();
+// THE WRIST ROLL (ADR-tripo-wrist-roll; the owner, 2026-12-07, of the heavy: "the right arm looks like its detaching/floating and
+// empty spots/clips ... during the heavy attack animation transition"). The pose keys the blade and the hand's frame, and the
+// elbow solver brings the forearm to the wrist, but not the hand's turn round the grip: at the charge-up and at the cleave the
+// glove's cuff faced 80 - 159 degrees away from the forearm (a hand with the arm behind it: a 9 - 16 cm gap from the cuff to the
+// sleeve, measured by tests/integration/tripohands.mjs `gap`). A hand rolls on a grip: the sword glove turns round the grip's
+// line (its mesh, with its wrist anchor) by what the elbow's side asks beyond `dead`, at most `rate` rad/s, and the arm is solved
+// to that wrist again. The blade, the joint and every hit stay where the pose keys them. `?gloveRoll=0`: no roll.
+export const TRIPO_WRIST_ROLL = Object.freeze({ dead: 0.6, rate: 90, max: 2.8 });
+const wristRollOn = (() => {
+  try {
+    return !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('gloveRoll') === '0');
+  } catch {
+    return true;
+  }
+})();
+// THE SLEEVE'S TWIST (ADR-cleave-hold; the owner, 2026-12-07: "the right arm transition from neutral to charge heavy still has
+// moments where the right top arm shoulder already looks like its detaching/clipping from the body"). The upper arm is one rigid
+// piece; the elbow's bend plane turned it up to 95 - 123 degrees round its own line in the charge-up, and its shoulder cap,
+// cut for the arm at rest, turned out from under the cloak. Its meshes are turned back `k` of the twist beyond `dead` (rad),
+// as a twist bone shares a twist down the arm. `?armTwist=0`: as before.
+// THE HANDS IN FRONT OF HIM (ADR-cleave-hold; the owner, 2026-12-08: "the left hand and arm clips into the body during the
+// transition to charge heavy"). The poses were made for costume 11's slimmer body; the Tripo cut is widened (torso 1.3 x 1.15)
+// and its cloak's front stands 15 cm before the chest's line at the waist. In the heavy's charge-up the grip came to 15 cm and
+// the right glove (slid down the grip toward him) to 11 - 13: inside him, the left elbow folded back through his side to
+// reach it. Outside the cuts the sword is eased forward until both gloves clear an ellipse of his front (chest space: rx, rz
+// at the waist band y, plus `clear`, at most `max`, over `ease` s). `?handsOut=0`: as before.
+export const TRIPO_HANDS_OUT = Object.freeze({ rx: 0.2, rz: 0.16, y: [-0.42, 0.12], clear: 0.06, max: 0.14, ease: 0.06 });
+const HANDS_OUT = (() => {
+  try {
+    return !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('handsOut') === '0');
+  } catch {
+    return true;
+  }
+})();
+const _hoP = new THREE.Vector3(), _hoQ = new THREE.Quaternion(), _hoQ2 = new THREE.Quaternion();
+// THE LEFT ELBOW OUT OF HIS SIDE (the same note: "the left hand and arm clips into the body during the transition to charge
+// heavy"). Reaching the grip in front of his middle, the left elbow came to 15 - 24 cm out at his side and 1 - 5 cm behind his
+// chest's line: inside the widened torso. While it sits within `x` of his middle (fading over `band`) and behind `z`, the left
+// arm is solved again to the same wrist, its elbow's pole pushed `out` to his left and `fwd` forward (eased over `ease` s).
+// With `?handsOut=0`, off too.
+export const TRIPO_LEFT_ELBOW = Object.freeze({ x: 0.27, band: 0.06, z: 0.12, out: 1.2, fwd: 0.5, ease: 0.08 });
+const _leE = new THREE.Vector3(), _leT = new THREE.Vector3(), _leP = new THREE.Vector3(), _leQu = new THREE.Quaternion(), _leEnd = new THREE.Vector3();
+export const TRIPO_ARM_TWIST = Object.freeze({ k: 0.7, dead: 0.35 });
+const ARM_TWIST_ON = (() => {
+  try {
+    return !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('armTwist') === '0');
+  } catch {
+    return true;
+  }
+})();
+/** THE SOLES ON THE FLOOR (ADR-tripo-model-clean, round 3; the owner, 2026-12-08, of the boots after round 2: "fix the feet
+ *  clipping into the ground issue", and of the run and the lunge: "yes fix the boots"). Measured frame by frame, the boots'
+ *  lowest point against the floor: the stand, the guard and the charge on it (0 to -1 cm, gear/tripo.js BOOT_SOLE), but the
+ *  run -6.6 cm, the heavy's release -8.7, the light combo -8.2, the roll -7.5. Two causes: the model's own run clip
+ *  (TripoClip) brings the ankle down to 2.7 cm off the floor, where the game's legs keep it at DIM.ankle (7 cm); and in the
+ *  cuts and the roll the foot tips 50 - 67° with the shin (the pose's footFlat < 1), its toe or its heel through the floor.
+ *  So, last of the pose (after TripoClip and TripoGrip), each leg: an ankle under `ank` x DIM.ankle off the floor is lifted
+ *  to it, the leg re-solved (the knee bending on its own side, the foot keeping its turn in the world); then a boot whose
+ *  sole is still under the floor turns about its ankle, the least turn that brings its lowest point onto it (`passes`
+ *  times: the turn moves which point is lowest). The boot is read off its own meshes once (its farthest point in each of
+ *  `dirs` directions over the sphere: whichever end of it tips down is one of them; the lowest point of the flat sole
+ *  alone missed the toe's tip on the run's push-off, -6.6 cm). The floor is his root's height. `?soleFloor=0`: as
+ *  before. Measured after: every move's boots within 0.4 cm of the floor (stand, guard, charge, release, run, combo, roll). */
+export const TRIPO_SOLE_FLOOR = Object.freeze({ ank: 1, dirs: 96, passes: 3, eps: 0.001 });
+const soleFloorOn = (() => {
+  try {
+    return !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('soleFloor') === '0');
+  } catch {
+    return true;
+  }
+})();
+const _sfA = new THREE.Vector3(), _sfP = new THREE.Vector3(), _sfS = new THREE.Vector3(), _sfT = new THREE.Vector3(), _sfK = new THREE.Vector3(),
+  _sfE = new THREE.Vector3(), _sfU = new THREE.Vector3(), _sfQ = new THREE.Quaternion(), _sfQ2 = new THREE.Quaternion(), _sfQ3 = new THREE.Quaternion(),
+  _sfM = new THREE.Matrix4(), _sfR = new THREE.Vector3();
+export class TripoFeet {
+  static for(rig) {
+    return soleFloorOn && rig?.loadout?.legs === 'tripo.legs' ? new TripoFeet(rig) : null;
+  }
+  constructor(rig) {
+    this.rig = rig;
+    this.soles = ['R', 'L'].map((s) => this._sole(rig.legs[s].foot));
+  }
+  /** The boot's hull in the foot's space (x, y, z each): its farthest point in each of `dirs` directions spread over the
+   *  sphere (a tipped boot's lowest point is one of them: the heel's back, the toe's tip, an edge of the sole). */
+  _sole(foot) {
+    const N = TRIPO_SOLE_FLOOR.dirs, best = new Float32Array(N).fill(-Infinity), at = new Float32Array(N * 3), v = new THREE.Vector3(), M = new THREE.Matrix4();
+    const D = [];
+    for (let i = 0; i < N; i++) {
+      const y = 1 - (2 * (i + 0.5)) / N, rr = Math.sqrt(1 - y * y), a = i * Math.PI * (3 - Math.sqrt(5));
+      D.push([Math.cos(a) * rr, y, Math.sin(a) * rr]);
+    }
+    foot.updateWorldMatrix(true, true);
+    const inv = foot.matrixWorld.clone().invert();
+    foot.traverse((o) => {
+      if (!o.isMesh || o.userData.rigidBatch || !o.geometry?.attributes?.position) return;
+      M.multiplyMatrices(inv, o.matrixWorld);
+      const P = o.geometry.attributes.position;
+      for (let i = 0; i < P.count; i++) {
+        v.fromBufferAttribute(P, i).applyMatrix4(M);
+        for (let k = 0; k < N; k++) {
+          const d = v.x * D[k][0] + v.y * D[k][1] + v.z * D[k][2];
+          if (d > best[k]) (best[k] = d), (at[k * 3] = v.x), (at[k * 3 + 1] = v.y), (at[k * 3 + 2] = v.z);
+        }
+      }
+    });
+    // (each point once: many directions share one)
+    const seen = new Set(), out = [];
+    for (let k = 0; k < N; k++) {
+      if (!(best[k] > -Infinity)) continue;
+      const key = `${at[k * 3].toFixed(4)},${at[k * 3 + 1].toFixed(4)},${at[k * 3 + 2].toFixed(4)}`;
+      if (!seen.has(key)) seen.add(key), out.push(at[k * 3], at[k * 3 + 1], at[k * 3 + 2]);
+    }
+    return new Float32Array(out);
+  }
+  step() {
+    const r = this.rig, F = TRIPO_SOLE_FLOOR;
+    const g = _sfA.setFromMatrixPosition(r.root.matrixWorld).y;
+    for (let k = 0; k < 2; k++) {
+      const leg = r.legs[k ? 'L' : 'R'], sole = this.soles[k];
+      leg.thigh.updateWorldMatrix(true, true);
+      // 1. the ankle no lower than the game's own: the leg re-solved to the lifted ankle (pelvis space)
+      leg.foot.getWorldPosition(_sfE);
+      const need = g + DIM.ankle * F.ank - _sfE.y;
+      if (need > F.eps && Number.isFinite(need)) {
+        leg.foot.getWorldQuaternion(_sfQ3); // (the foot keeps its turn in the world)
+        _sfT.copy(_sfE);
+        _sfT.y += need;
+        r.pelvis.worldToLocal(_sfT);
+        leg.shin.getWorldPosition(_sfK);
+        r.pelvis.worldToLocal(_sfK).sub(leg.thigh.position);
+        _sfS.copy(leg.thigh.position);
+        const beta = solveTwoBone(_sfS, _sfT, _sfK, DIM.thigh, DIM.shin, -1, _sfQ, _sfP);
+        if (Number.isFinite(beta) && Number.isFinite(_sfQ.w)) {
+          leg.thigh.quaternion.copy(_sfQ);
+          leg.shin.rotation.set(beta, 0, 0);
+          leg.shin.updateWorldMatrix(true, false);
+          leg.foot.quaternion.copy(leg.shin.getWorldQuaternion(_sfQ2).invert().multiply(_sfQ3));
+          leg.thigh.updateWorldMatrix(false, true);
+        }
+      }
+      // 2. the sole no lower than the floor: the boot turned about its ankle
+      for (let pass = 0; pass < F.passes; pass++) {
+        leg.foot.updateWorldMatrix(false, false);
+        _sfM.copy(leg.foot.matrixWorld);
+        _sfE.setFromMatrixPosition(_sfM);
+        let lo = Infinity, li = -1;
+        for (let i = 0; i < sole.length; i += 3) {
+          if (!Number.isFinite(sole[i + 1])) continue;
+          const y = _sfP.set(sole[i], sole[i + 1], sole[i + 2]).applyMatrix4(_sfM).y;
+          if (y < lo) (lo = y), (li = i);
+        }
+        if (li < 0 || !(lo < g - F.eps)) break;
+        // the lowest point from the ankle, raised in its own upright plane to the floor's height
+        _sfP.set(sole[li], sole[li + 1], sole[li + 2]).applyMatrix4(_sfM).sub(_sfE);
+        const L = _sfP.length(), h = Math.hypot(_sfP.x, _sfP.z);
+        if (!(L > 1e-4) || !(h > 1e-4)) break;
+        const want = Math.max(-L, Math.min(L, g - _sfE.y));
+        const turn = Math.asin(want / L) - Math.asin(Math.max(-1, Math.min(1, _sfP.y / L)));
+        if (!(turn > 1e-4)) break;
+        // (about the level line square to the point's way out from the ankle: lifting it)
+        _sfU.set(_sfP.z, 0, -_sfP.x).divideScalar(h);
+        _sfR.crossVectors(_sfU, _sfP);
+        if (_sfR.y < 0) _sfU.negate();
+        leg.foot.getWorldQuaternion(_sfQ3).premultiply(_sfQ.setFromAxisAngle(_sfU, turn));
+        leg.shin.getWorldQuaternion(_sfQ2).invert();
+        leg.foot.quaternion.copy(_sfQ2.multiply(_sfQ3));
+        leg.foot.updateWorldMatrix(false, true);
+      }
+    }
+  }
+}
+
+const _wA = new THREE.Vector3(), _wE = new THREE.Vector3(), _wI = new THREE.Quaternion();
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 export class TripoGrip {
   static for(rig) {
     return gripRollOn && rig?.loadout?.arms === 'tripo.arms' ? new TripoGrip(rig) : null;
@@ -388,6 +744,12 @@ export class TripoGrip {
     this.w = want < this.w ? Math.max(want, this.w - dt / FADE_ROLL[0]) : Math.min(want, this.w + dt / FADE_ROLL[1]);
     const sw = this.rig.sword;
     if (this.w > 0.002) sw.quaternion.multiply(_qr.setFromAxisAngle(_zAxis, -GRIP_ROLL * this.w));
+    // (`?guardCharge=a|b`, tripoPose.js: out of the guard into a cut the hand and blade roll the short way; before the arm
+    // solver, so the elbow follows the hand)
+    this.twNow = null;
+    const GC = guardCharge(this.rig);
+    if (GC) this._carry(anim, dt, GC);
+    this._handsOut(anim, dt);
     if (elbowOn) this._elbow(anim, dt);
     // (GUARD_HAND: in the guard the sword a half turn round its own line, the glove's wrist onto the forearm; eased)
     if (GUARD_HAND) {
@@ -401,14 +763,204 @@ export class TripoGrip {
     const RS = tripoRunSword(this.rig), arm = Math.min(1, Math.max(0, anim.tripoArmW || 0));
     const bend = RS ? REST_BEND + (RS.bend - REST_BEND) * (RS.game ? Math.min(1, Math.max(0, anim.tripoRunW || 0)) : arm) : REST_BEND;
     if (restOn && this.w > 0.002 && !(anim.toss?.eff > 0.001)) this._restHand(dt, bend);
+    else this.restTw = null; // (not run this frame: next time it starts from its own turn, the solver's not carried over)
     // the sword set so the hand's wrist (gear/tripo.js gripAnchor) stays where the arm put the grip: the forearm's end;
     // the free hand's place on the grip follows next frame (anim.gripShift)
     const A = sw.userData.gripAnchor;
+    // (the right hand slid down the grip in a two-handed hold, gear/tripo.js TRIPO_GRIP_ORDER: its glove with it; the joint
+    // is already set back on the keyed point by anim.js, so the wrist target is `gripSwapK` m behind it)
+    const GS = sw.userData.gripSwap;
+    if (GS) GS.glove.position.z = -(anim.gripSwapK || 0);
     if (A) {
       _gs.copy(A).applyQuaternion(sw.quaternion).negate();
       sw.position.add(_gs);
       (anim.gripShift ??= new THREE.Vector3()).copy(_gs);
     }
+    if (this.outV && anim.gripShift) anim.gripShift.add(this.outV);
+    this._wristRoll(anim, dt);
+    // (the turn the solvers picked this frame, for `?foreTwist`: not read back off the forearm, where the rest hand has
+    // added its own turn (_restHand); none picked (the solver off), none kept)
+    if (FORE_TWIST) this.tw0 = this.twNow ?? null;
+    this._armTwist();
+    this._leftElbow(anim, dt);
+    if (GC) {
+      (this.lastQ ??= new THREE.Quaternion()).copy(sw.quaternion);
+      this.lastKey = anim.key;
+    }
+  }
+
+  /** The forearm's turn round its own line for the turn `raw` (rad, the short way round) the hand asks for: capped at
+   *  TWIST_MAX; with `?foreTwist=a` (FORE_TWIST) continuous from last frame's (`this.tw0`): of the three ways round, the
+   *  one that leaves the hand the least to bend past the cap (a change of side costs `hyst` more), turned to at most
+   *  `rate` rad/s. Allocates nothing. */
+  _twist(raw, dt) {
+    const cap = (t) => Math.max(-TWIST_MAX, Math.min(TWIST_MAX, t));
+    const F = FORE_TWIST, t0 = this.tw0;
+    if (!F || t0 == null || !(dt > 0) || !Number.isFinite(raw)) return (this.twNow = cap(raw));
+    let best = cap(raw), cost = Infinity;
+    for (let k = -1; k <= 1; k++) {
+      const c = raw + k * 2 * Math.PI, cc = cap(c);
+      const e = Math.abs(c - cc) + (Math.abs(cc - t0) > Math.PI / 2 ? F.hyst : 0);
+      if (e < cost) (cost = e), (best = cc);
+    }
+    const lim = F.rate * dt;
+    return (this.twNow = t0 + Math.max(-lim, Math.min(lim, best - t0)));
+  }
+
+  /** THE HANDS IN FRONT OF HIM (TRIPO_HANDS_OUT): outside the cuts, the sword (both hands on it) eased forward, chest space,
+   *  until both gloves are a glove's width in front of his torso. Body space on the sword; allocates nothing. */
+  _handsOut(anim, dt) {
+    const r = this.rig, sw = r.sword, H = TRIPO_HANDS_OUT;
+    let need = 0;
+    // (the guard, the stand and the heavy's charge-up and hold: the heavy's coil plays as an 'attack' on heavyThrust* until the
+    // charge takes over; never a cut, whose blade is the hit)
+    const hold = anim.key === 'charge' || anim.key === 'block' || (anim.key === 'attack' && /^heavyThrust/.test(anim.atkAnim?.clip ?? '')) || !CUT_KEYS.has(anim.key);
+    if (HANDS_OUT && hold && !(anim.toss?.eff > 0.001) && r.chest && sw.parent) {
+      r.chest.updateWorldMatrix(true, false);
+      for (let i = 0; i < 2; i++) {
+        _hoP.copy(sw.position);
+        // (the right glove: slid gripSwapK down the grip in a two-handed hold, TRIPO_GRIP_ORDER)
+        if (i === 1) {
+          if (!(anim.gripSwapK > 1e-4)) continue;
+          _hoP.addScaledVector(_gzV.copy(_zAxis).applyQuaternion(sw.quaternion), -anim.gripSwapK);
+        }
+        sw.parent.localToWorld(_hoP);
+        r.chest.worldToLocal(_hoP);
+        if (_hoP.y < H.y[0] || _hoP.y > H.y[1]) continue;
+        const u = _hoP.x / H.rx;
+        if (Math.abs(u) >= 1) continue;
+        need = Math.max(need, H.rz * Math.sqrt(1 - u * u) + H.clear - _hoP.z);
+      }
+    }
+    const want = Math.max(0, Math.min(H.max, need)), k0 = this.out ?? 0;
+    const k = dt > 0 ? k0 + (want - k0) * Math.min(1, dt / H.ease) : k0;
+    this.out = Number.isFinite(k) ? k : 0;
+    if (this.out < 1e-4) {
+      this.outV?.set(0, 0, 0);
+      return;
+    }
+    // (chest +z, in the sword's parent's space)
+    r.chest.getWorldQuaternion(_hoQ);
+    sw.parent.getWorldQuaternion(_hoQ2).invert();
+    (this.outV ??= new THREE.Vector3()).set(0, 0, this.out).applyQuaternion(_hoQ).applyQuaternion(_hoQ2);
+    sw.position.add(this.outV);
+  }
+
+  /** THE LEFT ELBOW OUT OF HIS SIDE (TRIPO_LEFT_ELBOW): with both hands on the grip outside the cuts, the left arm solved again
+   *  to the same wrist with its elbow swung out to his left and forward while it sits inside his torso; its forearm keeps its
+   *  turn. Chest space; allocates nothing; a non-finite result leaves the arm as it was. */
+  _leftElbow(anim, dt) {
+    const r = this.rig, A = r.arms?.L, E = TRIPO_LEFT_ELBOW;
+    let want = 0;
+    if (A && HANDS_OUT && anim.gripSwapK > 1e-4 && (this.out ?? 0) >= 0 && (anim.key === 'charge' || anim.key === 'block' || (anim.key === 'attack' && /^heavyThrust/.test(anim.atkAnim?.clip ?? '')))) {
+      A.fore.getWorldPosition(_leE);
+      r.chest.worldToLocal(_leE);
+      const side = Math.sign(A.upper.position.x || 1);
+      want = Math.max(0, Math.min(1, (E.x - side * _leE.x) / E.band)) * (_leE.z < E.z ? 1 : 0);
+    }
+    const w0 = this.lw ?? 0;
+    this.lw = dt > 0 ? w0 + (want - w0) * Math.min(1, dt / E.ease) : w0;
+    if (!(this.lw > 0.002) || !A) return;
+    const a = DIM.upperArm, b = DIM.foreArm, side = Math.sign(A.upper.position.x || 1);
+    // the wrist where it is, the elbow where it is, in chest space
+    A.fore.localToWorld(_leT.set(0, -b, 0));
+    r.chest.worldToLocal(_leT);
+    A.fore.getWorldPosition(_leE);
+    r.chest.worldToLocal(_leE);
+    _leP.copy(_leE).sub(A.upper.position).normalize();
+    _leP.x += side * E.out * this.lw;
+    _leP.z += E.fwd * this.lw;
+    const q = A.fore.quaternion, tw = 2 * Math.atan2(q.y, q.w);
+    const beta = solveTwoBone(A.upper.position, _leT, _leP, a, b, 1, _leQu, _leEnd);
+    if (!Number.isFinite(beta) || !Number.isFinite(_leQu.w) || !Number.isFinite(tw)) return;
+    A.upper.quaternion.copy(_leQu);
+    A.fore.quaternion.setFromAxisAngle(_xAxis, -beta).multiply(_qr.setFromAxisAngle(_yAxis, tw));
+  }
+
+  /** THE SLEEVE'S TWIST (TRIPO_ARM_TWIST): the sword upper arm's meshes turned back round the arm's own line by a share of its
+   *  twist, so the shoulder cap stays seated on the shoulder. Only the meshes: the elbow, the forearm and the hand are where the
+   *  arm put them. Allocates nothing after the first frame. */
+  _armTwist() {
+    const U = this.rig.arms?.R?.upper;
+    if (!U || !ARM_TWIST_ON) return;
+    if (!this.twistMeshes) {
+      this.twistMeshes = U.children.filter((o) => o.isMesh).map((o) => ({ o, q: o.quaternion.clone(), p: o.position.clone() }));
+    }
+    const q = U.quaternion, T = TRIPO_ARM_TWIST;
+    const tw = wrap(2 * Math.atan2(q.y, q.w));
+    const c = -Math.sign(tw) * T.k * Math.max(0, Math.abs(tw) - T.dead);
+    if (!Number.isFinite(c)) return;
+    _qr.setFromAxisAngle(_yAxis, c);
+    for (const m of this.twistMeshes) {
+      m.o.quaternion.copy(m.q).premultiply(_qr);
+      m.o.position.copy(m.p).applyQuaternion(_qr);
+    }
+  }
+
+  /** THE WRIST ROLL (TRIPO_WRIST_ROLL): the sword glove turned round the grip toward the elbow's side, the arm solved to its
+   *  wrist again; the joint (the blade) is not touched. Allocates nothing; a non-finite result leaves the arm as it was. */
+  _wristRoll(anim, dt) {
+    const r = this.rig, A = r.arms?.R, sw = r.sword, GS = sw.userData.gripSwap, A0 = sw.userData.gripAnchor;
+    if (!GS || !A0 || !A) return;
+    const W = TRIPO_WRIST_ROLL;
+    let want = 0;
+    if (wristRollOn && !(anim.toss?.eff > 0.001) && dt > 0) {
+      // the elbow's side of the grip, in the sword's frame: the wrist's offset from the grip's line (A0) should lie that way
+      A.fore.getWorldPosition(_wE);
+      r.body.worldToLocal(_wE).sub(sw.position).applyQuaternion(_wI.copy(sw.quaternion).invert());
+      const d = wrap(Math.atan2(_wE.y, _wE.x) - Math.atan2(A0.y, A0.x));
+      want = Number.isFinite(d) ? Math.sign(d) * Math.min(W.max, Math.max(0, Math.abs(d) - W.dead)) : 0;
+    }
+    const R0 = this.roll || 0, lim = W.rate * Math.max(dt, 0);
+    const roll = R0 + Math.max(-lim, Math.min(lim, wrap(want - R0)));
+    this.roll = Number.isFinite(roll) ? roll : 0;
+    GS.glove.rotation.z = this.roll;
+    if (Math.abs(this.roll) < 1e-3) return;
+    // the wrist the rolled glove has (chest space), and the elbow where it is
+    // (… with the glove where it is on the grip: slid `gripSwapK` down it in a two-handed hold, TRIPO_GRIP_ORDER. Left out, the
+    // arm was solved to a wrist 12 cm up the grip from the glove: the forearm ran through the glove in the guard, and in the
+    // cleave the hand hung off the forearm's line by 10 - 17 cm; the owner, 2026-12-08: "the hand/fingers are clumped
+    // together with the wrist", "at the 1.27 s mark the right hand completely gets detached")
+    _wA.copy(A0).applyAxisAngle(_zAxis, this.roll);
+    _wA.z += GS.glove.position.z;
+    _wA.applyQuaternion(sw.quaternion).add(sw.position);
+    r.body.localToWorld(_wA);
+    r.chest.worldToLocal(_wA);
+    r.chest.updateWorldMatrix(true, false);
+    r.chest.getWorldQuaternion(_eQc).invert();
+    r.body.getWorldQuaternion(_eQh);
+    _eQh.premultiply(_eQc).multiply(sw.quaternion).multiply(_qr.setFromAxisAngle(_zAxis, this.roll + GRIP_ROLL));
+    // (the elbow where the arm has it: tried, and worse in the charge-up: the elbow the rolled hand asks for)
+    A.fore.getWorldPosition(_eE);
+    r.chest.worldToLocal(_eE).sub(A.upper.position);
+    const beta = solveTwoBone(A.upper.position, _wA, _eE, DIM.upperArm, DIM.foreArm, 1, _eQu, _eP);
+    if (!Number.isFinite(beta) || !Number.isFinite(_eQu.w)) return;
+    _eQf.setFromAxisAngle(_xAxis, -beta);
+    _eQx.copy(_eQu).multiply(_eQf).invert().multiply(_eQh).multiply(_eD0i);
+    if (_eQx.w < 0) _eQx.set(-_eQx.x, -_eQx.y, -_eQx.z, -_eQx.w);
+    const tw = this._twist(2 * Math.atan2(_eQx.y, _eQx.w), dt);
+    _eQf.multiply(_qr.setFromAxisAngle(_yAxis, tw));
+    A.upper.quaternion.copy(_eQu);
+    A.fore.quaternion.copy(_eQf);
+  }
+
+
+  /** OUT OF THE GUARD INTO A CUT (`?guardCharge=a|b`, ADR-guard-charge): the frame the guard ('block') gives way to an
+   *  attack or the charge, what is left between the sword as it was drawn last frame (the guard's flat and its half turn
+   *  in the hand) and as the cut has it now becomes one turn, the shorter way round (≤ 180°), let go over GC.carry s; the
+   *  guard's own half turn is dropped at once (its 180° is in that turn). Body space; allocates nothing after the first. */
+  _carry(anim, dt, GC) {
+    const sw = this.rig.sword, key = anim.key;
+    if (this.lastKey === 'block' && (key === 'attack' || key === 'charge') && this.lastQ) {
+      (this.cq ??= new THREE.Quaternion()).copy(this.lastQ).multiply(_qc.copy(sw.quaternion).invert());
+      if (this.cq.w < 0) this.cq.set(-this.cq.x, -this.cq.y, -this.cq.z, -this.cq.w);
+      this.ct = 0;
+      this.gw = 0;
+    }
+    if (!(this.ct < GC.carry) || !this.cq) return;
+    this.ct += dt;
+    const u = Math.min(1, this.ct / GC.carry), s = u * u * (3 - 2 * u);
+    if (Number.isFinite(this.cq.w)) sw.quaternion.premultiply(_qc.copy(this.cq).slerp(_qI, s));
   }
 
   /** Outside the cuts, THE HAND FOLLOWS THE FOREARM (tripoRest): the hand at the model's own wrist on the forearm
@@ -437,10 +989,17 @@ export class TripoGrip {
       if (Number.isFinite(_rP.x + _rP.y + _rP.z + _rP0.x + _rP0.y + _rP0.z)) sw.position.add(_rP.sub(_rP0));
     }
     A.fore.getWorldQuaternion(_rF);
+    // (REST_HOLD: the forearm's own turn round its line as the solver left it, Rx·Ry; last frame's whole turn carried on
+    // from it: a flip of the solver's turn is taken back here)
+    const HOLD = REST_HOLD, q0 = A.fore.quaternion, tw0 = 2 * Math.atan2(q0.y, q0.w);
+    const jump = HOLD && this.restTw != null && Number.isFinite(tw0) ? wrap(this.restTw - tw0) : 0;
+    const from = this.rest == null ? null : HOLD && Math.abs(jump) > HOLD.flip ? this.rest + jump : this.rest;
     const score = (t) => _rT.set(0, 0, 1).applyQuaternion(_rQ.copy(_rF).multiply(_qr.setFromAxisAngle(_yAxis, t)).multiply(_rH)).dot(_rB);
-    let best = this.rest ?? 0, bs = score(best);
+    let best = from ?? 0, bs = score(best), lo = Infinity, hi = -Infinity;
     for (let k = 0; k < REST_TWIST.n; k++) {
       const t = -Math.PI + (2 * Math.PI * k) / REST_TWIST.n, s = score(t);
+      if (s < lo) lo = s;
+      if (s > hi) hi = s;
       if (s > bs + REST_TWIST.keep) (bs = s), (best = t);
     }
     for (let st = Math.PI / REST_TWIST.n, i = 0; i < 4; i++, st *= 0.5) {
@@ -448,16 +1007,24 @@ export class TripoGrip {
       if (a > bs && a >= b) (bs = a), (best -= st);
       else if (b > bs) (bs = b), (best += st);
     }
-    // (continuous: the shortest way round from last frame's, at most REST_RATE)
-    if (this.rest != null && dt > 0) {
-      let d = best - this.rest;
+    // (continuous: the shortest way round from last frame's, at most REST_RATE; REST_HOLD: slower as the turn matters less)
+    if (from != null && dt > 0) {
+      let d = best - from;
       d = Math.atan2(Math.sin(d), Math.cos(d));
-      const lim = REST_RATE * dt;
-      best = this.rest + Math.max(-lim, Math.min(lim, d));
+      const k = HOLD ? Math.min(1, Math.max(0, (hi - lo - HOLD.c0) / (HOLD.c1 - HOLD.c0))) : 1;
+      const lim = REST_RATE * dt * k;
+      best = from + Math.max(-lim, Math.min(lim, d));
     }
+    this.restTw = Number.isFinite(tw0) ? tw0 : null;
     if (!Number.isFinite(best)) return;
-    this.rest = best;
+    // (kept within one turn: stepped on from last frame's, it wound up whole turns while an idle antic turned the wrist
+    // round; at w 1 a whole turn shows nothing, but out of every cut w fades in from 0 and `best * w` swept the sword
+    // through each stored turn, a windmill after every light swing that grew with each antic; the owner, 2026-12-08)
+    // (only at full weight or none, where a whole turn shows nothing: mid-fade `best * w` must stay continuous, a wrap
+    // across ±π there would snap the forearm by nearly half a turn in one frame)
     const w = this.w;
+    if (w >= 1 || w <= 0) best = wrap(best);
+    this.rest = best;
     // the forearm turned (by the weight), then the sword set from it: the hand on the model's wrist
     A.fore.quaternion.multiply(_qr.setFromAxisAngle(_yAxis, best * w));
     A.fore.updateWorldMatrix(false, false);
@@ -484,7 +1051,13 @@ export class TripoGrip {
     const TG = anim.key === 'block' ? tripoGuard(this.rig) : null;
     const off = anim.key === 'charge' && tripoCharge(this.rig) ? 1 : TG ? 1 - TG.solver : 0;
     this.chargeOff = off > (this.chargeOff ?? 0) ? Math.min(off, (this.chargeOff ?? 0) + dt / CHARGE_ELBOW_FADE) : Math.max(off, (this.chargeOff ?? 0) - dt / CHARGE_ELBOW_FADE);
-    const c = (1 - Math.min(1, Math.max(0, anim.tripoArmW || 0))) * (1 - this.chargeOff);
+    const c0 = (1 - Math.min(1, Math.max(0, anim.tripoArmW || 0))) * (1 - this.chargeOff);
+    // (eased in, ELBOW_IN s: from the stand, where the model's own clip holds the arm, the solver took the arm in one frame
+    // and the elbow jumped 18 cm; the owner, 2026-12-08: "the right arm and elbow animation and movement looks unnatural and
+    // buggy" in the charge-up. `?elbowEase=0`: as before)
+    const cw0 = this.cw ?? c0;
+    const c = ELBOW_EASE && dt > 0 && c0 > cw0 ? cw0 + (c0 - cw0) * Math.min(1, dt / ELBOW_IN) : c0;
+    this.cw = c;
     if (!A || c < 0.002) {
       this.ok = false;
       return;
@@ -492,7 +1065,10 @@ export class TripoGrip {
     const a = DIM.upperArm, b = DIM.foreArm;
     r.chest.updateWorldMatrix(true, false);
     // the wrist (the forearm's end: the sword joint before the grip's shift) and the hand's frame, in chest space
-    r.body.localToWorld(_eT.copy(sw.position));
+    _eT.copy(sw.position);
+    // (… or, with the right hand slid down the grip (TRIPO_GRIP_ORDER), `gripSwapK` m behind the joint, along the blade)
+    if (anim.gripSwapK > 1e-4 && sw.userData.gripSwap) _eT.addScaledVector(_gzV.copy(_zAxis).applyQuaternion(sw.quaternion), -anim.gripSwapK);
+    r.body.localToWorld(_eT);
     r.chest.worldToLocal(_eT);
     r.chest.getWorldQuaternion(_eQc).invert();
     r.body.getWorldQuaternion(_eQh);
@@ -515,12 +1091,29 @@ export class TripoGrip {
     }
     // (`?tripoChargeArm`, tripoPose.js: in the charge the elbow's pole is leant out to his side by CHARGE_ELBOW_OUT; as the
     // wind-up's grip came forward the fist asked for an elbow through the middle of his chest, 4 cm from it, then back out)
-    if (anim.key === 'charge' && tripoChargeFlat(r)) {
+    const cleave = CLEAVE_ELBOW && anim.key === 'attack' && /^cleave/.test(anim.atkAnim?.clip ?? '');
+    if ((anim.key === 'charge' || cleave) && tripoChargeFlat(r)) {
       _eP.normalize();
-      _eP.x += Math.sign(A.upper.position.x || -1) * CHARGE_ELBOW_OUT;
+      _eP.x += Math.sign(A.upper.position.x || -1) * (cleave ? CLEAVE_ELBOW_OUT : CHARGE_ELBOW_OUT);
     }
-    // (turned toward it at most ELBOW_RATE: as the hand spins in a cut the elbow it asks for can jump)
-    if (this.ok && dt > 0) {
+    // (turned toward it at most ELBOW_RATE: as the hand spins in a cut the elbow it asks for can jump; starting again, from
+    // the elbow the pose has, not from wherever the solver last left it)
+    if (!this.ok && ELBOW_EASE) (this.pole.copy(_eC)), (this.ok = true), this.poleV?.set(0, 0, 0);
+    if (this.ok && dt > 0 && ELBOW_EASE) {
+      // (a critically damped spring on the pole, not a capped turn: the capped turn swung the elbow at its full rate and
+      // stopped it dead, 4.7 cm a frame to 0.9 while the hand held still. Stiffer in a cut, where the elbow must keep up)
+      const hold = anim.key === 'charge' || anim.key === 'block' || (anim.key === 'attack' && /^heavyThrust/.test(anim.atkAnim?.clip ?? ''));
+      const w = hold ? ELBOW_SPRING.hold : ELBOW_SPRING.cut, V = (this.poleV ??= new THREE.Vector3());
+      _eP.normalize();
+      for (let n = Math.max(1, Math.ceil(dt / 0.01)), h = dt / n, i = 0; i < n; i++) {
+        V.addScaledVector(_eS.copy(_eP).sub(this.pole), w * w * h).multiplyScalar(Math.max(0, 1 - 2 * w * h));
+        this.pole.addScaledVector(V, h);
+      }
+      // (a NaN from a degenerate frame: back on the pose's own pole, the spring at rest)
+      const ok = Number.isFinite(_eS.copy(this.pole).normalize().angleTo(_eP));
+      _eP.copy(this.pole);
+      if (!ok) { _eP.copy(_eC); V.set(0, 0, 0); }
+    } else if (this.ok && dt > 0) {
       const ang = this.pole.angleTo(_eP), lim = ELBOW_RATE * dt;
       if (ang > lim) _eP.normalize().sub(this.pole).multiplyScalar(lim / ang).add(this.pole);
     }
@@ -533,7 +1126,7 @@ export class TripoGrip {
     // the forearm's turn round its own line: what is left between it and the hand, toward the model's wrist (TWIST_MAX)
     _eQx.copy(_eQu).multiply(_eQf).invert().multiply(_eQh).multiply(_eD0i);
     if (_eQx.w < 0) _eQx.set(-_eQx.x, -_eQx.y, -_eQx.z, -_eQx.w);
-    const tw = Math.max(-TWIST_MAX, Math.min(TWIST_MAX, 2 * Math.atan2(_eQx.y, _eQx.w)));
+    const tw = this._twist(2 * Math.atan2(_eQx.y, _eQx.w), dt);
     _eQf.multiply(_qr.setFromAxisAngle(_yAxis, tw));
     A.upper.quaternion.slerp(_eQu, c);
     A.fore.quaternion.slerp(_eQf, c);

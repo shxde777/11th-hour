@@ -30,6 +30,13 @@ import { AIR_TUNE, airRecipe } from './airTuning.js';
 const TENSE = new Set(['bossIntro', 'boss', 'dead']);
 const LOOKAHEAD = 0.35;
 const TAU = Math.PI * 2;
+const OW_WEATHER = Object.freeze({
+  clear: Object.freeze([0, 0.22, 0]),
+  mist: Object.freeze([0, 0.34, 0]),
+  drizzle: Object.freeze([0.52, 0.45, 0]),
+  storm: Object.freeze([1.0, 0.8, 0.7]),
+  snow: Object.freeze([0.12, 0.4, 0]),
+});
 const fin = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 /** One step of a first-order follower (time constant tau). */
 const ease = (cur, want, dt, tau) => cur + (want - cur) * (1 - Math.exp(-dt / Math.max(1e-3, tau)));
@@ -43,6 +50,7 @@ export class Air {
     this.levelId = null;
     this._seed = 0x2a17c0de;
     this._w = { x: 0, z: 0, k: 0 };
+    this._owW = { rain: 0, wind: 0, thunder: 0, event: null };
     this._t = 0;
     this._offFor = 0;
     this.mix = { out: 0, wind: 0, bright: 0, gust: 0, leaves: 0, whistle: 0, grit: 0, rain: 0, spell: 0, drone: 0, voices: 0, oldWind: 1, oldVoices: 1 };
@@ -63,20 +71,49 @@ export class Air {
 
   update(now, dt, game) {
     const life = game?.world?.life;
+    const ow = !!game?.level?.isOpenWorld;
+    const owOv = ow ? this.E?._musicLevelOverride : null;
+    const id = owOv && AIR_TUNE.levels[owOv] && owOv !== 'testing' ? owOv : (life?.levelId ?? 'cinderwood');
     // (a level with no recipe keeps the bed it has today: the quiet recipe would silence its voices)
-    const on = !!life && typeof life.on === 'function' && life.on('air') === true && !!AIR_TUNE.levels[life.levelId];
+    const on = !!life && typeof life.on === 'function' && life.on('air') === true && !!AIR_TUNE.levels[id];
     if (!on) {
       if (this.bag) this._fadeOut(now, dt);
       return;
     }
     if (!this.E?.ctx || !Number.isFinite(now)) return;
-    const id = life.levelId ?? 'cinderwood';
     if (!this.bag || id !== this.levelId) {
       if (this.bag) this._dispose();
       this._build(now, id);
     }
     this._offFor = 0;
     this._drive(now, Number.isFinite(dt) ? Math.max(0, dt) : 0, game, life);
+  }
+
+  _readOpenWorldWeather(game) {
+    const out = this._owW;
+    out.rain = out.wind = out.thunder = 0;
+    out.event = null;
+    const owSet = this.E?._owWeather;
+    if (owSet?.active) {
+      out.rain = clamp(fin(owSet.rain), 0, 1);
+      out.wind = clamp(fin(owSet.wind), 0, 1);
+      out.thunder = clamp(fin(owSet.thunder), 0, 1);
+      out.event = owSet.event ?? null;
+      return out;
+    }
+    const w = game?.world?.forest?.openWorld?.weather;
+    if (!w) return null;
+    const a = OW_WEATHER[w.weatherId] ?? OW_WEATHER.clear;
+    const b = OW_WEATHER[w._nextWeatherId] ?? a;
+    const k = clamp(fin(w._weatherBlend, 1), 0, 1);
+    out.rain = a[0] + (b[0] - a[0]) * k;
+    out.wind = a[1] + (b[1] - a[1]) * k;
+    out.thunder = a[2] + (b[2] - a[2]) * k;
+    out.event = w.activeEvent?.id ?? null;
+    if (out.event === 'red_eclipse' || out.event === 'wandering_calamity') {
+      out.wind = Math.max(out.wind, 0.58);
+    }
+    return out;
   }
 
   // --- the graph ------------------------------------------------------------------------------
@@ -302,6 +339,7 @@ export class Air {
     this._old(now, m.oldWind, m.oldVoices * (1 - hush), 0.05);
 
     // the wind at the hero
+    const owW = game?.level?.isOpenWorld ? this._readOpenWorldWeather(game) : null;
     const W = R.wind;
     let wl = W?.idle ?? 0, gk = 0;
     const wind = life.wind;
@@ -311,6 +349,7 @@ export class Air {
       const r = typeof wind.at === 'function' ? wind.at(fin(h?.x), fin(h?.z), this._w) : null;
       gk = clamp(fin(r?.k), 0, 1);
     }
+    if (owW) wl = Math.max(wl, owW.wind);
     this._gust = ease(this._gust, gk, dt, gk > this._gust ? T.attack : T.release);
     this._lvl = ease(this._lvl, wl, dt, wl > this._lvl ? T.attack * 2 : T.release);
     const g = this._gust, lvl = this._lvl;
@@ -341,7 +380,8 @@ export class Air {
     // rain while it falls
     const weather = life.weather;
     const weatherOn = !!weather && typeof life.on === 'function' && life.on('weather');
-    this._wet = ease(this._wet, weatherOn ? clamp(fin(weather.wet), 0, 1) : 0, dt, 1.2);
+    const wantWet = Math.max(weatherOn ? clamp(fin(weather.wet), 0, 1) : 0, owW ? owW.rain : 0);
+    this._wet = ease(this._wet, wantWet, dt, 1.2);
     if (this.rainGain) {
       m.rain = clamp(R.rain.gain * this._wet, 0, 1);
       follow(this.rainGain.gain, m.rain, now, 0.1, 0.0008);
@@ -382,6 +422,7 @@ export class Air {
       // (weather.bolt: the flash against its brightest, 0..1; weather.flash is the sky's own light, ~0.1)
       const flash = weatherOn ? clamp(fin(weather.bolt ?? weather.flash), 0, 1) : 0;
       if (flash > 0.35 && this._flash <= 0.35 && now > this._thunderUntil + R.thunder.gap) this._thunder(now);
+      else if (owW && owW.thunder > 0.4 && now > this._thunderUntil + R.thunder.gap + 4.5 && this.rand() < dt * 0.25 * owW.thunder) this._thunder(now);
       this._flash = flash;
     }
 

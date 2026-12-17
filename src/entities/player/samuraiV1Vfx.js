@@ -592,7 +592,7 @@ export class SamuraiV1System {
     mesh.frustumCulled = false;
     g.scene?.add?.(mesh);
 
-    this.slashes.push({
+    this._pushSlash({
       kind: 'crimson_horizon',
       def,
       mesh,
@@ -612,8 +612,18 @@ export class SamuraiV1System {
     // Subtle stance lunge & sword swing VFX synchronization
     p.bladeFlare = Math.max(p.bladeFlare ?? 0, 0.85);
     this._spawnAbilityLight(cx, py + 0.6, cz, [1.85, 0.24, 0.22], 2.2 * this.vfxConfig.intensity, 12);
-    g.audio?.sfx?.play?.('katanaSlash') ?? g.sfx?.play?.('heavy');
+    g.audio?.play?.('whoosh', { heavy: true });
     return true;
+  }
+
+  _pushSlash(entry) {
+    while (this.slashes.length >= 6) {
+      const old = this.slashes.shift();
+      old?.mesh?.parent?.remove?.(old.mesh);
+      old?.mesh?.geometry?.dispose?.();
+      old?.mat?.dispose?.();
+    }
+    this.slashes.push(entry);
   }
 
   /** Ability 02 — Blood Moon Severance: Elongated crimson-white diamond energy rift + circular red glyphs. */
@@ -638,7 +648,7 @@ export class SamuraiV1System {
     mesh.frustumCulled = false;
     g.scene?.add?.(mesh);
 
-    this.slashes.push({
+    this._pushSlash({
       kind: 'blood_moon_severance',
       def,
       mesh,

@@ -37,8 +37,7 @@ export const CREDIT_SECTIONS = Object.freeze([
       'artisticdude — RPG Sound Pack & Swishes Sound Pack (Sword draw & unarmed swings)',
       'Ogrebane — Battle Sound Effects (Sword thrusts, CC0)',
       'untamedpixels / Kenney — 150 Combat Sound Effects / Impact Sounds (Plunge impact)',
-      'MedicineStorm — Medieval Sound Effects / Weapon Textures & Impacts (Blade clash / parry)',
-      'Procedural Synth & Designed SFX — WebAudio WebSynth engine built for 11th hour',
+      'Procedural Synth & Designed SFX — WebAudio WebSynth & in-repo DSP one-shots built for 11th hour',
     ]),
   }),
 ]);

@@ -7,9 +7,11 @@ export const STRINGS = Object.freeze({
   en: Object.freeze({
     gameTitle: '11TH HOUR · THE CONQUEROR\'S AWAKENING',
     devicePromptTitle: 'CHOOSE YOUR PLATFORM',
-    devicePromptSub: 'Configure HUD, input bindings & performance profile before entering the realm.',
+    devicePromptSub: 'Select PC, Controller, or Mobile before entering the realm. Switch anytime from the Home footer.',
     devicePcTitle: 'PC · KEYBOARD & MOUSE',
-    devicePcDesc: 'Full keyboard/mouse or gamepad controls, full-res ASCII & Sandbox studio hotkeys.',
+    devicePcDesc: 'Full keyboard/mouse controls, full-res ASCII & Sandbox studio hotkeys.',
+    deviceControllerTitle: 'CONTROLLER · GAMEPAD',
+    deviceControllerDesc: 'Plug-and-play Xbox, PlayStation & Steam Deck pad navigation, button prompts & rumble.',
     deviceMobileTitle: 'MOBILE · TOUCH CONTROLS',
     deviceMobileDesc: 'Virtual thumbstick, clustered swipe/tap pad, quick Open-World buttons & 60 FPS cap.',
     coopTitle: 'CO-OP & ONLINE REALMS',

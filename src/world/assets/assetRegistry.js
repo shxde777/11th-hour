@@ -44,15 +44,6 @@ export const NPC_ASSET_TYPES = Object.freeze([
   { id: 'npc_hub_warden', npcId: 'hub_warden', name: 'NPC · Sergeant Vane (Warden)', story: false, regions: ['refuge', 'ash'] },
 ]);
 
-export const ROAD_ASSET_TYPES = Object.freeze([
-  { id: 'spline_road_dirt', surfaceId: 'dirt', width: 5.8, name: 'Spline Road · Dirt Track' },
-  { id: 'spline_road_stone', surfaceId: 'stone_pavement', width: 6.4, name: 'Spline Road · Stone Highway' },
-  { id: 'spline_road_gravel', surfaceId: 'gravel', width: 5.4, name: 'Spline Road · Gravel Path' },
-  { id: 'spline_road_trail', surfaceId: 'forest_floor', width: 4.2, name: 'Spline Road · Forest Trail' },
-  { id: 'spline_road_mountain', surfaceId: 'rocky_soil', width: 5.2, name: 'Spline Road · Mountain Pass' },
-  { id: 'spline_road_boardwalk', surfaceId: 'wood_plank', width: 3.8, name: 'Spline Road · Marsh Boardwalk' },
-]);
-
 function inferFootprint(entry) {
   const cat = String(entry.category ?? '').toLowerCase();
   if (cat.includes('colossal') || entry.id === 'grand_gothic_castle' || entry.id === 'grand_obsidian_castle'
@@ -264,25 +255,6 @@ const ENEMY_ENTRIES = [
 ];
 
 const ROAD_AND_SPAWN_ENTRIES = [
-  ...ROAD_ASSET_TYPES.map((r) => ({
-    id: r.id,
-    refIndex: null,
-    refFile: 'Spline Road Tool',
-    name: r.name,
-    category: 'road',
-    subCategory: 'World Creator Spline',
-    characteristics: `Paints ${r.surfaceId} spline surface (${r.width}m wide) and excludes overlapping grass & trees.`,
-    regions: ['all'],
-    hasInterior: false,
-    interactive: false,
-    animated: false,
-    collisionMode: 'Passable terrain surface',
-    footprint: { w: r.width, d: r.width, h: 0.2 },
-    builderId: r.surfaceId,
-    kind: 'road',
-    status: 'implemented',
-    module: 'src/world/creator/roadSpline.js',
-  })),
   {
     id: 'spawner_bonfire_checkpoint',
     refIndex: null,
@@ -377,49 +349,16 @@ export const SHARED_ASSET_CATEGORIES = Object.freeze([
   { id: 'npc', label: 'Story & Hub NPCs' },
   { id: 'enemy', label: 'Skeletons & Monsters' },
   { id: 'miniboss', label: 'Mini Bosses' },
-  { id: 'road', label: 'Spline Roads' },
   { id: 'spawner', label: 'Checkpoints' },
-  { id: 'custom_3d', label: '3D Engine Objects' },
 ]);
 
-const CUSTOM_ASSET_LIST = [];
-const CUSTOM_ASSETS_BY_ID = Object.create(null);
-const CUSTOM_OBJECT_SPECS = Object.create(null);
-
-export function registerCustomAssetDef(def, objectSpec = null) {
-  if (!def?.id) return null;
-  const idx = CUSTOM_ASSET_LIST.findIndex((a) => a.id === def.id);
-  if (idx >= 0) CUSTOM_ASSET_LIST[idx] = def;
-  else CUSTOM_ASSET_LIST.push(def);
-  CUSTOM_ASSETS_BY_ID[def.id] = def;
-  if (objectSpec) CUSTOM_OBJECT_SPECS[def.id] = objectSpec;
-  return def;
-}
-
-export function unregisterCustomAssetDef(assetId) {
-  const idx = CUSTOM_ASSET_LIST.findIndex((a) => a.id === assetId);
-  if (idx >= 0) CUSTOM_ASSET_LIST.splice(idx, 1);
-  delete CUSTOM_ASSETS_BY_ID[assetId];
-  delete CUSTOM_OBJECT_SPECS[assetId];
-  return idx >= 0;
-}
-
-export function getCustomObjectSpec(assetId) {
-  return CUSTOM_OBJECT_SPECS[assetId] ?? null;
-}
-
-export function listCustomAssetDefs() {
-  return [...CUSTOM_ASSET_LIST];
-}
-
 export function getAssetDef(assetId) {
-  return SHARED_ASSETS_BY_ID[assetId] ?? CUSTOM_ASSETS_BY_ID[assetId] ?? null;
+  return SHARED_ASSETS_BY_ID[assetId] ?? null;
 }
 
 export function listAssets({ category = 'all', region = 'all', query = '', referenceOnly = false } = {}) {
   const q = String(query ?? '').trim().toLowerCase();
-  const pool = CUSTOM_ASSET_LIST.length ? [...CUSTOM_ASSET_LIST, ...SHARED_ASSET_REGISTRY] : SHARED_ASSET_REGISTRY;
-  return pool.filter((item) => {
+  return SHARED_ASSET_REGISTRY.filter((item) => {
     if (referenceOnly && !item.refIndex) return false;
     if (category && category !== 'all' && item.category !== category) return false;
     if (region && region !== 'all' && !item.regions.includes('all') && !item.regions.includes(region)) return false;

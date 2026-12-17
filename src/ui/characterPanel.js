@@ -56,6 +56,20 @@ export class CharacterPanel {
     this.btnRespec.textContent = 'RESPEC POINTS';
     this.btnRespec.dataset.charAction = 'respec';
 
+    const btnTals = button(foot, 'ab-sbx-btn', () => {
+      this.close();
+      this.game?.hud?.talismansUi?.open?.();
+    });
+    btnTals.textContent = 'TALISMANS & STANCE';
+    btnTals.dataset.charAction = 'talismans';
+
+    const btnCodex = button(foot, 'ab-sbx-btn', () => {
+      this.close();
+      this.game?.hud?.codexUi?.open?.();
+    });
+    btnCodex.textContent = 'CODEX';
+    btnCodex.dataset.charAction = 'codex';
+
     if (this.game?.level?.isTesting) {
       const xp1 = button(foot, 'ab-sbx-btn', () => {
         this.game?.progression?.grantExp?.(150, 'sandbox');
@@ -219,9 +233,14 @@ export class CharacterPanel {
       const wLvTag = (snap.weaponLevel ?? 0) > 0 ? ` +${snap.weaponLevel}` : '';
       const maxHp = Math.round(p?.maxHp ?? (160 + D.maxHpBonus));
       const maxGd = Math.round(p?.maxGuard ?? (100 + D.maxGuardBonus));
-      const atkTotal = (D.meleeMult * (D.weaponMult ?? 1)).toFixed(2);
+      const bm = p?.buildMod;
+      const atkTotal = (D.meleeMult * (D.weaponMult ?? 1) * (bm?.dmgMult ?? 1)).toFixed(2);
+      const mp = this.game?.mastery?.weaponProgress?.(wItem?.id ?? 'today');
+      const rank = this.game?.progression?.rank ?? 'F';
+      const stanceName = p?.stances?.current?.name ?? 'Still Ash';
+      const mastTag = mp ? ` · MASTERY LV.${mp.rank}` : '';
       this.combatStatsEl.textContent =
-        `${wName}${wLvTag} · HP ${maxHp} · GD ${maxGd} · ATK ×${atkTotal} (MELEE ×${D.meleeMult.toFixed(2)} · FORGE ×${(D.weaponMult ?? 1).toFixed(2)}) · SPELL ×${D.spellMult.toFixed(2)} · FAITH ×${D.faithMult.toFixed(2)} · MOUNT ×${(D.mountMult ?? 1).toFixed(2)} · FLASKS ${5 + D.flaskBonus}`;
+        `${wName}${wLvTag} · RANK ${rank} · STANCE ${stanceName}${mastTag} · HP ${maxHp} · GD ${maxGd} · ATK ×${atkTotal} (MELEE ×${D.meleeMult.toFixed(2)} · FORGE ×${(D.weaponMult ?? 1).toFixed(2)}) · SPELL ×${D.spellMult.toFixed(2)} · FAITH ×${D.faithMult.toFixed(2)} · MOUNT ×${(D.mountMult ?? 1).toFixed(2)} · FLASKS ${p?.maxFlasks ?? (5 + D.flaskBonus)}`;
     }
   }
 

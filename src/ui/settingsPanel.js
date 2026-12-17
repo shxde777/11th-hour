@@ -147,6 +147,7 @@ export class SettingsPanel {
     });
     addRow('quality', 'GRAPHICS QUALITY', () => this.game.flow?.cycleQuality?.(), 'basic');
     addRow('fpsCap', `${CONFIG.fpsCap?.fps ?? 60} FPS CAP`, () => this.game.flow?.toggleFpsCap?.(), 'basic');
+    addRow('ecoMode', 'BATTERY ECO (30 FPS)', () => this.game.flow?.toggleEcoMode?.(), 'basic');
     addRow('shakeScale', 'SCREEN SHAKE', () => this._cycleShake(), 'basic');
     addRow('controls', 'CONTROLS & KEYBINDS', () => {
       this.close();
@@ -162,6 +163,9 @@ export class SettingsPanel {
     addRow('flash', 'FLASHES (ACCESSIBILITY)', () => this.game.prefs?.step?.('flash', 1), 'gameplay');
     addRow('tellLabels', 'TELL LABELS (COLOUR-BLIND)', () => this.game.prefs?.step?.('tellLabels', 1), 'gameplay');
     addRow('subtitles', 'SUBTITLES & CAPTIONS', () => this.game.prefs?.step?.('subtitles', 1), 'gameplay');
+    addRow('deathblowCam', 'DEATHBLOW CAMERA', () => this.game.prefs?.step?.('deathblowCam', 1), 'gameplay');
+    addRow('lockOnRing', 'LOCK-ON RETICLE RING', () => this.game.prefs?.step?.('lockOnRing', 1), 'gameplay');
+    addRow('cinemaHud', 'MINIMAL EXPLORE HUD', () => this.game.prefs?.step?.('cinemaHud', 1), 'gameplay');
     addRow('reverb', 'REVERB', () => this._cycleReverb(), 'gameplay');
     addRow('showFps', 'SHOW FPS [F3]', () => this.game.flow?.toggleShowFps?.(), 'gameplay');
   }
@@ -189,7 +193,7 @@ export class SettingsPanel {
       ].filter(Boolean);
     }
     const rowBtns = this.rows
-      .filter((r) => r.tab === activeTab && (touch || !r.btn.classList?.contains('ab-nontouch')))
+      .filter((r) => r.tab === activeTab && (!touch || !r.btn.classList?.contains('ab-nontouch')))
       .map((r) => r.btn);
     return [...rowBtns, this.tabBasicBtn, this.tabGameplayBtn, this.tabSaveBtn, this.btnBack].filter(Boolean);
   }
@@ -274,6 +278,11 @@ export class SettingsPanel {
     }
     if (id === 'fpsCap') {
       g.flow?.toggleFpsCap?.();
+      this.refresh();
+      return true;
+    }
+    if (id === 'ecoMode') {
+      g.flow?.toggleEcoMode?.();
       this.refresh();
       return true;
     }
@@ -468,12 +477,16 @@ export class SettingsPanel {
       introTrack: introTrackLabel(g.settings?.introTrack ?? g.audio?.introTrack ?? 0),
       quality: q,
       fpsCap: cap ? 'ON' : 'OFF',
+      ecoMode: g.settings?.ecoMode ? 'ON · 30 FPS' : 'OFF',
       shakeScale: `< ${shakeLabel(shake)} >`,
       camera: P?.text?.('camera') || 'NORMAL',
       flash: P?.text?.('flash') || 'FULL',
       hud: P?.text?.('hud') || 'NORMAL',
       tellLabels: P?.text?.('tellLabels') || 'OFF',
       subtitles: P?.text?.('subtitles') || 'OFF',
+      deathblowCam: P?.text?.('deathblowCam') || 'CLASSIC',
+      lockOnRing: P?.text?.('lockOnRing') || 'OFF',
+      cinemaHud: P?.text?.('cinemaHud') || 'OFF',
       guard: P?.text?.('guard') || 'HOLD',
       lock: P?.text?.('lock') || 'TOGGLE',
       sprint: P?.text?.('sprint') || 'HOLD',

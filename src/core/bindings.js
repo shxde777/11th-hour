@@ -1,7 +1,7 @@
 // Remappable controls (contract: docs/ARCHITECTURE.md → Bindings; ADR-067).
 // The game reads ACTIONS, not keys: input.act(a) / actPressed(a) / actReleased(a) (core/input.js)
 // are true when any code bound to `a` is down / pressed / released. Keyboard / mouse bindings are
-// KeyboardEvent.code strings or 'Mouse0' | 'Mouse1' | 'Mouse2'; every action also answers to its
+// KeyboardEvent.code strings or 'Mouse0'..'Mouse4'; every action also answers to its
 // own virtual code '@<action>' (what the touch and gamepad layers press, so a keyboard remap never
 // moves a touch button or a pad button). Gamepad bindings are Gamepad API "standard" button indices.
 // A rebind takes the code / button away from any other action; an action left with nothing gets the
@@ -25,6 +25,7 @@ export const ACTIONS = [
   { id: 'lockOn', label: 'lock-on', kb: ['Tab'], pad: [11] },
   { id: 'technique', label: 'active technique', kb: ['KeyV'], pad: [15] },
   { id: 'subweapon', label: 'swap strike · refill guard', kb: ['KeyX'], pad: [14] },
+  { id: 'bladeStance', label: 'cycle blade stance', kb: ['KeyB'], pad: null },
   { id: 'interact', label: 'rest · fight again', kb: ['KeyE', 'KeyR'], pad: [3] },
   { id: 'help', label: 'help', kb: ['KeyH'], pad: [8] },
   { id: 'mute', label: 'mute', kb: ['KeyM'], pad: null },
@@ -59,7 +60,7 @@ const KEY_NAMES = {
   ArrowRight: '→', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\',
   Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backquote: '`', Delete: 'Del',
   Insert: 'Ins', Home: 'Home', End: 'End', PageUp: 'PgUp', PageDown: 'PgDn',
-  Mouse0: 'LMB', Mouse1: 'MMB', Mouse2: 'RMB',
+  Mouse0: 'LMB', Mouse1: 'MMB', Mouse2: 'RMB', Mouse3: 'M4', Mouse4: 'M5',
 };
 // fillKeyText's chips are "[...]"-delimited: a key named "[" or "]" would close the token early
 const SAFE = { '[': '⟦', ']': '⟧' };
@@ -86,7 +87,7 @@ export function padLabel(i, layout = 'xbox') {
 }
 
 // ---------------------------------------------------------------- bindings
-const isKb = (c) => typeof c === 'string' && /^(Mouse[012]|[A-Za-z][A-Za-z0-9]*)$/.test(c) && !RESERVED_KEYS.has(c);
+const isKb = (c) => typeof c === 'string' && /^(Mouse[0-4]|[A-Za-z][A-Za-z0-9]*)$/.test(c) && !RESERVED_KEYS.has(c);
 const isPad = (i) => Number.isInteger(i) && i >= 0 && i < PAD_BUTTONS && !RESERVED_PAD.has(i);
 
 export class Bindings {
@@ -322,7 +323,7 @@ export class Bindings {
 }
 
 // ---------------------------------------------------------------- the action API (core/input.js; test mocks)
-const MOUSE = { Mouse0: 0, Mouse1: 1, Mouse2: 2 };
+const MOUSE = { Mouse0: 0, Mouse1: 1, Mouse2: 2, Mouse3: 3, Mouse4: 4 };
 
 function any(inp, action, key, mouse) {
   if (inp.enabled === false) return false;

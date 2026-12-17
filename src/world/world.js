@@ -298,16 +298,14 @@ export class World {
     const a = resolveOn(this.colliders, this.edge, pos, radius, bound, soft, who);
     const b = this.forest?.openWorld?.resolve ? this.forest.openWorld.resolve(pos, radius, soft, who) : false;
     const sb = this.game?.dragon?.sandbox?.physics?.resolve?.(pos, radius) ?? false;
-    const wc = this.game?.dragon?.creator?.resolve?.(pos, radius) ?? false;
-    return a || b || sb || wc;
+    return a || b || sb;
   }
 
   groundHeightAt(x, z, curY = 0) {
     const fn = this.forest?.openWorld?.groundHeightAt;
     const baseH = typeof fn === 'function' ? fn(x, z, curY) : 0;
     const sbH = this.game?.dragon?.sandbox?.physics?.groundHeightAt?.(x, z, curY) ?? 0;
-    const wcH = this.game?.dragon?.creator?.groundHeightAt?.(x, z, curY) ?? 0;
-    return Math.max(baseH, sbH, wcH);
+    return Math.max(baseH, sbH);
   }
 
   /** How far from the centre the hero may stand in the direction of (x, z): m. */

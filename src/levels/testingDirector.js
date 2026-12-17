@@ -6,7 +6,6 @@ import { NpcSanctuary } from '../entities/npc/npcs.js';
 import { LEVELS } from './index.js';
 import { OPEN_ARMOR_STANDS } from '../world/openWorldLayout.js';
 import { SandboxSession } from '../world/sandbox/sandboxSession.js';
-import { WorldCreatorSession } from '../world/creator/worldCreator.js';
 import { DynamicLightingController } from '../render/lightingPresets.js';
 import { toggleJapaneseCourtyardEnv } from '../world/japaneseTestSet.js';
 import { SAMURAI_V1_COSTUME_ID, KATANA_V1_WEAPON_ID, SAMURAI_V1_LOADOUT } from '../entities/player/gear/samuraiV1.js';
@@ -58,8 +57,6 @@ export class TestingDirector {
     this._attached = false;
     this.npcs = new NpcSanctuary(game, { enabled: game?.level?.id === 'testing' });
     this.sandbox = null;
-    this.creator = null;
-
     this.maxHp = 180;
     this.hp = 180;
     this.maxPosture = 50;
@@ -463,13 +460,6 @@ export class TestingDirector {
     return this.sandbox;
   }
 
-  getOrCreateCreator() {
-    if (!this.creator && this.game) {
-      this.creator = new WorldCreatorSession(this.game);
-    }
-    return this.creator;
-  }
-
   toggleJapaneseEnv(enable) {
     return toggleJapaneseCourtyardEnv(this, enable);
   }
@@ -538,7 +528,7 @@ export class TestingDirector {
     if (stand && pos && Math.hypot(pos.x - stand.x, pos.z - stand.z) <= 4.4) {
       return '[@interact] Inspect Armor Stand · Outfits & Weapons';
     }
-    const extraIts = this.creator?.active ? this.creator.interactables : this.sandbox?.interactables;
+    const extraIts = this.sandbox?.interactables;
     if (extraIts?.length && pos) {
       for (const it of extraIts) {
         if (Math.hypot(pos.x - it.x, pos.z - it.z) <= (it.radius ?? 3.6)) {
@@ -556,7 +546,7 @@ export class TestingDirector {
     if (stand && pos && Math.hypot(pos.x - stand.x, pos.z - stand.z) <= 4.4) {
       return game?.hud?.armorStandUi?.open?.() ?? true;
     }
-    const extraIts = this.creator?.active ? this.creator.interactables : this.sandbox?.interactables;
+    const extraIts = this.sandbox?.interactables;
     if (extraIts?.length && pos) {
       for (const it of extraIts) {
         if (Math.hypot(pos.x - it.x, pos.z - it.z) <= (it.radius ?? 3.6)) {
@@ -572,7 +562,6 @@ export class TestingDirector {
     if (!(dt > 0) || !Number.isFinite(dt)) return;
     this.npcs?.update?.(dt, this.game?.player?.position ?? null);
     this.sandbox?.update?.(dt);
-    this.creator?.update?.(dt);
     this.lighting?.update?.(dt, this.game);
     // Delayed auto-respawn queue for rapid practice
     for (let i = this._pendingRespawn.length - 1; i >= 0; i--) {
@@ -657,6 +646,5 @@ export class TestingDirector {
     this.clearAll();
     this.npcs?.dispose?.();
     this.sandbox?.dispose?.();
-    this.creator?.dispose?.();
   }
 }

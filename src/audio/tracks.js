@@ -53,7 +53,10 @@ export class TrackBank {
   }
 
   _score() {
-    return SCORE.levels[this.E.game?.level?.id] || SCORE.levels.cinderwood;
+    const g = this.E.game;
+    const ov = g?.level?.isOpenWorld ? this.E._musicLevelOverride : null;
+    const id = ov || g?.level?.id;
+    return SCORE.levels[id] || SCORE.levels.cinderwood;
   }
 
   /** Prefetch the compressed bytes of this level's tracks (decoded only when they play). */

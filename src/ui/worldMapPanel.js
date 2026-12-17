@@ -13,10 +13,17 @@ import {
  * live player position, distance/travel-time ETAs, and click-to-place custom Waypoint Markers.
  */
 
+const mapPos = (regId, fx, fy) => {
+  const r = OPEN_REGIONS.find((o) => o.id === (regId === 'testing' ? 'refuge' : regId));
+  if (!r) return { x: fx, y: fy };
+  const p = worldToMapSvg(r.x, r.z);
+  return { x: Math.round(p.x), y: Math.round(p.y) };
+};
+
 export const WORLD_MAP_REGIONS = Object.freeze([
   {
     id: 'testing',
-    x: 500, y: 295,
+    ...mapPos('testing', 500, 295),
     kind: 'hub',
     lv: 'Lv. 1 – 15',
     name: 'Testing Grounds · Sanctuary',
@@ -27,7 +34,7 @@ export const WORLD_MAP_REGIONS = Object.freeze([
   },
   {
     id: 'wilds',
-    x: 185, y: 435,
+    ...mapPos('wilds', 185, 435),
     kind: 'lore',
     lv: 'Lv. 1 – 8',
     name: 'Resurrection Wilds',
@@ -38,7 +45,7 @@ export const WORLD_MAP_REGIONS = Object.freeze([
   },
   {
     id: 'cinderwood',
-    x: 221, y: 286,
+    ...mapPos('cinderwood', 221, 286),
     kind: 'boss',
     lv: 'Lv. 8 – 15',
     name: 'Cinderwood Hollow',
@@ -49,7 +56,7 @@ export const WORLD_MAP_REGIONS = Object.freeze([
   },
   {
     id: 'ash',
-    x: 359, y: 223,
+    ...mapPos('ash', 359, 223),
     kind: 'boss',
     lv: 'Lv. 15 – 22',
     name: 'Ashfall Courtyard',
@@ -60,7 +67,7 @@ export const WORLD_MAP_REGIONS = Object.freeze([
   },
   {
     id: 'starless',
-    x: 500, y: 130,
+    ...mapPos('starless', 500, 130),
     kind: 'boss',
     lv: 'Lv. 22 – 30',
     name: 'Starfall Crater',
@@ -71,7 +78,7 @@ export const WORLD_MAP_REGIONS = Object.freeze([
   },
   {
     id: 'ring',
-    x: 236, y: 144,
+    ...mapPos('ring', 236, 144),
     kind: 'boss',
     lv: 'Lv. 30 – 38',
     name: 'Skybreak Ring',
@@ -82,7 +89,7 @@ export const WORLD_MAP_REGIONS = Object.freeze([
   },
   {
     id: 'fox',
-    x: 339, y: 350,
+    ...mapPos('fox', 339, 350),
     kind: 'boss',
     lv: 'Lv. 38 – 46',
     name: 'Foxfire Terrace',
@@ -93,7 +100,7 @@ export const WORLD_MAP_REGIONS = Object.freeze([
   },
   {
     id: 'grove',
-    x: 397, y: 446,
+    ...mapPos('grove', 397, 446),
     kind: 'boss',
     lv: 'Lv. 46 – 54',
     name: 'Windless Grove',
@@ -104,7 +111,7 @@ export const WORLD_MAP_REGIONS = Object.freeze([
   },
   {
     id: 'code',
-    x: 548, y: 433,
+    ...mapPos('code', 548, 433),
     kind: 'boss',
     lv: 'Lv. 54 – 62',
     name: 'Hall of Falling Script',
@@ -115,7 +122,7 @@ export const WORLD_MAP_REGIONS = Object.freeze([
   },
   {
     id: 'city',
-    x: 749, y: 304,
+    ...mapPos('city', 749, 304),
     kind: 'boss',
     lv: 'Lv. 62 – 70',
     name: 'Halcyon Plaza',
@@ -126,7 +133,7 @@ export const WORLD_MAP_REGIONS = Object.freeze([
   },
   {
     id: 'veil',
-    x: 790, y: 433,
+    ...mapPos('veil', 790, 433),
     kind: 'boss',
     lv: 'Lv. 70 – 78',
     name: 'The Veiled Crossing',
@@ -137,7 +144,7 @@ export const WORLD_MAP_REGIONS = Object.freeze([
   },
   {
     id: 'foundry',
-    x: 693, y: 211,
+    ...mapPos('foundry', 693, 211),
     kind: 'boss',
     lv: 'Lv. 78 – 88',
     name: 'The Last Foundry',
@@ -148,7 +155,7 @@ export const WORLD_MAP_REGIONS = Object.freeze([
   },
   {
     id: 'interchange',
-    x: 834, y: 155,
+    ...mapPos('interchange', 834, 155),
     kind: 'boss',
     lv: 'Lv. 88 – 100',
     name: 'Interchange',
@@ -313,10 +320,10 @@ export class WorldMapPanel {
       oakvale_hamlet: 'Oakvale',
       moonlit_sanctuary: 'Moonlit Falls',
       misty_watchfort: 'Watchfort',
-      whispering_pines: 'Pine Woods',
-      caravan_wreck: 'Caravan',
-      sunken_abbey: 'Abbey',
-      obsidian_foothills: 'Magma Gate',
+      whispering_woods: 'Pine Woods',
+      lost_caravan: 'Lost Caravan',
+      sunken_abbey: 'Sunken Abbey',
+      caldera_garrison: 'Caldera Gate',
       marsh_village: 'Marsh Village',
     };
     for (const lm of OPEN_LANDMARKS) {

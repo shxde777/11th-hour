@@ -1298,6 +1298,9 @@ export class Dragon {
       if (!(lg.x > 0)) this._letGoSpan(lg);
       lg.x = this.dissolve;
       this._letGoShed(dt);
+      if (this.dissolve > 0.55) {
+        for (const w of this.rig.wings ?? []) w?.membrane?.mesh?.layers?.disable?.(LAYER_CASTER);
+      }
     } else lg.x = 0;
     for (const k in m) {
       const u = m[k].uniforms;

@@ -5854,7 +5854,7 @@ async function scenarioHero() {
     assert(threw && p.loadout.back === null, 'an unknown item id throws and changes nothing');
     p.setLoadout(DEFAULT_LOADOUT);
     drive();
-    assert(meshes() === n0 && p.rig.coat.length === 6 && p.rig.streamers.filter((S) => !S.weapon).length === 5 && p.sweep.sword === p.rig.sword && finite(), `back in the default set: ${meshes()} meshes, 6 coat panels, 5 cloak sheets`);
+    assert(meshes() === n0 && p.rig.coat.length === 6 && p.rig.streamers.filter((S) => !S.weapon).length === 5 && p.sweep.sword === (p.rig.blade ?? p.rig.sword) && finite(), `back in the default set: ${meshes()} meshes, 6 coat panels, 5 cloak sheets`);
     // the outfit before ADR-043 is still a loadout: bare-headed (the hair is built again), the
     // pauldron, the half-cape
     const { WANDERER_LOADOUT } = await imp('src/entities/player/gear/index.js');
@@ -5881,7 +5881,7 @@ async function scenarioHero() {
         for (const o of R.slots.weapon) o.traverse((m) => {
           if (!m.isMesh) return;
           const P = m.geometry.attributes.position, U = m.geometry.attributes.aGUV;
-          if (m.parent === R.sword) for (let i = 0; i < P.count; i++) pommelZ = Math.min(pommelZ, P.getZ(i));
+          if (m.parent === (R.blade ?? R.sword)) for (let i = 0; i < P.count; i++) pommelZ = Math.min(pommelZ, P.getZ(i));
           if (m.material !== M.blade && m.material !== M.bladeTip) return;
           for (let i = 0; i < P.count; i++) {
             const x = P.getX(i), z = P.getZ(i);
@@ -7345,6 +7345,7 @@ async function scenarioHeroLife() {
     const bad = [], whip = [];
     for (const [name, C] of Object.entries(SWINGS)) {
       if (C.line === 'point') continue; // a thrust has no plane
+      if (C.grip === 'reverse') continue; // (the reverse grip's `a` is the hand's frame, not the blade's)
       const ks = C.keys.filter((k) => Array.isArray(k.a) && k.u > 1.001 && k.u <= 2.001);
       const steep = Math.max(...ks.map((k) => Math.abs(k.a[1])));
       // the key where the blade is nearest to pointing ahead: its elevation is the cut's height there
@@ -16087,7 +16088,7 @@ async function scenarioBladeStop() {
 async function scenarioSfx() {
   out('\n== scenario SFX (the attack sounds: cues only on blue / red, recorded where loaded, the synth until then; hazards / bullets as before; ?sfx=old) ==');
   const SMP = await imp('src/audio/samples.js');
-  assert(SMP.DEFAULT_SFX === 'old' && SMP.sfxMode() === 'old', 'the recorded / designed sounds are off by default: every sound effect is its original synth (ADR-176)');
+  assert(SMP.DEFAULT_SFX === 'eleven' && SMP.sfxMode() === 'eleven' && !SMP.recOn(), 'the recorded / designed sounds are off by default (ADR-176); the default is the ElevenLabs set (ADR-eleven-sfx)');
   SMP.setSfxMode('new'); // (the sound passes are off by default, ADR-176: this scenario tests them)
   const { SAMPLE_FILES } = await imp('src/audio/sampleFiles.js');
   const { SLOT, BEAST, blowSlot } = await imp('src/audio/sampleList.js');

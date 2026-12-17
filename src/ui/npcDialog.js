@@ -116,7 +116,11 @@ export class NpcDialogPanel {
 
     if (actId === 'buyEmberSalt' && p) {
       if (g?.progression?.spendEchoes?.(50)) {
-        p._sandboxDmgMult = Math.max(p._sandboxDmgMult ?? 1, 1.15);
+        if (typeof p.applyTempTonic === 'function') {
+          p.applyTempTonic({ id: 'ember_salts', name: 'Ember Salts', dur: 120, mods: { dmgMult: 1.15 } });
+        } else {
+          p._sandboxDmgMult = Math.max(p._sandboxDmgMult ?? 1, 1.15);
+        }
         g?.audio?.playUiConfirm?.();
         setMsg(`Purchased & crushed Ember Salts (-50 Echoes): +15% Attack Resonance active (${g.progression.echoes} Echoes left).`);
       } else {
@@ -218,6 +222,32 @@ export class NpcDialogPanel {
       return;
     }
 
+    if (actId === 'openCodex') {
+      this.close();
+      g?.hud?.codexUi?.open?.();
+      return;
+    }
+
+    if (actId === 'openTalismans') {
+      this.close();
+      g?.hud?.talismansUi?.open?.();
+      return;
+    }
+
+    if (actId === 'openOaths') {
+      this.close();
+      g?.hud?.oathsUi?.open?.();
+      return;
+    }
+
+    if (actId === 'cycleBounty' && g?.dragon?.bounties) {
+      const next = g.dragon.bounties.cycleContract();
+      g.dragon._saveProgress?.();
+      g?.audio?.playUiTick?.();
+      setMsg(`Active Frontier Bounty: ${next.title} — ${next.desc} (+${next.echoes} Echoes)`);
+      return;
+    }
+
     if (actId === 'openMap') {
       this.close();
       g?.hud?.worldMapUi?.open?.();
@@ -299,8 +329,12 @@ export class NpcDialogPanel {
 
     if (actId === 'brewTonic' && p) {
       if (g?.progression?.spendEchoes?.(30)) {
-        p._sandboxDmgMult = Math.max(p._sandboxDmgMult ?? 1, 1.15);
-        if (g?.dragon) g.dragon._tonicTimer = 90;
+        if (typeof p.applyTempTonic === 'function') {
+          p.applyTempTonic({ id: 'ember_tonic', name: 'Alchemical Ember Tonic', dur: 90, mods: { dmgMult: 1.15 } });
+        } else {
+          p._sandboxDmgMult = Math.max(p._sandboxDmgMult ?? 1, 1.15);
+          if (g?.dragon) g.dragon._tonicTimer = 90;
+        }
         g?.audio?.playUiConfirm?.();
         setMsg(`Purchased & uncorked Ember Tonic (-30 Echoes): +15% Attack Resonance for 90s (${g.progression.echoes} Echoes left).`);
       } else {
@@ -324,7 +358,7 @@ export class NpcDialogPanel {
         g?.audio?.playUiConfirm?.();
         setMsg(`Your Spectral Warhorse's vigor is restored (${Math.round(p.mount.hp)}/${Math.round(p.mount.maxHp ?? 100)} HP). Press [G] outside walls to ride.`);
       } else {
-        setMsg('Defeat 3 risen skeletons in Resurrection Wilds & speak with The Fallen Knight (-770, 450) to claim the Spectral Warhorse.');
+        setMsg('Defeat 3 risen skeletons in Resurrection Wilds & speak with The Fallen Knight (-758, 472) to claim the Spectral Warhorse.');
       }
       return;
     }

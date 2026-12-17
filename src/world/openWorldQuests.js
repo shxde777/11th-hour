@@ -19,7 +19,7 @@ export const SIDE_QUESTS = Object.freeze([
     exp: 180,
     echoes: 140,
     check: (dir) => dir?.claimedChests?.has?.('oakvale_house_chest') || dir?.claimedChests?.has?.('oakvale_mill_chest') || dir?.claimedChests?.has?.('oakvale_cottage_chest'),
-    hint: () => 'Search Oakvale Hamlet & Mill (-560, 335) for Lost Supplies',
+    hint: () => 'Search Oakvale Hamlet & Mill (-545, 356) for Lost Supplies',
   },
   {
     id: 'moonlit_waterfall',
@@ -27,7 +27,7 @@ export const SIDE_QUESTS = Object.freeze([
     exp: 240,
     echoes: 200,
     check: (dir) => dir?.activatedRunes?.has?.('sanctuary_obelisk') || dir?.claimedChests?.has?.('sanctuary_waterfall_chest') || dir?.harvestedCrystals?.has?.('sanctuary_crystal_1'),
-    hint: () => 'Attune the Moonlit Sanctuary Stele or Crystal Grotto (-185, -125)',
+    hint: () => 'Attune the Moonlit Sanctuary Stele or Crystal Grotto (-182, -124)',
   },
   {
     id: 'sunken_abbey',
@@ -35,7 +35,7 @@ export const SIDE_QUESTS = Object.freeze([
     exp: 260,
     echoes: 220,
     check: (dir) => dir?.claimedChests?.has?.('sunken_abbey_chest') || dir?.claimedChests?.has?.('sunken_abbey_crypt') || dir?.readLore?.has?.('sunken_abbey_lore'),
-    hint: () => 'Explore the Sunken Brick Abbey & Crypt (+325, -85)',
+    hint: () => 'Explore the Sunken Brick Abbey & Crypt (+332, -102)',
   },
   {
     id: 'arena_duelists',
@@ -43,7 +43,7 @@ export const SIDE_QUESTS = Object.freeze([
     exp: 360,
     echoes: 320,
     check: (dir) => (dir?.defeatedDuelists?.size ?? 0) >= 4,
-    hint: (dir) => `Defeat the 4 Citadel Arena Challengers (${dir?.defeatedDuelists?.size ?? 0}/4) at Barracks Yard (-32, 32)`,
+    hint: (dir) => `Defeat the 4 Citadel Arena Challengers (${dir?.defeatedDuelists?.size ?? 0}/4) at Barracks Yard (-25.5, 31.5)`,
   },
   {
     id: 'first_enemy_return',
@@ -132,7 +132,7 @@ export class OpenWorldQuests {
     }
     const ch = conq + 1;
     const obj = !game?.progression?.mountUnlocked && (director?.quest?.killsInWilds ?? 0) < (director?.quest?.targetKills ?? 3)
-      ? `Break Skeletons (${director?.quest?.killsInWilds ?? 0}/3) -> Knight (-770,450)`
+      ? `Break Skeletons (${director?.quest?.killsInWilds ?? 0}/3) -> Knight (-758, 472)`
       : nextSide && nextSide.id !== 'first_enemy_return' && director?.unlockedBonfires?.has?.('refuge')
         ? `${nextSide.hint(director)} | Dominions ${conq}/11`
         : `Challenge Keeper Dominions (${conq}/11) · Map [N]`;

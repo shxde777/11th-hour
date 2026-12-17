@@ -10,9 +10,6 @@ import { VEGETATION_TYPES } from '../nature/vegetation.js';
 import {
   SHARED_ASSET_REGISTRY, REFERENCE_ASSETS_54, getAssetDef, listAssets,
 } from '../assets/assetRegistry.js';
-import {
-  ensureHydratedCustomObjects, collectCustomObjectsForIds, hydrateCustomObjectsFromPayload,
-} from '../creator/customObjectStore.js';
 import { spawnSharedAsset } from '../assets/assetFactory.js';
 import { STORY_NPCS } from '../../entities/npc/npcs.js';
 
@@ -74,7 +71,6 @@ export class SandboxSession {
     this.lastStatus = 'Sandbox Studio ready (campaign isolated).';
 
     this._loadFavs();
-    ensureHydratedCustomObjects(this.storage);
     this._mounted = false;
   }
 
@@ -517,7 +513,6 @@ export class SandboxSession {
   }
 
   exportJson() {
-    const customObjects = collectCustomObjectsForIds(this.instances.map((i) => i.assetId));
     return JSON.stringify({
       version: 1,
       kind: 'eleventh_hour_sandbox_layout',
@@ -528,14 +523,12 @@ export class SandboxSession {
         seed: i.seed,
       })),
       surfaceBrushes: this.surfaceBrushes,
-      customObjects,
     }, null, 2);
   }
 
   importJson(raw) {
     const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
     if (!parsed || !Array.isArray(parsed.instances)) throw new Error('Invalid sandbox JSON format');
-    hydrateCustomObjectsFromPayload(parsed.customObjects, this.storage);
     this.clearAll(false);
     this.surfaceBrushes = Array.isArray(parsed.surfaceBrushes) ? [...parsed.surfaceBrushes] : [];
     for (const item of parsed.instances) {

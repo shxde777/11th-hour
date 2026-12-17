@@ -173,8 +173,9 @@ const CSS = `
 
 /* ---------- c: the sword's path ---------- */
 .gm-c .gm-head { text-align: center; }
-.gm-c .gm-path { display: flex; justify-content: center; margin: 4px auto 0; width: 100%; max-width: 1320px; }
-.gm-c .gm-node { flex: 1 1 0; min-width: 0; max-width: 150px; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; padding: 6px 3px 8px; border-color: transparent; background: transparent; text-align: center; }
+.gm-c .gm-path { display: flex; justify-content: safe center; overflow-x: auto; scrollbar-width: none; gap: 2px; padding-bottom: 2px; margin: 4px auto 0; width: 100%; max-width: 1320px; }
+.gm-c .gm-path::-webkit-scrollbar { display: none; }
+.gm-c .gm-node { flex: 1 0 76px; min-width: 76px; max-width: 150px; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; padding: 6px 3px 8px; border-color: transparent; background: transparent; text-align: center; }
 .gm-c .gm-node.sel { background: rgba(255, 138, 61, 0.07); border-color: rgba(255, 138, 61, 0.45); }
 .gm-c .gm-node .gm-fire { font-size: 10px; }
 .gm-c .gm-mark { position: relative; display: block; width: 100%; text-align: center; color: var(--ab-faint); font-size: 13px; line-height: 18px; }
@@ -297,8 +298,8 @@ const CSS = `
   .gm-b .gm-xlist { margin-top: 6px; }
   .gm .gm-corner .gm-e { padding: 4px 8px; font-size: 9.5px; letter-spacing: 0.08em; }
   /* c: the path runs down the left, each fire a row */
-  .gm-c .gm-path { flex-direction: column; align-items: stretch; margin: 0; }
-  .gm-c .gm-node { max-width: none; flex: none; flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; padding: 0 10px 0 4px; min-height: 44px; text-align: left; }
+  .gm-c .gm-path { flex-direction: column; align-items: stretch; overflow-x: visible; margin: 0; }
+  .gm-c .gm-node { max-width: none; min-width: 0; flex: none; flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; padding: 0 10px 0 4px; min-height: 44px; text-align: left; }
   .gm-c .gm-node .gm-fire { display: none; }
   .gm-c .gm-mark { width: 22px; flex: none; align-self: stretch; display: flex; align-items: center; justify-content: center; line-height: 1; }
   .gm-c .gm-mark::before, .gm-c .gm-mark::after { top: auto; border-top: 0; border-left: 1px solid rgba(207, 214, 230, 0.22); left: 50%; right: auto; }
@@ -782,6 +783,8 @@ const CSS = `
   flex-direction: column;
   gap: 8px;
   padding: 14px;
+  max-height: 74vh;
+  overflow-y: auto;
   border: 1px solid rgba(207, 214, 230, 0.15);
   background: rgba(8, 11, 17, 0.92);
 }
@@ -912,7 +915,7 @@ const CSS = `
   color: #95efb0;
 }
 
-/* Platform Startup Selector (PC vs Mobile) */
+/* Platform Startup Selector (PC, Controller, Mobile) */
 .gm-home-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; justify-content: flex-start; }
 .gm-home-device {
   width: auto !important;
@@ -931,10 +934,10 @@ const CSS = `
 }
 .gm-home-device:hover { border-color: var(--ab-ember); color: #fff; }
 .gm-device-prompt { z-index: 70; }
-.gm-dev-shell { width: min(620px, calc(100vw - 24px)); padding: 20px 22px; }
+.gm-dev-shell { width: min(840px, calc(100vw - 24px)); padding: 20px 22px; }
 .gm-dev-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   margin-top: 14px;
 }
@@ -950,14 +953,14 @@ const CSS = `
   color: #dfe6f4;
   cursor: pointer;
 }
-.gm-dev-card:hover {
+.gm-dev-card:hover, .gm-dev-card.active {
   border-color: var(--ab-ember);
   background: linear-gradient(180deg, rgba(58, 28, 14, 0.85), rgba(14, 16, 24, 0.95));
 }
 .gm-dev-k { font-size: 9px; letter-spacing: 0.18em; color: var(--ab-ember); font-weight: 700; }
 .gm-dev-t { font-size: 13px; letter-spacing: 0.12em; color: #fff; font-weight: 700; }
 .gm-dev-d { font-size: 10.5px; line-height: 1.45; color: #9ea9bf; }
-@media (max-width: 600px) {
+@media (max-width: 720px) {
   .gm-dev-grid { grid-template-columns: minmax(0, 1fr); }
 }
 

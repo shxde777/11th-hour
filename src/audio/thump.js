@@ -25,7 +25,7 @@ import { impactK } from '../combat/impact.js';
 
 export const THUMP = {
   // strength of the sub per cut weight (player:hitDragon `weight`), before impactK('thump')
-  weight: { light: 0, sweep: 0, point: 0, slam: 1, cleave: 1.1, execute: 1.2 },
+  weight: { light: 0, sweep: 0, point: 0, trample: 0.75, slam: 1, cleave: 1.1, execute: 1.2 },
   heavyBranch: 0.7, // a heavy blow whose weight is a sweep / point (Piercing Gale, Rising Crescent, Horizon Cleave)
   crit: 0.55, // a crit (a broken foe) on a light weight: the sub, no dip
   knock: 0, // the light chain's sweep / point (the whirl, the lunge): an option (the audition plays 0.3)
@@ -87,7 +87,7 @@ export class Thump {
 
   /** The sub's strength for a landed blow (0: none). */
   strength(d) {
-    const tier = d.weight ?? (d.heavy ? 'slam' : 'light');
+    const tier = d.weight ?? (d.kind === 'trample' ? 'trample' : d.heavy ? 'slam' : 'light');
     let s = num(T.weight[tier], 0);
     const side = tier === 'sweep' || tier === 'point';
     if (d.heavy && side) s = Math.max(s, T.heavyBranch);

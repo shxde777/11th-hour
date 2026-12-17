@@ -116,6 +116,15 @@ export const SCORE = {
         T('starless-p4'),
       ],
     },
+    // The Interchange borrows existing tracks until the owner picks its score by ear (3 phases).
+    interchange: {
+      explore: T('starless-explore', { xfade: 3 }),
+      phases: [
+        T('cinder-p2', { xfade: 0.1 }),
+        T('starless-p3', { xfade: 0.5 }),
+        T('starless-p4'),
+      ],
+    },
   },
   intro: [
     T('intro-before-time-falls', { loop: false, xfade: 1.5 }),

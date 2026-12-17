@@ -3,6 +3,9 @@ import {
 } from './grandMovesets.js';
 import { isSamuraiV1Active } from './gear/samuraiV1.js';
 
+let waSeed = 0x4b93d21f;
+const waRnd = () => (waSeed = (Math.imul(waSeed, 1664525) + 1013904223) >>> 0) / 4294967296;
+
 export { ELDER_SPELLS, ELDER_SPELL_IDS, movesetSignature };
 
 // Per-Weapon Combat Styles, Movesets, Swing VFX & Signature Special Abilities + Elden Ring Spells
@@ -1195,24 +1198,24 @@ export function updateWeaponAbilities(fx, dt) {
     const z = zones[i];
     z.life -= dt;
     z.acc += dt;
-    if (add?.spawn && Math.random() < Math.min(1, dt * 16)) {
-      const a = Math.random() * Math.PI * 2;
-      const r = Math.random() * z.radius * 0.88;
+    if (add?.spawn && waRnd() < Math.min(1, dt * 16)) {
+      const a = waRnd() * Math.PI * 2;
+      const r = waRnd() * z.radius * 0.88;
       const isPoison = z.kind === 'poisonCloud';
       const defaultCol = isPoison ? [0.35, 1.55, 0.55] : z.kind === 'blackflamePool' ? [2.15, 2.05, 2.45] : z.kind === 'bloodPool' ? [2.25, 0.28, 0.30] : [2.55, 0.92, 0.22];
       const defaultEnd = isPoison ? [0.12, 0.65, 0.22] : z.kind === 'blackflamePool' ? [0.32, 0.16, 0.48] : z.kind === 'bloodPool' ? [0.65, 0.04, 0.08] : [0.95, 0.18, 0.04];
       const glyphs = z.glyphs ?? (isPoison ? '~*·+' : '^#*@');
       add.spawn({
         x: z.x + Math.cos(a) * r,
-        y: z.y + (Math.random() - 0.35) * 0.7,
+        y: z.y + (waRnd() - 0.35) * 0.7,
         z: z.z + Math.sin(a) * r,
-        vx: (Math.random() - 0.5) * 0.6,
-        vy: 0.45 + Math.random() * 0.65,
-        vz: (Math.random() - 0.5) * 0.6,
+        vx: (waRnd() - 0.5) * 0.6,
+        vy: 0.45 + waRnd() * 0.65,
+        vz: (waRnd() - 0.5) * 0.6,
         life: 0.42,
         size: 0.28,
         sizeEnd: 0.10,
-        glyph: glyphs[Math.floor(Math.random() * glyphs.length)],
+        glyph: glyphs[Math.floor(waRnd() * glyphs.length)],
         color: z.color ?? defaultCol,
         colorEnd: z.colorEnd ?? defaultEnd,
         alpha: 0.82,

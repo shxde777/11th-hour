@@ -16,6 +16,7 @@ import { GlyphParticles } from './render/particles.js';
 import { FireField } from './render/fireField.js';
 import { ShedDigits } from './render/shedDigits.js';
 import { ImpactRipple } from './render/impactRipple.js';
+import { DuelContact } from './combat/duelContact.js';
 import { StreakFx } from './entities/player/streakFx.js';
 import { TimeRip } from './entities/player/timeRip.js';
 import { stampUpdate, stampClear } from './combat/impactStamp.js';
@@ -29,6 +30,11 @@ import { HERO_LOOKS, LOOK_IDS, heroLookUrl } from './entities/player/gear/looks.
 import { SWORD_PARAM } from './entities/player/gear/index.js';
 import { Cosmetics } from './game/cosmetics.js';
 import { Progression } from './game/progression.js';
+import { Remembrances } from './game/remembrances.js';
+import { Talismans } from './game/talismans.js';
+import { Mastery } from './game/mastery.js';
+import { CursedOaths } from './game/oaths.js';
+import { BestiaryCodex } from './game/codex.js';
 import { SaveStore, resolveBootSettings } from './game/save.js';
 import { Hud } from './ui/hud.js';
 import { ArmoryPreview } from './ui/armoryPreview.js';
@@ -48,7 +54,7 @@ import { PerfReadout, perfFromSearch } from './dev/perfReadout.js';
 import { bootStep, bootDone, bootFail, fontSheetReady, travelArrived, travelNote } from './ui/bootLoader.js';
 import { precompile, warmDraw, warmMidFightFx } from './render/precompile.js';
 import { Prefs, applyPrefs } from './game/prefs.js';
-import { AutoQuality, FramePacer, gpuTimer, fpsCapOn, autoFromSearch, capFromSearch, floorFromSearch, autoShadowFromSearch, liteAutoFromSearch, asyncBenchFromSearch, createAutoBench } from './render/autoQuality.js';
+import { AutoQuality, FramePacer, gpuTimer, fpsCapOn, targetFpsLimit, autoFromSearch, capFromSearch, floorFromSearch, autoShadowFromSearch, liteAutoFromSearch, asyncBenchFromSearch, createAutoBench } from './render/autoQuality.js';
 
 // Boot + main loop. Builds the shared `game` context every module receives (see ARCHITECTURE.md).
 
@@ -87,13 +93,20 @@ async function boot() {
     ls = null;
   }
   let records;
+  const save = new SaveStore(ls);
+  save.hydrateFromWrapperSync();
   try {
     records = new Records(ls);
   } catch {
     records = new Records(null);
   }
-  const save = new SaveStore(ls);
-  const progression = new Progression(level?.isCinemaWorld ? null : ls);
+  const campaignStore = level?.isCinemaWorld ? null : ls;
+  const progression = new Progression(campaignStore);
+  const remembrances = new Remembrances(campaignStore);
+  const talismans = new Talismans(campaignStore);
+  const mastery = new Mastery(campaignStore);
+  const oaths = new CursedOaths(campaignStore);
+  const codex = new BestiaryCodex(campaignStore);
   const bootSettings = resolveBootSettings(save, location.search);
   const unlocks = new Unlocks(ls, location.search);
   const cosmetics = new Cosmetics(ls, records, location.search, { unlocks });
@@ -251,6 +264,11 @@ async function boot() {
     save,
     records,
     cosmetics,
+    remembrances,
+    talismans,
+    mastery,
+    oaths,
+    codex,
     eligibility: new Eligibility(location.search),
     rush,
     startRush() {
@@ -401,7 +419,14 @@ async function boot() {
       this.unlocks?.reload?.();
       this.cosmetics?.reload?.();
       this.progression?.reload?.();
+      this.remembrances?.reload?.();
+      this.talismans?.reload?.();
+      this.mastery?.reload?.();
+      this.oaths?.reload?.();
+      this.codex?.reload?.();
+      this.dragon?._loadProgress?.();
       this.applyProgressionToPlayer?.();
+      this.player?.syncBuildModifiers?.();
       this.input?.bindings?.reload?.();
       this.touch?.reload?.();
       this.hud?.newsUi?.reload?.();
@@ -504,8 +529,20 @@ async function boot() {
   pipeline.registerParticles(game.fx.add);
   pipeline.registerFire(game.fx.fire);
   game.progression.events = game.events;
+  game.remembrances.events = game.events;
+  game.talismans.events = game.events;
+  game.mastery.events = game.events;
+  game.oaths.events = game.events;
+  game.codex.events = game.events;
+  const activeFoeId = () => game.dragon?.activeBossRegion?.id
+    || game.player?.lockTarget?.speciesId
+    || (!game.level?.isOpenWorld && !game.level?.isTesting ? game.level?.id : null);
   game.events.on('dragon:death', (d) => {
-    if (game.state === 'title' || game.level?.isCinemaWorld) return;
+    if (game.state === 'title' || game.level?.isCinemaWorld || game.level?.isOpenWorld) return;
+    if (!d?.kind && !game.rush?.active && !game.level?.isTesting && game.level?.id) {
+      game.codex?.recordKill?.(game.level.id, game.flow?.stats?.attemptTime);
+      game.remembrances?.obtain?.(game.level.id);
+    }
     const isSkel = d?.kind === 'skeleton';
     const baseExp = isSkel ? 28 : 680;
     const baseEchoes = isSkel ? 42 : 480;
@@ -550,6 +587,32 @@ async function boot() {
     }
     game.applyProgressionToPlayer();
   });
+  game.events.on('dragon:postureBreak', (d) => {
+    const p = game.dragon?.position;
+    const x = d?.x ?? p?.x ?? game.player?.position?.x;
+    const y = (d?.y ?? p?.y ?? game.player?.position?.y ?? 0) + 1.1;
+    const z = d?.z ?? p?.z ?? game.player?.position?.z;
+    if (Number.isFinite(x + y + z)) pipeline.pushDistortion?.(x, y, z, [1.28, 0.72, 0.25], 0.24, 0.42, 0.015);
+    if (!game.rush?.active) {
+      const id = activeFoeId();
+      if (id) game.codex?.recordDefense?.(id, { postureBreak: true });
+    }
+  });
+  game.events.on('player:parry', () => {
+    if (game.rush?.active) return;
+    const id = activeFoeId();
+    if (id) game.codex?.recordDefense?.(id, { parry: true });
+  });
+  game.events.on('player:perfectDodge', () => {
+    if (game.rush?.active) return;
+    const id = activeFoeId();
+    if (id) game.codex?.recordDefense?.(id, { perfectDodge: true });
+  });
+  game.events.on('player:attack', (d) => {
+    if (!d?.quick || !game.player?.position) return;
+    const pos = game.player.position;
+    pipeline.pushDistortion?.(pos.x, pos.y + 1.0, pos.z, [0.55, 0.92, 1.35], 0.16, 0.25, 0.01);
+  });
   game.fx.shed = new ShedDigits(game); // a struck or dissolving body sheds its letters (shedDigits.js)
   game.fx.ripple = new ImpactRipple(game); // a struck body's letters take the blow (impactRipple.js)
   game.fx.stamp = { clear: () => stampClear(game) }; // the hit printed at the contact (impactStamp.js)
@@ -575,6 +638,7 @@ async function boot() {
   // the boss slot (ARCHITECTURE.md → Levels): the wyrm or the level's own boss; game.boss is the same
   game.dragon = level.createBoss(game);
   game.boss = game.dragon;
+  if (STORE_BUILD || new URLSearchParams(location.search).get('duelContact') !== '0') game.duelContact = DuelContact.for(game);
   await step('interface');
   game.armoryPreview = new ArmoryPreview(game);
   game.events.on('state', ({ to }) => {
@@ -591,6 +655,13 @@ async function boot() {
   wireDeviceHaptics(game);
   game.crash.attachGlobalListeners();
   game.flow = new GameFlow(game);
+  if (typeof addEventListener === 'function') {
+    const syncNative = () => game.save?.syncWrapper?.();
+    addEventListener('pagehide', syncNative);
+    globalThis.document?.addEventListener?.('visibilitychange', () => {
+      if (globalThis.document.visibilityState === 'hidden') syncNative();
+    });
+  }
   game.coop?.handlePostHudInit?.();
   game.lab = new Lab(game);
   // Seed Prefs audio/shake from SaveStore if saved, then apply prefs live on every change
@@ -598,10 +669,14 @@ async function boot() {
   if (Number.isFinite(game.settings.sfxVol) && game.prefs.values.sfx === 1 && game.settings.sfxVol !== 1) game.prefs.set('sfx', Math.round(game.settings.sfxVol * 10) / 10);
   if (Number.isFinite(game.settings.shakeScale) && game.prefs.values.shake === 1 && game.settings.shakeScale !== 1) game.prefs.set('shake', game.settings.shakeScale);
   applyPrefs(game);
+  game.hud?.setLockOnRing?.(game.lockOnRing);
+  game.hud?.setCinemaHud?.(game.cinemaHud);
   game.audio.setMusicVolume(game.settings.musicVol);
   game.audio.setSfxVolume(game.settings.sfxVol);
   game.prefs.onChange((changedId) => {
     applyPrefs(game);
+    game.hud?.setLockOnRing?.(game.lockOnRing);
+    game.hud?.setCinemaHud?.(game.cinemaHud);
     if (changedId === 'music' || changedId === null) {
       const m = game.prefs.get('music');
       game.settings.musicVol = m;
@@ -871,7 +946,9 @@ async function boot() {
   if (!STORE_BUILD) window.__perfReport = () => perf?.report() ?? 'add ?perf to the address';
   const frame = (now) => {
     requestAnimationFrame(frame);
-    pacer.on = fpsCapOn(game);
+    const capFps = targetFpsLimit(game);
+    pacer.fps = capFps || CONFIG.fpsCap.fps;
+    pacer.on = capFps > 0;
     if (!pacer.tick(now)) return;
     const rawDt = (now - last) / 1000;
     const realDt = Math.min(FRAME_MAX, rawDt);
@@ -954,6 +1031,7 @@ async function boot() {
     safe('flow', () => game.flow.update(dt, stepDt));
     safe('player', () => game.player.update(dt));
     safe('dragon', () => game.dragon.update(dt));
+    if (game.duelContact) safe('contact', () => game.duelContact.step());
     if (game.hauler) safe('hauler', () => game.hauler.update(dt));
   };
 
@@ -1013,7 +1091,8 @@ async function boot() {
 
     const tr = perf ? performance.now() : 0;
     pipeline.updateShadowCamera(viewAt ?? game.cameraRig.focus);
-    pipeline.render();
+    if (game.duelContact?.active) game.duelContact.render(pipeline);
+    else pipeline.render();
     if (perf) perf.add('render', performance.now() - tr);
     safe('lab', () => game.lab.postRender?.()); // the model viewer's sheet reads the frame back
     if (inspect.rect) inspect.draw();

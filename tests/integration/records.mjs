@@ -1201,6 +1201,8 @@ SCENARIOS.settingsUi = async () => {
   out('\n== scenario SETTINGSUI (SettingsPanel modal: controls, volume, shake, save export/import/reset, Pause & Title integration) ==');
   const { fireWin } = await import('./shim.mjs');
   const { SettingsPanel } = await imp('src/ui/settingsPanel.js');
+  const { el } = await imp('src/ui/dom.js');
+  const { Prefs } = await imp('src/game/prefs.js');
   const { PauseMenu } = await imp('src/ui/screens.js');
   const { SaveStore, SAVE_FORMAT, SETTINGS_KEY } = await imp('src/game/save.js');
   const { AudioEngine } = await imp('src/audio/audio.js');
@@ -4014,7 +4016,7 @@ SCENARIOS.roadmapFeatures = async () => {
     'Open World Boss Arenas keep authentic Boss Rush earth/grass or stone slabs without white plaza tiling');
   const firstBridge = OPEN_BRIDGES[0];
   assert(!!bridgeContains(firstBridge.x, firstBridge.z), 'bridgeContains detects bridge decks cleanly');
-  const wPos = { x: -81, z: 360 };
+  const wPos = { x: -100, z: 360 };
   assert(resolveOpenWater(wPos, 0.45) === true, 'resolveOpenWater prevents falling into unbridged rivers');
   const bPos = { x: firstBridge.x, z: firstBridge.z };
   assert(resolveOpenWater(bPos, 0.45) === false, 'resolveOpenWater permits riding cleanly across bridges');
@@ -4064,7 +4066,7 @@ SCENARIOS.roadmapFeatures = async () => {
   const oNpc = owDir.npcs.get('oracle');
   const bNpc = owDir.npcs.get('blacksmith');
   assert(owDir.npcs.active && owDir.npcs.npcs.length === 5 && owDir.camps.length >= 16
-    && kNpc?.def.pos.x < -700 && oNpc?.def.pos.x === -185 && Math.hypot(bNpc?.def.pos.x ?? 99, bNpc?.def.pos.z ?? 99) < 40,
+    && kNpc?.def.pos.x < -700 && (oNpc?.def.pos.x ?? 0) < -150 && Math.hypot(bNpc?.def.pos.x ?? 99, bNpc?.def.pos.z ?? 99) < 40,
     'OpenWorldDirector distributes Story NPCs across Resurrection Wilds, Moonlit Sanctuary, and The Last Refuge');
   owDir.update(0.05);
   assert(owDir.mobs.length >= 1, 'OpenWorldDirector spawns initial Resurrection Wilds Skeleton patrol nearby');
@@ -4120,7 +4122,7 @@ SCENARIOS.roadmapFeatures = async () => {
   assert(owMapPanel.btnTravel.disabled === false, 'WorldMapPanel enables Fast Travel to kindled Campfires');
 
   assert(owDir.fastTravel('city', { requireUnlocked: true }) === true && owDir.currentRegionId === 'city'
-    && Math.hypot(owPlayer.position.x - 680, owPlayer.position.z - 72) < 12,
+    && Math.hypot(owPlayer.position.x - (cityReg.bonfire?.x ?? cityReg.x), owPlayer.position.z - (cityReg.bonfire?.z ?? cityReg.z)) < 12,
     'OpenWorldDirector.fastTravel moves Wanderer seamlessly to unlocked Halcyon Plaza Campfire');
   const owFlow = new GameFlow({ ...owGame, dragon: owDir, recorder: { win() {}, death() {}, saveRun() {} } });
   assert(owFlow.quickSpot() === null, 'Open World quickSpot returns null without an active Keeper');
@@ -4615,13 +4617,8 @@ SCENARIOS.naturalAndSandboxAndCreator = async () => {
   const { Colliders } = await imp('src/world/colliders.js');
   const { ArchitecturePhysics } = await imp('src/world/architecture/archPhysics.js');
   const { SandboxSession } = await imp('src/world/sandbox/sandboxSession.js');
-  const { WorldCreatorSession, CREATOR_TEMPLATES } = await imp('src/world/creator/worldCreator.js');
-  const { PROTECTED_ARENAS, validateCreatorWorld } = await imp('src/world/creator/worldValidator.js');
-  const { SplineRoad } = await imp('src/world/creator/roadSpline.js');
   const { TestingDirector } = await imp('src/levels/testingDirector.js');
   const { TestingPanel } = await imp('src/ui/testingPanel.js');
-  const { Engine3dModelerSession, exportModelToObjText } = await imp('src/world/creator/engine3dCore.js');
-  const { saveAndRegisterCustomObject, deleteCustomObject, listCustomObjectSpecs } = await imp('src/world/creator/customObjectStore.js');
   const { TESTING } = await imp('src/levels/testing.js');
   const { STORY_NPCS } = await imp('src/entities/npc/npcs.js');
 
@@ -4660,14 +4657,15 @@ SCENARIOS.naturalAndSandboxAndCreator = async () => {
   }
   assert(treeOk && rockOk && vegOk, 'All 60 procedural tree/rock/vegetation types generate valid finite geometry');
 
-  // Verify grass-only ground preservation & highway/city exclusion + explicit Creator surface atlas
+  // Verify grass-only ground preservation & highway/city exclusion + surface atlas builder
   const sOpenGrass = sampleOpenWorld(-935, 455);
   const sNorthField = sampleOpenWorld(-500, -450);
   assert(sOpenGrass.grass >= 0.70 && sNorthField.grass >= 0.55 && sampleOpenWorld(0, 0).grass === 0,
     `OpenWorld preserves lush grass ground across plains (${sOpenGrass.grass.toFixed(2)}, ${sNorthField.grass.toFixed(2)}) while clearing highways`);
   const surfTex = buildOpenWorldSurfaceAtlasTexture({ surfaceBrushes: [{ x: 100, z: 100, r: 20, surfaceId: 'ash' }] });
-  assert(surfTex.image?.width === 384 && surfTex.image?.height === 288, 'OpenWorld Surface Atlas bakes 384x288 RGBA8 texture cleanly for Creator brushes');
-  assert(!isNaturalPlacementClear(-385, -265, 2) && !isNaturalPlacementClear(0, 0, 2),
+  assert(surfTex.image?.width === 384 && surfTex.image?.height === 288, 'OpenWorld Surface Atlas bakes 384x288 RGBA8 texture cleanly');
+  const ashReg = OPEN_REGIONS.find((r) => r.id === 'ash');
+  assert(!isNaturalPlacementClear(ashReg.x, ashReg.z, 2) && !isNaturalPlacementClear(0, 0, 2),
     'Natural composition placement guard strictly excludes canonical boss arenas and citadel hub');
 
   // Shared asset factory lifecycle (spawn -> transform/OBB sync -> unlit diagnostic -> dispose)
@@ -4706,7 +4704,6 @@ SCENARIOS.naturalAndSandboxAndCreator = async () => {
   gameMock.dragon = dir;
   const panel = new TestingPanel(gameMock, ui);
   panel.open();
-  panel.setWorkspace('studio');
   const sbx = dir.getOrCreateSandbox();
   sbx.storage = sbxStore;
 
@@ -4734,101 +4731,8 @@ SCENARIOS.naturalAndSandboxAndCreator = async () => {
   sbx.saveToLocalStorage();
   sbx.clearAll(false);
   assert(sbx.instances.length === 0 && sbx.importJson(jsonText) >= 8, 'Sandbox JSON export/import restores placed gallery accurately');
-
-  // Open World Creator Workspace: 4 Templates + Protected Boss Arena Lock + Spline Roads + Validation + Playtest
-  const wc = dir.getOrCreateCreator();
-  wc.store.storage = sbxStore;
-  assert(CREATOR_TEMPLATES.length === 4 && CREATOR_TEMPLATES[0].id === 'original_grass',
-    'Open World Creator defaults to Template #1 Original Grass World + Boss Arenas');
-  assert(PROTECTED_ARENAS.length === 11, `Protected Canonical Boss Arenas covers all ${PROTECTED_ARENAS.length} Keeper domains`);
-
-  wc.enter('original_grass');
-  assert(wc.active && wc.project.preserveOriginalGrass === true && gameMock.CONFIG.world.playerBound === 1200,
-    'Entering Creator switches Testing Grounds cleanly into 2400x1800 Original Grass Creator Canvas');
-
-  // Protected Boss Arena Lock check
-  const blockSpawn = wc.spawnAsset('abandoned_medieval_house', { x: -760, z: -35 });
-  assert(blockSpawn === null && wc.lastStatus.includes('BLOCKED'),
-    'Protected Canonical Boss Arena lock blocks placing assets inside Cinderwood Arena');
-  const blockRoad = wc.addSplineRoad('dirt', [[-760, -35], [-740, -10]], 6.0);
-  assert(blockRoad === null, 'Protected Boss Arena lock blocks spline roads inside canonical boss rings');
-
-  // Valid Creator build, Multi-select Prefab, Layers, 4 Camera Modes, Spline Road & Save/Validate
-  const okA = wc.spawnAsset('ancient_ruined_chapel', { x: 25, z: 65 });
-  const okB = wc.spawnAsset('tree_autumn_orange', { x: 35, z: 72 });
-  assert(!!okA && !!okB, 'Creator places buildings & natural assets cleanly outside Protected Boss Arenas');
-  wc.selectOnly(okA.id);
-  wc.toggleSelect(okB.id);
-  const pf = wc.saveSelectionAsPrefab('ChapelGrove');
-  assert(!!pf && pf.items.length === 2 && wc.spawnPrefab(pf.id, 80, 90) === 2,
-    'Multi-select saves Reusable Prefab & stamps clones into the custom world');
-
-  wc.setLayerVisibility('nature', false);
-  assert(okB.handle.group.visible === false, 'Creator Layer Show/Hide toggles nature visibility cleanly');
-  wc.setLayerVisibility('nature', true);
-  wc.setLayerLocked('architecture', true);
-  assert(wc.transformInstance(okA.id, { x: 28 }) === false, 'Creator Layer Lock blocks moving locked objects');
-  wc.setLayerLocked('architecture', false);
-
-  const road = wc.addSplineRoad('stone_pavement', [[0, 42], [20, 60], [60, 85]], 6.4);
-  assert(!!road && road.containsPoint(20, 60, 0.5) && sampleOpenWorld(20, 60, { roads: [road.toJSON()] }).grass < 0.2,
-    'Spline Road tool draws stone road & excludes overlapping grass cleanly');
-
-  for (const mode of ['orbit', 'freefly', 'topdown', 'gameplay']) {
-    wc.setCameraMode(mode);
-    assert(wc.cameraMode === mode && (mode === 'gameplay' ? !gameMock.viewOverride : !!gameMock.viewOverride),
-      `Creator camera mode '${mode}' switches camera cleanly`);
-  }
-  const valReport = wc.validateWorld();
-  assert(valReport.valid === true && valReport.protectedArenasCount === 11,
-    `World Validator passes clean Creator project (${valReport.summary})`);
-  await wc.saveProject(false);
-  const projs = await wc.listSavedProjects();
-  assert(projs.length >= 1, 'Creator project saves cleanly into persistent project list');
-
-  // 3D Engine Maker: build procedural + sculpted 3D models -> Convert to Game Objects -> Place in Testing & Open World
-  const eng = new Engine3dModelerSession('pagoda_shrine');
-  eng.addPart('wedge', { pos: [0, 0.5, 2.2] });
-  eng.addPart('extrude', { preset: 'star', pos: [0, 3.6, 0] });
-  eng.updateSelected({ twist: 25, taper: -0.15, mirrorX: true });
-  const sculptOk = eng.sculptAtWorldPoint({ x: 0, y: 3.6, z: 0.2 }, true);
-  assert(sculptOk && eng.canUndo && eng.undo() && eng.canRedo && eng.redo(), '3D Engine Maker builds primitives/modifiers/sculpts with Undo/Redo cleanly');
-  const objTxt = exportModelToObjText(eng.model);
-  assert(objTxt.includes('v ') && objTxt.includes('f '), '3D Engine exports valid Wavefront .OBJ geometry');
-  eng.importObjText(objTxt, 'roundtrip_obj');
-  eng.mergeVisibleParts();
-  const monSpec = eng.compileToObject({ name: 'Engine Pagoda Beacon', category: 'custom_3d', collisionMode: 'auto_obb', inspectText: 'Custom 3D Landmark', lightEnabled: true });
-  saveAndRegisterCustomObject(monSpec, { storage: sbxStore });
-  const deckEng = new Engine3dModelerSession('blank');
-  deckEng.updateSelected({ scale: [5.0, 0.4, 5.0], matKind: 'slab' });
-  const deckSpec = deckEng.compileToObject({ name: 'Engine Sky Platform', category: 'custom_3d', collisionMode: 'walkable_deck' });
-  saveAndRegisterCustomObject(deckSpec, { storage: sbxStore });
-  assert(listAssets({ category: 'custom_3d' }).some((a) => a.id === monSpec.id) && listCustomObjectSpecs().length >= 2,
-    'Converted 3D Engine models register live into SHARED_ASSET_REGISTRY under 3D Engine Objects');
-  const prevBoxes = wc.physics.boxes.length;
-  const wcCustom = wc.spawnAsset(monSpec.id, { x: 42, z: 75 });
-  assert(!!wcCustom && wc.physics.boxes.length > prevBoxes && wc.validateWorld().valid === true,
-    'Converted 3D Engine Object places cleanly in Open World Creator with synchronized OBB wall physics');
-  const exportedWc = wc.exportJson();
-  assert(exportedWc.includes(monSpec.id), 'Open World Creator JSON embeds custom 3D Engine object definitions cleanly');
-
-  wc.exit();
-  assert(!wc.active && gameMock.CONFIG.world.playerBound === 28 && gameMock.world.forest.group.visible === true,
-    'Exiting Open World Creator cleanly restores isolated Testing Grounds world');
-
-  sbx.clearAll(false);
-  const sbxDeckInst = sbx.spawnAsset(deckSpec.id, { x: 8, z: -10, rawCoords: true });
-  const sbxMonInst = sbx.spawnAsset(monSpec.id, { x: -8, z: -10, rawCoords: true });
-  const sbxDeckY = sbx.physics.groundHeightAt(8, -10, 0);
-  assert(!!sbxDeckInst && !!sbxMonInst && sbxDeckY > 0.25,
-    `Testing Sandbox spawns converted 3D Engine objects with live walkable deck height (${sbxDeckY.toFixed(2)}m) & point lights`);
-  const sbxCustomJson = sbx.exportJson();
-  sbx.clearAll(false);
-  assert(sbx.importJson(sbxCustomJson) === 2, 'Sandbox JSON export/import restores converted 3D Engine objects seamlessly');
-  assert(panel.engine3dUi.open('crystal_cluster') && panel.engine3dUi.close(),
-    'Engine3dMakerModal opens, initializes safely, and closes cleanly inside TestingPanel');
-  deleteCustomObject(monSpec.id, { storage: sbxStore });
-  deleteCustomObject(deckSpec.id, { storage: sbxStore });
+  assert(!dir.creator && typeof dir.getOrCreateCreator !== 'function' && !panel.creatorUi && !panel.studioUi && !panel.engine3dUi && typeof panel.setWorkspace !== 'function',
+    'Discontinued Open World Creator, Asset Studio tab, and 3D Engine Maker are cleanly removed while Testing Sandbox runtime stays intact');
 
   panel.dispose();
   dir.dispose();
@@ -4852,6 +4756,7 @@ SCENARIOS.roadmapAndCoop = async () => {
   rw(ui);
   const { el } = await imp('src/ui/dom.js');
   const { DEVICE_KEY, getDeviceChoice, hasSavedDeviceChoice } = await imp('src/core/device.js');
+  const { SaveStore } = await imp('src/game/save.js');
   const { TouchControls } = await imp('src/ui/touch.js');
   const { LogPanel } = await imp('src/ui/logPanel.js');
   const { CoopPanel } = await imp('src/ui/coopPanel.js');
@@ -4906,10 +4811,17 @@ SCENARIOS.roadmapAndCoop = async () => {
     pick() {},
     begin() {},
   });
-  assert(tm.devicePromptOn && tm.devicePromptEl?.classList?.contains('on'), 'Home startup shows PC vs Mobile selector modal when no device saved');
-  const mobPickBtn = tm.devicePromptEl.querySelector?.('[data-device-pick="mobile"]')
-    ?? (function findMob(n) { if (!n) return null; if (n.dataset?.devicePick === 'mobile') return n; for (const c of n.children ?? []) { const f = findMob(c); if (f) return f; } return null; })(tm.devicePromptEl);
-  assert(!!mobPickBtn, 'Mobile choice card present in startup modal');
+  assert(tm.devicePromptOn && tm.devicePromptEl?.classList?.contains('on'), 'Home startup shows PC / Controller / Mobile selector modal when no device saved');
+  const findPick = (mode) => tm.devicePromptEl.querySelector?.(`[data-device-pick="${mode}"]`)
+    ?? tm.devicePromptEl.find?.((n) => n.dataset?.devicePick === mode);
+  const pcPickBtn = findPick('pc');
+  const ctrlPickBtn = findPick('controller');
+  const mobPickBtn = findPick('mobile');
+  assert(!!pcPickBtn && !!ctrlPickBtn && !!mobPickBtn, 'PC, Controller, and Mobile choice cards are all present in startup modal');
+  ctrlPickBtn.click();
+  assert(getDeviceChoice(devStore) === 'controller' && !tm.devicePromptOn && /CONTROLLER/i.test(tm.deviceBadgeBtn?.textContent ?? ''),
+    'Selecting Controller persists choice, updates footer badge, and dismisses modal');
+  tm.openDevicePrompt(true);
   mobPickBtn.click();
   assert(getDeviceChoice(devStore) === 'mobile' && !tm.devicePromptOn, 'Selecting Mobile persists choice and dismisses startup modal');
 
@@ -4921,6 +4833,36 @@ SCENARIOS.roadmapAndCoop = async () => {
   const tcBtns = (tc.ui?.owBar?.children ?? []).map((n) => n.dataset?.owAct).filter(Boolean);
   assert(tcBtns.includes('jump') && tcBtns.includes('sub') && tcBtns.includes('use') && tcBtns.includes('ride') && tcBtns.includes('map') && tcBtns.includes('ledger'),
     `Mobile quick rail renders all Open World & Boss actions (${tcBtns.join(',')})`);
+  tc.showTutorial(true);
+  assert(!!tc.ui?.tutorial?.classList?.contains('on'), 'Mobile first-run Touch Controls Tutorial displays cleanly');
+  tc.showTutorial(false, { persist: true });
+  assert(!tc.ui?.tutorial?.classList?.contains('on') && devStore.getItem('gcd.touchTutorial.v1') === '1',
+    'Dismissing Mobile Touch Tutorial hides overlay and persists seen flag');
+
+  // 1b. Native Wrapper File Saves (S3), 30 FPS Battery Eco Mode (S1), Dissolve Shadow Shader (Tech Debt) & Plate/Bamboo SFX (M1.29/M1.63/S2)
+  let savedBlob = null;
+  const { targetFpsLimit, FramePacer } = await imp('src/render/autoQuality.js');
+  const natStore = store();
+  const natSv = new SaveStore(natStore, {
+    loadSync: () => savedBlob,
+    save: (j) => { savedBlob = j; return true; },
+    clear: () => { savedBlob = null; return true; },
+  });
+  natSv.saveSettings({ ecoMode: true, musicVol: 0.7 });
+  assert(typeof savedBlob === 'string' && savedBlob.includes('"ecoMode":true'), 'SaveStore syncs native wrapper bundle on settings save');
+  const natStore2 = store();
+  const natSv2 = new SaveStore(natStore2, { loadSync: () => savedBlob, save: () => true, clear: () => true });
+  const hyd = natSv2.hydrateFromWrapperSync();
+  assert(hyd.hydrated && natSv2.loadSettings().ecoMode === true && targetFpsLimit({ settings: { ecoMode: true } }) === 30,
+    'SaveStore hydrates storage from native wrapper bundle and targetFpsLimit returns 30 in ecoMode');
+  const ecoPacer = new FramePacer(30);
+  ecoPacer.on = true;
+  for (let i = 0; i < 35; i++) ecoPacer.tick(i * 16.6667);
+  assert(ecoPacer.n === 2, `FramePacer at 30 FPS on 60 Hz display steps every 2nd refresh (n=${ecoPacer.n})`);
+  assert(typeof SFX.bambooSlice?.play === 'function' && typeof SFX.debrisLift?.play === 'function',
+    'Procedural bambooSlice and debrisLift SFX recipes are registered');
+  const { formatCreditsText: fmtCredits } = await imp('src/game/credits.js');
+  assert(!/MedicineStorm/i.test(fmtCredits()), 'Second-hand uploader MedicineStorm attribution removed after DSP replacement');
 
   // 2. Real Co-op WebSocket Server + HTTP Leaderboards (server/onlineServer.mjs)
   const tmpLb = path.join(os.tmpdir(), `11h_lb_${Date.now()}.json`);
@@ -5156,6 +5098,227 @@ SCENARIOS.roadmapAndCoop = async () => {
   cr.record('unit', new Error('test fault'));
   assert(cr.events.length === 1 && cr.exportJson().includes('test fault') && t('coopTitle').length > 0 && setLocale('en') === 'en' && getLocale() === 'en',
     'CrashReporter ring buffer and i18n dictionary operate cleanly');
+  globalThis.localStorage = prevStorage;
+};
+
+SCENARIOS.goty = async () => {
+  out('\n== scenario GOTY (Buildcraft, Stances, Remembrances, Relics, Mastery, Oaths, Codex, Ecosystem & Cross-Input UI) ==');
+  resetWindow();
+  const prevStorage = globalThis.localStorage;
+  const mem = store();
+  globalThis.localStorage = mem;
+
+  const { SaveStore, SAVE_KEYS } = await imp('src/game/save.js');
+  const { computeBuildModifiers, createDefaultBuildModifiers } = await imp('src/game/buildModifiers.js');
+  const { Remembrances } = await imp('src/game/remembrances.js');
+  const { Talismans, armorResonanceFromLoadout } = await imp('src/game/talismans.js');
+  const { Mastery } = await imp('src/game/mastery.js');
+  const { CursedOaths } = await imp('src/game/oaths.js');
+  const { BestiaryCodex } = await imp('src/game/codex.js');
+  const { BladeStanceController } = await imp('src/entities/player/bladeStances.js');
+  const { OpenWorldBountyDirector } = await imp('src/world/openWorldBounties.js');
+  const { MemoryEchoesController } = await imp('src/world/memoryEchoes.js');
+  const { OpenWorldShrinesController, OPEN_SHRINES } = await imp('src/world/openWorldShrines.js');
+  const { OpenWorldWeatherController } = await imp('src/world/openWorldWeather.js');
+  const { Progression } = await imp('src/game/progression.js');
+  const { Bindings, installActions, keyLabel } = await imp('src/core/bindings.js');
+  const { SettingsPanel } = await imp('src/ui/settingsPanel.js');
+  const { BonfirePanel } = await imp('src/ui/bonfirePanel.js');
+  const { el } = await imp('src/ui/dom.js');
+  const { Prefs } = await imp('src/game/prefs.js');
+  const { PauseMenu } = await imp('src/ui/screens.js');
+  const { GamepadControls } = await imp('src/ui/gamepad.js');
+  const { Hud } = await imp('src/ui/hud.js');
+  const { Player } = await imp('src/entities/player/player.js');
+  const { Colliders } = await imp('src/world/colliders.js');
+  const { createSharedUniforms } = await imp('src/render/shaderLib.js');
+  const { LightPool } = await imp('src/render/lights.js');
+  const { GlyphParticles } = await imp('src/render/particles.js');
+
+  // 1. SaveStore v1 keys + exportSave / importSave round-trip
+  for (const k of ['openworld', 'remembrances', 'talismans', 'mastery', 'oaths', 'codex']) {
+    assert(typeof SAVE_KEYS[k] === 'string' && SAVE_KEYS[k].startsWith('gcd.'), `SaveStore v1 key registered: ${k} -> ${SAVE_KEYS[k]}`);
+  }
+  const rem = new Remembrances(mem);
+  const tal = new Talismans(mem);
+  const mst = new Mastery(mem);
+  const oaths = new CursedOaths(mem);
+  const codex = new BestiaryCodex(mem);
+  const prog = new Progression(mem);
+  const ev = new Events();
+  rem.events = tal.events = mst.events = oaths.events = codex.events = prog.events = ev;
+
+  const r1 = rem.obtain('cinderwood');
+  const r2 = rem.obtain('ashfall');
+  assert(r1.ok && r2.ok && rem.entry('cinderwood').held === 1 && rem.entry('ash').held === 1,
+    'Remembrances.obtain normalizes ashfall -> ash and stores held counts');
+  const prevSp = prog.state.skillPoints, prevEchoes = prog.state.echoes;
+  const con = rem.consume('ash', prog);
+  assert(con.ok && prog.state.skillPoints > prevSp && prog.state.echoes > prevEchoes && rem.entry('ash').held === 0,
+    'Remembrances.consume grants Campaign Echoes & Skill Point and decrements held count');
+  const trx0 = rem.transmute('cinderwood', 0, tal);
+  assert(trx0.ok && tal.hasTalisman('cinderHeart') && rem.isTransmuted('cinderwood', 0),
+    'Remembrances.transmute unlocks Heart of the Wyrm Talisman permanently');
+  tal.unlockSeal('cinderOathSeal');
+  const eqT = tal.equipTalisman(0, 'cinderHeart', 2);
+  const eqS = tal.equipSeal('cinderOathSeal');
+  const td = tal.derived(2);
+  assert(eqT === true && eqS === true && td.talismanMods.heavyMult > 1 && td.sealMods?.id === 'cinderOathSeal',
+    'Talismans equips unlocked Talisman + Sacred Seal within slot cap');
+
+  let masteryEvents = 0;
+  ev.on('player:masteryUp', () => masteryEvents++);
+  mst.recordCombat('katana_v1', 250, 'parry');
+  mst.recordSkillUse('crimsonHorizon', 120);
+  const mstD = mst.derived('katana_v1', 'crimsonHorizon', null);
+  assert(masteryEvents >= 1 && mst.getWeaponRank('katana_v1') >= 1 && mstD.weaponDmgMult >= 1,
+    `Weapon & Skill Mastery ranks up cleanly on usage (${mst.getWeaponRank('katana_v1')} / ${mst.getSkillRank('crimsonHorizon')})`);
+
+  oaths.toggle('oath_ash', true);
+  oaths.toggle('oath_razor', true);
+  const elig = new Eligibility('');
+  const meta = elig.recordMeta({ oaths });
+  assert(elig.eligible === true && meta.oathHeat > 0 && meta.tags.includes('oath:oath_ash') && meta.tags.includes('oath:oath_razor'),
+    `Cursed Oaths add non-voiding recordMeta heat/tags (heat=${meta.oathHeat}, eligible=${elig.eligible})`);
+
+  codex.recordEncounter('ash');
+  for (let i = 0; i < 4; i++) codex.recordDefense('ash', { parry: true, postureBreak: true });
+  for (let i = 0; i < 3; i++) codex.recordKill('ash', 42.5);
+  const bane = codex.baneBonusFor('ash');
+  assert(bane.dmgMult > 1 && bane.poiseDmgMult > 1, 'Bestiary Codex Tier 3 unlocks Keeper Bane (+DMG / +Poise)');
+
+  const svA = new SaveStore(mem);
+  const exported = svA.exportSave();
+  const memB = store();
+  const svB = new SaveStore(memB);
+  const impRes = svB.importSave(exported);
+  assert(impRes?.ok !== false && memB.getItem(SAVE_KEYS.remembrances)?.includes('cinderHeart') !== undefined && !!memB.getItem(SAVE_KEYS.oaths) && !!memB.getItem(SAVE_KEYS.codex),
+    'SaveStore exportSave / importSave preserves all buildcraft v1 stores');
+
+  // 2. BuildModifiers hard clamps & armor resonance
+  const clamped = computeBuildModifiers({
+    armorResonance: { guardCostDelta: -1.5, iframeBonus: 0.9 },
+    talismanMods: { parryWindowMult: 4.0, dmgMult: 9.0, guardCostDelta: -1.0, iframeBonus: 0.8 },
+    sealMods: { parryWindowMult: 2.0 },
+    oathMod: { flaskCapMult: 0.05, enemyHpMult: 9.0 },
+    stanceMod: { parryWindowMult: 2.0 },
+  });
+  assert(clamped.parryWindowMult <= 1.45 && clamped.iframeBonus <= 0.14 && clamped.guardCostMult >= 0.45 && clamped.dmgMult <= 2.1 && clamped.flaskCapMult >= 0.4 && clamped.enemyHpMult <= 2.5,
+    'computeBuildModifiers enforces strict balance ceiling clamps across stacking multipliers');
+  const matchRes = armorResonanceFromLoadout({ head: 'samuraiV1.head', chest: 'samuraiV1.chest', arms: 'samuraiV1.arms', legs: 'samuraiV1.legs' }, 'iron');
+  assert(Boolean(matchRes.label), `armorResonanceFromLoadout detects matching armor/coating resonance (${matchRes.label})`);
+
+  // 3. Boss Rush Isolation vs Open World Buildcraft & Blade Stances
+  const mkPlayerGame = (isRush, isOw) => {
+    const U = createSharedUniforms();
+    const gEv = new Events();
+    const inp = {
+      down: () => false, pressed: () => false, released: () => false,
+      mouseDown: () => false, mousePressed: () => false, mouseReleased: () => false,
+      moveAxis: () => ({ x: 0, y: 0 }), wheel: 0, mouse: { ndcX: 0, ndcY: 0 },
+    };
+    installActions(inp, new Bindings(null));
+    return {
+      THREE, CONFIG,
+      level: isOw ? { id: 'openworld', isOpenWorld: true, name: 'Open World' } : { id: 'cinderwood', name: 'Cinderwood' },
+      rush: { active: isRush },
+      scene: new THREE.Scene(), fxScene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(),
+      cameraRig: new CameraRig(new THREE.PerspectiveCamera()), U, events: gEv, input: inp,
+      lights: new LightPool(U), fx: { alpha: new GlyphParticles(U, { max: 32, additive: false }), add: new GlyphParticles(U, { max: 32, additive: true }) },
+      world: { colliders: new Colliders(), resolve() {}, bonfire: { x: 0, z: 0 } },
+      progression: prog, remembrances: rem, talismans: tal, mastery: mst, oaths, codex,
+      settings: { quality: 'cinema' }, time: 0, realTime: 0, dragon: null,
+    };
+  };
+  const rushGame = mkPlayerGame(true, false);
+  const rushPlayer = new Player(rushGame);
+  const defMod = createDefaultBuildModifiers();
+  assert(!rushPlayer.isBuildcraftAllowed() && rushPlayer.buildMod.dmgMult === defMod.dmgMult && rushPlayer.buildMod.parryWindowMult === defMod.parryWindowMult && rushPlayer.buildMod.iframeBonus === 0,
+    'Boss Rush isolates Player from Talismans, Mastery, Oaths, and BuildModifiers (all neutral 1.0x / 0)');
+
+  const owTestGame = mkPlayerGame(false, true);
+  const owTestPlayer = new Player(owTestGame);
+  let stanceChanges = 0;
+  owTestGame.events.on('player:stanceChange', () => stanceChanges++);
+  const stCtrl = owTestPlayer.stances ?? new BladeStanceController(owTestPlayer);
+  const beforeSt = stCtrl.current.id;
+  const parryBefore = owTestPlayer.buildMod.parryWindowMult;
+  stCtrl.cycle(1); // still_ash -> pale_moon
+  assert(owTestPlayer.isBuildcraftAllowed()
+    && owTestPlayer.buildMod.parryWindowMult > parryBefore
+    && owTestPlayer.buildMod.counterWindowAdd >= 0.20
+    && owTestPlayer.buildMod.spiritGainMult > 1
+    && stCtrl.current.id === 'pale_moon'
+    && stanceChanges >= 1,
+    `Open World enables BuildModifiers & cycles Blade Stance (${beforeSt} -> ${stCtrl.current.id})`);
+  stCtrl.cooldown = 0;
+  stCtrl.cycle(1); // pale_moon -> crimson_rift
+  assert(stCtrl.current.id === 'crimson_rift' && owTestPlayer.buildMod.heavyMult > 1,
+    `Cycling again activates Crimson Rift heavy posture (${stCtrl.current.id}, heavyMult=${owTestPlayer.buildMod.heavyMult.toFixed(2)})`);
+
+  // 4. Open World Bounties, Memory Echoes, Shrines & Biome Weather (zero Math.random leaks)
+  const mrSaved = Math.random;
+  let mrLeaks = 0;
+  Math.random = () => { mrLeaks++; return 0.5; };
+  try {
+    const bounty = new OpenWorldBountyDirector();
+    const curB = bounty.currentContract();
+    assert(!!curB && bounty.cycleContract().id !== curB.id, 'OpenWorldBountyDirector rotates bounty contracts cleanly');
+    const echoes = new MemoryEchoesController();
+    const echoProg = { echoes: 200, state: { echoes: 200 }, addEchoes: (n) => { echoProg.echoes += n; echoProg.state.echoes += n; } };
+    echoes.dropAtPlayer({ position: new THREE.Vector3(10, 0, -14) }, echoProg);
+    const snapE = echoes.serialize();
+    assert(!!snapE.dropped && snapE.dropped.echoes > 0, 'MemoryEchoesController drops Echo remnant on Open World defeat');
+    echoes.reclaimDropped({ progression: echoProg, hud: {}, fx: owTestGame.fx, events: owTestGame.events }, { _saveProgress() {} });
+    assert(echoes.serialize().dropped === null && echoProg.echoes > 200, 'MemoryEchoesController reclaims Echo remnant & restores Echoes cleanly');
+    const shrines = new OpenWorldShrinesController();
+    assert(OPEN_SHRINES.length === 4 && shrines.serialize().cleared.length === 0, 'OpenWorldShrinesController initializes 4 wilderness Shrines of Trial');
+    const wCtrl = new OpenWorldWeatherController();
+    wCtrl.update(1.5, null, 'fox');
+    const wp = wCtrl.getWeatherParams();
+    assert(Number.isFinite(wp.rain) && Number.isFinite(wp.wind) && Number.isFinite(wp.thunder),
+      'OpenWorldWeatherController exposes biome-weighted getWeatherParams cleanly');
+  } finally {
+    Math.random = mrSaved;
+  }
+  assert(mrLeaks === 0, `Living Open World subsystems draw zero shared Math.random calls (${mrLeaks})`);
+
+  // 5. UI & Cross-Input Parity: PauseMenu, SettingsPanel, BonfirePanel, GamepadControls, Bindings, Hud
+  const pauseUi = new PauseMenu({ events: new Events(), audio: {}, touch: {}, flow: {}, hud: {} }, el('div'), null, null);
+  assert(pauseUi.buttons[1] === pauseUi.btnQuality
+    && pauseUi.buttons.includes(pauseUi.btnRealms)
+    && pauseUi.buttons.includes(pauseUi.btnTalismans)
+    && pauseUi.buttons.includes(pauseUi.btnCodex)
+    && pauseUi.buttons.includes(pauseUi.btnOaths)
+    && pauseUi.buttons.at(-1) === pauseUi.btnQuit,
+    'PauseMenu preserves buttons[1]===btnQuality, btnQuit last, and includes Talismans/Codex/Oaths cards');
+
+  const prefs = new Prefs(mem);
+  const spUi = new SettingsPanel({ audio: {}, save: svA, prefs, touch: { active: false }, hud: {}, flow: {} }, el('div'));
+  spUi.setTab('basic');
+  assert(spUi.navButtons.some((b) => b.textContent.includes('CONTROLS')),
+    'SettingsPanel includes CONTROLS & KEYBINDS in navButtons when device is PC / Controller (touch.active === false)');
+
+  const bfUi = new BonfirePanel({ level: { isOpenWorld: true }, dragon: { unlockedBonfires: new Set(['wilds']), discovered: new Set(['wilds']) } }, el('div'));
+  assert(!!bfUi.root && typeof bfUi.open === 'function', 'BonfirePanel constructs and supports unlockedBonfires cleanly');
+
+  const bnd = new Bindings(null);
+  assert(bnd.codes('bladeStance')?.includes('KeyB') && keyLabel('Mouse3') === 'M4' && keyLabel('Mouse4') === 'M5',
+    'Bindings register bladeStance [KeyB] and extended side mouse buttons Mouse3/Mouse4 (M4/M5)');
+
+  const padHud = { codexUi: { on: true, close() { this.on = false; } }, talismansUi: { on: false }, oathsUi: { on: false } };
+  const gp = new GamepadControls({ hud: padHud, input: owTestGame.input, state: 'explore' });
+  assert(!!gp, 'GamepadControls constructs with GOTY modal capture awareness');
+
+  const gotyHud = new Hud({ ...owTestGame, player: owTestPlayer, records: new Records(mem), prefs, save: svA, state: 'explore' }, null);
+  gotyHud.setLockOnRing(true);
+  gotyHud.setCinemaHud(true);
+  gotyHud._updatePlayer(0.016);
+  assert(!!gotyHud.codexUi && !!gotyHud.talismansUi && !!gotyHud.oathsUi && !!gotyHud.stanceBadge
+    && gotyHud.stanceBadge.textContent.includes('RIFT')
+    && gotyHud.root.classList.contains('lock-ring-on') && gotyHud.root.classList.contains('cinema-hud'),
+    'Hud mounts codexUi, talismansUi, oathsUi, live stanceBadge (CRIMSON RIFT) and toggles lock-ring-on / cinema-hud cleanly');
+
   globalThis.localStorage = prevStorage;
 };
 

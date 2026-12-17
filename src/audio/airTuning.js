@@ -123,6 +123,43 @@ export const AIR_TUNE = Object.freeze({
       drone: { f: 38, fifth: 57, gain: 0.022, sway: [0.35, 11] },
       hushWind: 0.4,
     }),
+    // the Interchange: dry highway wind and concrete grit under the overpass; no woodland crickets on concrete
+    interchange: Object.freeze({
+      old: { wind: 0, voices: 0 },
+      wind: { gain: 0.23, base: 0.36, level: 0.45, gust: 0.75, idle: 0.4, sway: [0.18, 12], lp: [280, 960], hp: 48, q: 0.75, rate: [0.95, 1.15], pan: 0.65 },
+      whistle: { gain: 0.012, f: 880, rise: 0.16, q: 12 },
+      grit: { gain: 0.016, hp: 3600, level: 0.22 },
+      drone: { f: 42, fifth: 63, gain: 0.01, sway: [0.22, 16] },
+      hushWind: 0.35,
+    }),
+    // the Open World continent: rolling wind across hills and woods, distant crickets, rain and far storm thunder
+    openworld: Object.freeze({
+      old: { wind: 0, voices: 0 },
+      wind: { gain: 0.25, base: 0.28, level: 0.52, gust: 0.78, idle: 0.32, sway: [0.28, 12], lp: [250, 860], hp: 0, q: 0.6, rate: [0.85, 1.08], pan: 0.6 },
+      leaves: { gain: 0.045, bp: 2600, q: 0.7 },
+      rain: { gain: 0.12, hp: 360, lp: 2400 },
+      crickets: { voices: [[4200, -0.6, 0.015], [4700, 0.55, 0.012]], period: [0.55, 0.9], pulses: 2, on: [3, 10], off: [3, 10], rev: 0.5 },
+      thunder: { gain: 0.45, delay: [1.2, 4.0], len: [3.2, 6.0], lp: 125, gap: 4.5 },
+      hushWind: 0.35,
+    }),
+    // the Hall of Falling Script: a cold draught through tall archive colonnades, dry dust and a low hall hum; no crickets
+    code: Object.freeze({
+      old: { wind: 0, voices: 0 },
+      wind: { gain: 0.19, base: 0.26, level: 0.42, gust: 0.72, idle: 0.28, sway: [0.16, 15], lp: [190, 580], hp: 36, q: 0.95, rate: [0.82, 0.98], pan: 0.45 },
+      grit: { gain: 0.007, hp: 4000, level: 0.15 },
+      drone: { f: 44, fifth: 66, gain: 0.012, sway: [0.25, 17] },
+      hushWind: 0.45,
+    }),
+    // Halcyon Plaza: rain over empty concrete and wind whining past unbuilt steel towers; no crickets
+    city: Object.freeze({
+      old: { wind: 0, voices: 0 },
+      wind: { gain: 0.22, base: 0.32, level: 0.48, gust: 0.74, idle: 0.36, sway: [0.22, 11], lp: [240, 880], hp: 42, q: 0.85, rate: [0.9, 1.1], pan: 0.65 },
+      whistle: { gain: 0.014, f: 960, rise: 0.15, q: 11 },
+      grit: { gain: 0.01, hp: 3600, level: 0.18 },
+      rain: { gain: 0.13, hp: 350, lp: 2500 },
+      thunder: { gain: 0.4, delay: [1.5, 4.5], len: [3.0, 5.5], lp: 120, gap: 5 },
+      hushWind: 0.35,
+    }),
   }),
 
   /** a level with no block of its own: a low breeze, nothing else */

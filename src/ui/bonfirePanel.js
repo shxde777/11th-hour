@@ -73,6 +73,49 @@ export class BonfirePanel {
     this.btnMap.dataset.bonfireAction = 'map';
     el('span', '', 'WORLD MAP [N]', this.btnMap);
 
+    this.btnTalismans = button(acts, 'gm-close', () => {
+      this.close();
+      this.game?.hud?.talismansUi?.open?.();
+    });
+    this.btnTalismans.dataset.bonfireAction = 'talismans';
+    el('span', '', 'TALISMANS & STANCE', this.btnTalismans);
+
+    this.btnOaths = button(acts, 'gm-close', () => {
+      this.close();
+      this.game?.hud?.oathsUi?.open?.();
+    });
+    this.btnOaths.dataset.bonfireAction = 'oaths';
+    el('span', '', 'ALTAR OF OATHS', this.btnOaths);
+
+    this.btnCodex = button(acts, 'gm-close', () => {
+      this.close();
+      this.game?.hud?.codexUi?.open?.();
+    });
+    this.btnCodex.dataset.bonfireAction = 'codex';
+    el('span', '', 'CODEX & REMEMBRANCES', this.btnCodex);
+
+    this.btnVigil = button(acts, 'gm-close', () => {
+      const w = this.game?.dragon?.weather;
+      if (!w) return;
+      const next = (Math.floor((w.hour + 6) % 24));
+      w.setTimeOfDay?.(next);
+      this.game?.audio?.playUiTick?.();
+      this.refresh();
+      this.msgEl.textContent = `Passed time at the hearth until ${w.phaseLabel} (${w.hourText}).`;
+    });
+    this.btnVigil.dataset.bonfireAction = 'vigil';
+    el('span', '', 'PASS TIME (+6H VIGIL)', this.btnVigil);
+
+    this.btnRematch = button(acts, 'gm-close', () => {
+      const cur = OPEN_REGIONS.find((r) => r.id === this.activeRegionId);
+      if (cur?.bossId) {
+        this.close();
+        this.game?.dragon?.challengeKeeper?.(cur.id);
+      }
+    });
+    this.btnRematch.dataset.bonfireAction = 'rematch';
+    this.btnRematchSpan = el('span', '', 'KEEPER REMATCH', this.btnRematch);
+
     el('div', 'ab-bf-sec', 'FAST TRAVEL BETWEEN UNLOCKED CAMPFIRES', shell);
     this.gridEl = el('div', 'ab-bf-grid', null, shell);
     this.msgEl = el('div', 'ab-bf-sub', '', shell);
@@ -110,12 +153,20 @@ export class BonfirePanel {
     const ow = g?.dragon;
     const pr = g?.progression;
     const snap = pr?.snapshot?.();
-    const discovered = ow?.discovered instanceof Set ? ow.discovered : new Set(['wilds']);
+    const unlockedSet = ow?.unlockedBonfires instanceof Set
+      ? ow.unlockedBonfires
+      : (ow?.discovered instanceof Set ? ow.discovered : new Set(['wilds']));
     const conquered = ow?.conquered instanceof Set ? ow.conquered : new Set();
 
     const curReg = OPEN_REGIONS.find((r) => r.id === this.activeRegionId) ?? OPEN_REGIONS[1];
     this.titleEl.textContent = `CAMPFIRE · ${curReg.name}`;
-    this.subEl.textContent = `HP, Guard & Flasks restored · Unlocked Campfires: ${discovered.size} / ${OPEN_REGIONS.length}`;
+    this.subEl.textContent = `HP, Guard & Flasks restored · Unlocked Campfires: ${unlockedSet.size} / ${OPEN_REGIONS.length}`;
+    if (this.btnRematch) {
+      this.btnRematch.style.display = curReg?.bossId ? '' : 'none';
+      if (this.btnRematchSpan) {
+        this.btnRematchSpan.textContent = conquered.has(curReg.id) ? `REMATCH: ${curReg.bossName}` : `CHALLENGE: ${curReg.bossName}`;
+      }
+    }
 
     if (snap) {
       const pts = (snap.statPoints || 0) + (snap.skillPoints || 0);
@@ -132,7 +183,7 @@ export class BonfirePanel {
     this.msgEl.textContent = '';
 
     for (const reg of OPEN_REGIONS) {
-      const unlocked = discovered.has(reg.id);
+      const unlocked = unlockedSet.has(reg.id);
       const isCur = reg.id === this.activeRegionId;
       const done = conquered.has(reg.id);
       const cls = `ab-bf-card${isCur ? ' cur' : ''}${unlocked ? '' : ' locked'}`;

@@ -21,11 +21,6 @@ export const SAVE_KEYS = Object.freeze({
   telemetry: 'gcd.telemetry.v1',
   progression: 'gcd.progression.v1',
   openworld: 'gcd.openworld.v1',
-  remembrances: 'gcd.remembrances.v1',
-  talismans: 'gcd.talismans.v1',
-  mastery: 'gcd.mastery.v1',
-  oaths: 'gcd.oaths.v1',
-  codex: 'gcd.codex.v1',
 });
 
 export const SHAKE_PRESETS = Object.freeze([

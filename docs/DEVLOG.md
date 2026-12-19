@@ -5,6 +5,28 @@ verification, open issues / next steps. Keep entries short; link commits/PRs whe
 
 ---
 
+## 2026-12-19 — Handover Audit: `FREE_ARMORY` Open World Gating, Skeleton `aPart` Fix, Gothic Clock & Stale Ref Cleanup
+
+**Goal:** audit and finish the existing uncommitted working tree (68 tracked files + `src/ui/gothicClock.js`) without discarding edits or committing, verify invariants (`Player.isBuildcraftAllowed()`, `FREE_ARMORY`, protected Vaelgrim files, deleted RPG systems), visually inspect the Gothic clock / minimap / Open World UI in a live browser, and sync stale docs.
+
+- **Audited & verified invariants:** confirmed zero lingering imports/references to deleted modules (`bladeStances`, `remembrances`, `talismans`, `mastery`, `oaths`, `codex`, `buildModifiers`, `codexPanel`, `talismansPanel`, `oathsPanel`) across `src/` (only intentional negative assertions in `tests/integration/records.mjs`), zero edits in `src/entities/dragon/**`, `src/levels/cinderwood.js`, or `src/world/forest.js`, and safe legacy-key handling in `SaveStore.importSave()`.
+- **`FREE_ARMORY` Open World gating (`src/main.js`):** per owner choice, passed `{ unlocks, free: !level?.isOpenWorld }` to `Cosmetics` so Open World campaign is progression-locked while `TESTING` stays unlocked and Title / Boss Rush / Cinema / `records.mjs` retain the `FREE_ARMORY = true` preview default.
+- **Concrete fixes from audit & browser pass:**
+  - `src/entities/enemies/skeleton/skeletonModel.js`: ensured `aPart` is attached in `addMesh` when absent (fixing missing `aPart` on the shoulder tatter scrap and knee patellas caught by `records.mjs`; all 4 variants now pass `bad=0`, rigid-batched `skirmisher` = 36 total / 8 batch meshes, 7 draw batches).
+  - `src/ui/testingPanel.js`: guarded `d.lastHitDamage` / `d.recentDps` against `NaN / undefined DPS` in Open World Sandbox, and updated `WORLD MAP [N]` -> `WORLD MAP [M]`.
+  - `src/ui/bonfirePanel.js`, `src/levels/openWorldDirector.js`, `src/ui/coopPanel.js`, `src/ui/npcDialog.js`, `src/ui/screens.js`: replaced remaining `TARNISHED LEDGER` and `WORLD MAP [N]` strings/comments with `CONQUEROR'S LEDGER` and `WORLD MAP [M]`.
+  - `src/ui/gothicClock.js`: adjusted Roman-numeral radius (`0.635 -> 0.67`) and font size (`0.098 -> 0.088`) so `VII` and `VI` separate cleanly at the bottom of the dial.
+  - `src/ui/hudStyle.js`: added `overscroll-behavior: contain` on `.ab-sbx-body`.
+- **Docs synced:** updated `docs/ARCHITECTURE.md` (removed stale deleted-system events, kept `relic:chime` with live callers, documented `GothicClock`, `Minimap`, `Bindings`, and `FREE_ARMORY` gating in its own non-event section) and `docs/ROADMAP.md` (removed false `[x]` entries for deleted systems and `SaveStore` list, added Gothic Clock/Minimap/`QUESTS [Y]` line).
+- **Verification:** `node --check` on edited modules; `changedcheck`, `glyphcheck`, `servecheck`, `changelogcheck` all passed; `records.mjs` passed twice (post-skeleton fix & post-UI fixes, `0` console errors/warnings); `integ.mjs . asciihud,streakhud,sfx,pad,remap,reach,tech` passed (plus post-`ARCHITECTURE.md` re-run of `asciihud`, 131-event catalogue clean); `cost.mjs . all` passed (`COST OK`, all 11 realms desktop + `@phone` within budget); `npm run build` succeeded. Live Chromium inspection (`1280x720` PC Open World + Testing Grounds, mobile viewport `device=mobile`) verified the Gothic clock (`I–XII`, `11TH HR 23:00` glow, `DAWN 06:00`, transparent exterior), centered ASCII minimap (`MAP [M]`, `X / Z`, `Players: 1`), `QUESTS [Y]` toggle, `CONQUEROR'S LEDGER`, Pause Menu, `FREE_ARMORY` locking in Open World vs unlocked in `TESTING`, `0 / 0 DPS`, `VII`/`VI`/`V` spacing, and `0` console/page errors.
+- **Open issues / notes:**
+  - Browser ran at `15–21 FPS` inside the built-in webview during Open World/Testing inspection (should be profiled on low-end 4 GB hardware target).
+  - Pre-existing mobile layout: on `?level=openworld&device=mobile`, the top-left quick bar (`JUMP/SUB/USE/RIDE/MAP/RPG`) overlapped `SP`/`GD`/flask rows and lower title menu items extended past `390px` height; the captured mobile frame was square (`>560px` height), so `QUESTS [Y]` auto-collapse didn't trigger there (verified in `records.mjs` unit check).
+  - Playwright `scrollIntoViewIfNeeded` inside Sandbox still shifted the outer page scroll; manual wheel scrolling uses `overscroll-behavior: contain`.
+  - No commit made (per handover instructions).
+
+---
+
 ## 2026-11-29 — Isolated Port (Phase 3): Hero Combo Polish, Middle Guard Stance, Touch Controls & Test Sync
 
 **Goal:** complete the upstream sync from `gcd-main` / `eshin087/gcd` for hero motion/cloth/slash polish (`ADR-292`), middle-guard stance (`ADR-275`), touch Swipe Dodge (`ADR-271`) & left/right guard options (`ADR-278`), plus integration test & `--changed` CI runner alignment while keeping `11th hour` costumes (`DEFAULT_LOOK = 'shroud'`, `MAGE_LOOKS`, `ELDEN_LOOKS`, `REF11_LOOKS`), 13 Arsenal weapons/movesets/stances/VFX, `SwordSweep` `this.dims`, `armoryPal`, `progression`, `saveSettings`, `Mount`, `Testing Grounds` (+ waterfall/pond), and `SPECIAL_LEVELS` Foundry completely isolated and intact.

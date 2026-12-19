@@ -284,8 +284,8 @@ export function buildLabStudio(lab, root) {
     st.enchants.push([eid, b]);
   }
 
-  // Elden Ring Spells
-  el('div', 'lab-sub', `ELDEN SPELLS (${ELDER_SPELL_IDS.length}) · [V]`, body);
+  // Arcane Spells
+  el('div', 'lab-sub', `ARCANE SPELLS (${ELDER_SPELL_IDS.length}) · [B]`, body);
   const spGrid = el('div', 'lab-grid', null, body);
   for (const sid of ELDER_SPELL_IDS) {
     const sp = ELDER_SPELLS[sid];

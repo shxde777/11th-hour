@@ -185,7 +185,7 @@ export class NpcDialogPanel {
       const res = g?.progression?.grantExp?.(500, 'npc');
       g?.applyProgressionToPlayer?.();
       g?.hud?.testingPanel?.refresh?.();
-      setMsg(`Tarnished Ledger stirs: +500 EXP (${res?.leveledUp ? `Reached Lv.${res.level}!` : `Lv.${g?.progression?.state?.level ?? 1}`}).`);
+      setMsg(`Conqueror's Ledger stirs: +500 EXP (${res?.leveledUp ? `Reached Lv.${res.level}!` : `Lv.${g?.progression?.state?.level ?? 1}`}).`);
       return;
     }
 
@@ -219,24 +219,6 @@ export class NpcDialogPanel {
         (g?.dragon?._saveProgress ?? g?.dragon?._saveState)?.call(g.dragon);
         setMsg(`Hunt Risen Skeletons patrolling Resurrection Wilds (${kills}/${need} broken). Return to claim the Spectral Warhorse [G] once 3 fall.`);
       }
-      return;
-    }
-
-    if (actId === 'openCodex') {
-      this.close();
-      g?.hud?.codexUi?.open?.();
-      return;
-    }
-
-    if (actId === 'openTalismans') {
-      this.close();
-      g?.hud?.talismansUi?.open?.();
-      return;
-    }
-
-    if (actId === 'openOaths') {
-      this.close();
-      g?.hud?.oathsUi?.open?.();
       return;
     }
 
@@ -298,7 +280,7 @@ export class NpcDialogPanel {
     if (actId === 'respec') {
       g?.progression?.respec?.();
       g?.applyProgressionToPlayer?.();
-      setMsg('Attributes and Skill Points refunded to your Tarnished Ledger.');
+      setMsg("Attributes and Skill Points refunded to your Conqueror's Ledger.");
       return;
     }
 
@@ -311,7 +293,7 @@ export class NpcDialogPanel {
     if (actId === 'reportRecords') {
       let cleared = 0;
       for (const L of LEVELS) if (Number(g?.records?.best?.(L.id)?.clears ?? 0) > 0) cleared++;
-      setMsg(`Chronicle Tally: ${cleared} / ${LEVELS.length} Keeper Dominions conquered on record. Open World Map [N] for full terrain blueprints.`);
+      setMsg(`Chronicle Tally: ${cleared} / ${LEVELS.length} Keeper Dominions conquered on record. Open World Map [M] for full terrain blueprints.`);
       return;
     }
 

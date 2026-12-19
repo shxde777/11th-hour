@@ -78,7 +78,7 @@ export class PlayerWeaponEffects {
     this.syncRig();
   }
 
-  /** Set or cycle the memorized Elden Ring spell for Wands, Staves & Sacred Seals (`auto` = native combo). */
+  /** Set or cycle the memorized Arcane spell for Wands, Staves & Sacred Seals (`auto` = native combo). */
   setActiveSpell(spellId = 'auto') {
     const id = ELDER_SPELL_IDS.includes(spellId) ? spellId : 'auto';
     this.activeSpell = id;
@@ -109,14 +109,11 @@ export class PlayerWeaponEffects {
     s.critMultBonus = fin(w?.critMultBonus, 0);
     const allowed = this.p?.isBuildcraftAllowed?.() ?? true;
     const prog = allowed ? this.p?.progMod : null;
-    const bm = allowed ? this.p?.buildMod : null;
-    const mageSpiritBase = Math.max(0.01, 1 + mage.pieces * 0.12);
-    const mageSpellBase = Math.max(0.01, 1 + mage.pieces * 0.08);
-    s.spiritMult = fin(w?.spiritMult, 1) * mage.spiritMult * (bm?.spiritGainMult ? bm.spiritGainMult / mageSpiritBase : (prog?.spiritMult ?? 1));
+    s.spiritMult = fin(w?.spiritMult, 1) * mage.spiritMult * (prog?.spiritMult ?? 1);
     s.guardCrushBonus = fin(w?.guardCrushBonus, 0);
     s.thrustMult = fin(w?.thrustMult, 1);
     s.magePieces = mage.pieces;
-    s.spellDmgMult = mage.spellDmgMult * (bm?.spellMult ? bm.spellMult / mageSpellBase : (prog?.spellMult ?? 1));
+    s.spellDmgMult = mage.spellDmgMult * (prog?.spellMult ?? 1);
     s.poison = w?.poison ?? null;
     s.lifesteal = w?.lifesteal ?? null;
     s.caster = w?.caster ?? null;
@@ -192,7 +189,7 @@ export class PlayerWeaponEffects {
       if (!dr.perMobPoison) {
         const C = S.poison;
         const P = this.poison;
-        const statusMult = p?.isBuildcraftAllowed?.() ? fin(p?.buildMod?.statusMult, 1) : 1;
+        const statusMult = 1;
         P.active = true;
         P.stacks = Math.min(C.maxStacks, (P.stacks || 0) + (C.stacksPerHit ?? 1));
         P.t = C.dur * Math.min(1.5, 0.85 + 0.15 * statusMult);
@@ -208,7 +205,7 @@ export class PlayerWeaponEffects {
     if (S.lifesteal && p.alive) {
       const L = S.lifesteal;
       const bonus = dr && (dr.hp <= 0 || dr.state === 'dead' || dr.mode === 'dead') ? fin(L.killBonus, 0) : 0;
-      const healMult = p?.isBuildcraftAllowed?.() ? (p.progMod?.healMult ?? 1) * (p.buildMod?.flaskHealMult ?? 1) : (p.progMod?.healMult ?? 1);
+      const healMult = p?.isBuildcraftAllowed?.() ? (p.progMod?.healMult ?? 1) : 1;
       const rawHeal = Math.round(dealt * L.ratio * healMult) + bonus;
       const heal = clamp(rawHeal, L.min, L.max + bonus);
       if (heal > 0) {
@@ -222,7 +219,7 @@ export class PlayerWeaponEffects {
     }
   }
 
-  /** Launch deterministic ASCII magic bolts/orbs, Elden Ring spells & signature per-weapon swing FX on swing start. */
+  /** Launch deterministic ASCII magic bolts/orbs, Arcane spells & signature per-weapon swing FX on swing start. */
   onSwingStarted(def, charge = 0, atk = null) {
     const C = this._stats.caster;
     if (!def) return;
@@ -558,7 +555,6 @@ export class PlayerWeaponEffects {
         if (dealt > 0) {
           p._guardGain?.(pr.heavy ? 8 : 4);
           p.tech?.gain?.(pr.spiritBonus);
-          if (p?.isBuildcraftAllowed?.()) p.game?.mastery?.recordCombat?.(this._stats.id, 10, pr.heavy ? 'heavy' : 'spell');
           this.onHit(dealt, this._hitPt, this._hitDir, pr.heavy, null, dr);
         }
         if (pr.explodeColor) {

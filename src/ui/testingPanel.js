@@ -52,7 +52,7 @@ export class TestingPanel {
     this.on = false;
     this._weaponCat = 'all';
     this._lookCat = 'all';
-    this._buttons = { weather: [], ai: [], foeLevel: [], bosses: [], weapons: [], looks: [], techs: [], speed: [], profiles: [], charStyles: [], camPresets: [], reflections: [], waterToggles: [], waterDebugs: [], circularModes: [], enchants: [], spells: [], weaponCats: [], lookCats: [], samuraiBtns: [], samuraiVfxToggles: [], windPresets: [], lightPresets: [] };
+    this._buttons = { weather: [], ai: [], foeLevel: [], bosses: [], weapons: [], looks: [], techs: [], speed: [], profiles: [], charStyles: [], camPresets: [], reflections: [], waterToggles: [], waterDebugs: [], circularModes: [], enchants: [], spells: [], weaponCats: [], lookCats: [], samuraiBtns: [], samuraiVfxToggles: [], windPresets: [], lightPresets: [], clockTimes: [], clockSpeeds: [] };
 
     this.toggleBtn = button(parent, 'ab-sbx-toggle ab-play', () => {
       this.toggle();
@@ -88,9 +88,12 @@ export class TestingPanel {
       if (e.code !== 'KeyT' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       const tag = e.target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      const st = this.game?.state;
+      const g = this.game;
+      if (g?.input?.bindings?.hasKbCode?.(e.code)) return;
+      const st = g?.state;
       if (st === 'title' || st === 'paused' || st === 'dead') return;
-      if (this.game?.hud?.settingsUi?.on || this.game?.hud?.remapUi?.on || this.game?.hud?.newsUi?.on) return;
+      const h = g?.hud;
+      if (h?.settingsUi?.on || h?.remapUi?.on || h?.newsUi?.on || h?.movesUi?.on || h?.worldMapUi?.on || h?.bonfireUi?.on || h?.npcDialogUi?.on) return;
       e.preventDefault();
       this.toggle();
     };
@@ -620,7 +623,58 @@ export class TestingPanel {
   }
 
   _buildWeatherSection() {
-    const sec = this._section('WEATHER & STORM');
+    const sec = this._section('WORLD CLOCK & WEATHER');
+    el('div', 'ab-sbx-sub', '11TH HOUR WORLD TIME (SYNCS GOTHIC CLOCK & SKY)', sec);
+    this.clockReadout = el('div', 'ab-sbx-sub', '22:48 · NIGHT · DAY 1', sec);
+
+    const tRow = el('div', 'ab-sbx-grid cols3', null, sec);
+    for (const [tod, label] of [['dawn', 'DAWN 06:00'], ['day', 'NOON 12:00'], ['dusk', 'DUSK 18:30'], ['night', 'NIGHT 22:48'], ['11th', '11TH HR 23:00'], ['+1h', '+1 HOUR']]) {
+      const b = button(tRow, 'ab-sbx-btn', () => {
+        const d = this._dir() ?? this.game?.dragon;
+        if (tod === '+1h') d?.setWorldTime?.(1, { relative: true, enableSky: true });
+        else d?.setWorldTime?.(tod, { enableSky: true });
+        b.blur?.();
+        this.refresh();
+      });
+      b.textContent = label;
+      b.dataset.clockTime = tod;
+      this._buttons.clockTimes.push([tod, b]);
+    }
+
+    const cRow = el('div', 'ab-sbx-grid', null, sec);
+    this.clockPauseBtn = button(cRow, 'ab-sbx-btn', () => {
+      const w = this._dir()?.weather ?? this.game?.dragon?.weather;
+      w?.togglePause?.();
+      this.clockPauseBtn.blur?.();
+      this.refresh();
+    });
+    this.clockPauseBtn.textContent = 'CLOCK: RUN';
+    this.clockPauseBtn.dataset.clockAction = 'pause';
+
+    this.clockSkyBtn = button(cRow, 'ab-sbx-btn', () => {
+      const d = this._dir();
+      if (d?.setClockSkySync) d.setClockSkySync(!d.clockSkySync);
+      this.clockSkyBtn.blur?.();
+      this.refresh();
+    });
+    this.clockSkyBtn.textContent = 'CLOCK SKY: OFF';
+    this.clockSkyBtn.dataset.clockAction = 'skySync';
+
+    for (const spd of [1, 4, 12]) {
+      const b = button(cRow, 'ab-sbx-btn', () => {
+        const d = this._dir();
+        const w = d?.weather ?? this.game?.dragon?.weather;
+        if (d?.setClockSpeed) d.setClockSpeed(spd);
+        else w?.setTimeSpeed?.(spd);
+        b.blur?.();
+        this.refresh();
+      });
+      b.textContent = `${spd}X`;
+      b.dataset.clockSpeed = String(spd);
+      this._buttons.clockSpeeds.push([spd, b]);
+    }
+
+    el('div', 'ab-sbx-sub', 'WEATHER & STORM', sec);
     const row = el('div', 'ab-sbx-grid', null, sec);
     for (const [id, label] of WEATHER_MODES) {
       const b = button(row, 'ab-sbx-btn', () => {
@@ -732,7 +786,12 @@ export class TestingPanel {
 
   _buildWeaponSection() {
     const sec = this._section('WEAPONS · SPELLS · OUTFITS');
-    el('div', 'ab-sbx-sub', 'ELDEN RING SPELLS [V]', sec);
+    const spellKey = this.game?.input?.bindings?.keyText?.('spellCycle') || 'B';
+    this.spellHeadEl = el('div', 'ab-sbx-sub', `ARCANE SPELLS [${spellKey}]`, sec);
+    this.game?.input?.bindings?.onChange?.(() => {
+      const k = this.game?.input?.bindings?.keyText?.('spellCycle') || 'B';
+      if (this.spellHeadEl) this.spellHeadEl.textContent = `ARCANE SPELLS [${k}]`;
+    });
     const spGrid = el('div', 'ab-sbx-grid cols3', null, sec);
     for (const sid of ELDER_SPELL_IDS) {
       const sp = ELDER_SPELLS[sid];
@@ -945,7 +1004,7 @@ export class TestingPanel {
       this.game?.hud?.worldMapUi?.open?.();
       mapBtn.blur?.();
     });
-    mapBtn.textContent = 'WORLD MAP [N]';
+    mapBtn.textContent = 'WORLD MAP [M]';
     mapBtn.dataset.sandboxAction = 'openWorldMap';
 
     if (this.game?.level?.isOpenWorld) {
@@ -1179,11 +1238,32 @@ export class TestingPanel {
     const curLight = d?.lighting?.mode ?? 'default';
     for (const [lid, b] of this._buttons.lightPresets) b.classList.toggle('on', lid === curLight);
 
+    const wClock = d?.weather ?? g?.dragon?.weather;
+    if (wClock) {
+      if (this.clockPauseBtn) {
+        this.clockPauseBtn.textContent = wClock.clockPaused ? 'CLOCK: PAUSED' : 'CLOCK: RUN';
+        this.clockPauseBtn.classList.toggle('on', !!wClock.clockPaused);
+      }
+      if (this.clockSkyBtn) {
+        const skyOn = !!d?.clockSkySync;
+        this.clockSkyBtn.textContent = `CLOCK SKY: ${skyOn ? 'ON' : 'OFF'}`;
+        this.clockSkyBtn.classList.toggle('on', skyOn);
+      }
+      const spMult = wClock.timeScaleMult ?? 1;
+      for (const [spd, b] of this._buttons.clockSpeeds) {
+        b.classList.toggle('on', Math.abs(spMult - spd) < 0.05);
+      }
+    }
+
     this._syncReadout();
   }
 
   _syncReadout() {
     const d = this._dir();
+    const wClock = d?.weather ?? this.game?.dragon?.weather;
+    if (this.clockReadout && wClock) {
+      this.clockReadout.textContent = `${wClock.hourText} · ${wClock.phaseLabel} · DAY ${wClock.dayCount ?? 1}${wClock.clockPaused ? ' · PAUSED' : ''}`;
+    }
     const t = d?.activeTarget && (d.activeTarget.isTargetable?.() ?? !d._bossDead?.(d.activeTarget)) ? d.activeTarget : null;
     const w = this._weather();
     const wc = this._waterCtrl();
@@ -1196,7 +1276,7 @@ export class TestingPanel {
     if (this.statTarget) this.statTarget.textContent = t ? `${tLabel} ${Math.round(t.hp)}/${Math.round(t.maxHp)}` : 'NONE';
     if (this.statMobs) this.statMobs.textContent = `${d?.livingCount ?? 0} LIVE`;
     if (this.statWeather) this.statWeather.textContent = wLbl.toUpperCase();
-    if (this.statDps) this.statDps.textContent = d ? `${Math.round(d.lastHitDamage)} / ${d.recentDps} DPS` : '0 / 0 DPS';
+    if (this.statDps) this.statDps.textContent = d ? `${Math.round(Number(d.lastHitDamage) || 0)} / ${Math.round(Number(d.recentDps) || 0)} DPS` : '0 / 0 DPS';
   }
 
   update() {

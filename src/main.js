@@ -30,11 +30,6 @@ import { HERO_LOOKS, LOOK_IDS, heroLookUrl } from './entities/player/gear/looks.
 import { SWORD_PARAM } from './entities/player/gear/index.js';
 import { Cosmetics } from './game/cosmetics.js';
 import { Progression } from './game/progression.js';
-import { Remembrances } from './game/remembrances.js';
-import { Talismans } from './game/talismans.js';
-import { Mastery } from './game/mastery.js';
-import { CursedOaths } from './game/oaths.js';
-import { BestiaryCodex } from './game/codex.js';
 import { SaveStore, resolveBootSettings } from './game/save.js';
 import { Hud } from './ui/hud.js';
 import { ArmoryPreview } from './ui/armoryPreview.js';
@@ -102,14 +97,9 @@ async function boot() {
   }
   const campaignStore = level?.isCinemaWorld ? null : ls;
   const progression = new Progression(campaignStore);
-  const remembrances = new Remembrances(campaignStore);
-  const talismans = new Talismans(campaignStore);
-  const mastery = new Mastery(campaignStore);
-  const oaths = new CursedOaths(campaignStore);
-  const codex = new BestiaryCodex(campaignStore);
   const bootSettings = resolveBootSettings(save, location.search);
   const unlocks = new Unlocks(ls, location.search);
-  const cosmetics = new Cosmetics(ls, records, location.search, { unlocks });
+  const cosmetics = new Cosmetics(ls, records, location.search, { unlocks, free: !level?.isOpenWorld });
   // the hero's outfit, blade, modular slot overrides, metal coating & technique (`gcd.cosmetics.v1` / URL params)
   const heroLook = cosmetics.activeLook();
   const swordLook = cosmetics.activeSword();
@@ -264,11 +254,6 @@ async function boot() {
     save,
     records,
     cosmetics,
-    remembrances,
-    talismans,
-    mastery,
-    oaths,
-    codex,
     eligibility: new Eligibility(location.search),
     rush,
     startRush() {
@@ -419,14 +404,8 @@ async function boot() {
       this.unlocks?.reload?.();
       this.cosmetics?.reload?.();
       this.progression?.reload?.();
-      this.remembrances?.reload?.();
-      this.talismans?.reload?.();
-      this.mastery?.reload?.();
-      this.oaths?.reload?.();
-      this.codex?.reload?.();
       this.dragon?._loadProgress?.();
       this.applyProgressionToPlayer?.();
-      this.player?.syncBuildModifiers?.();
       this.input?.bindings?.reload?.();
       this.touch?.reload?.();
       this.hud?.newsUi?.reload?.();
@@ -529,20 +508,8 @@ async function boot() {
   pipeline.registerParticles(game.fx.add);
   pipeline.registerFire(game.fx.fire);
   game.progression.events = game.events;
-  game.remembrances.events = game.events;
-  game.talismans.events = game.events;
-  game.mastery.events = game.events;
-  game.oaths.events = game.events;
-  game.codex.events = game.events;
-  const activeFoeId = () => game.dragon?.activeBossRegion?.id
-    || game.player?.lockTarget?.speciesId
-    || (!game.level?.isOpenWorld && !game.level?.isTesting ? game.level?.id : null);
   game.events.on('dragon:death', (d) => {
     if (game.state === 'title' || game.level?.isCinemaWorld || game.level?.isOpenWorld) return;
-    if (!d?.kind && !game.rush?.active && !game.level?.isTesting && game.level?.id) {
-      game.codex?.recordKill?.(game.level.id, game.flow?.stats?.attemptTime);
-      game.remembrances?.obtain?.(game.level.id);
-    }
     const isSkel = d?.kind === 'skeleton';
     const baseExp = isSkel ? 28 : 680;
     const baseEchoes = isSkel ? 42 : 480;
@@ -593,20 +560,6 @@ async function boot() {
     const y = (d?.y ?? p?.y ?? game.player?.position?.y ?? 0) + 1.1;
     const z = d?.z ?? p?.z ?? game.player?.position?.z;
     if (Number.isFinite(x + y + z)) pipeline.pushDistortion?.(x, y, z, [1.28, 0.72, 0.25], 0.24, 0.42, 0.015);
-    if (!game.rush?.active) {
-      const id = activeFoeId();
-      if (id) game.codex?.recordDefense?.(id, { postureBreak: true });
-    }
-  });
-  game.events.on('player:parry', () => {
-    if (game.rush?.active) return;
-    const id = activeFoeId();
-    if (id) game.codex?.recordDefense?.(id, { parry: true });
-  });
-  game.events.on('player:perfectDodge', () => {
-    if (game.rush?.active) return;
-    const id = activeFoeId();
-    if (id) game.codex?.recordDefense?.(id, { perfectDodge: true });
   });
   game.events.on('player:attack', (d) => {
     if (!d?.quick || !game.player?.position) return;

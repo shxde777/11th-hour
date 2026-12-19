@@ -32,8 +32,7 @@ export class OpenWorldEnemy {
     this.isMiniBoss = this.tier === 'miniboss';
 
     this.level = clamp(Math.round(fin(opts.level, 1)), 1, 100);
-    const bm = game?.player?.isBuildcraftAllowed?.() ? game.player.buildMod : null;
-    const hpMult = (1 + (this.level - 1) * 0.145) * (bm?.enemyHpMult ?? 1);
+    const hpMult = 1 + (this.level - 1) * 0.145;
     const postMult = 1 + (this.level - 1) * 0.085;
     this.dmgScale = 1 + (this.level - 1) * 0.055;
     this.expReward = Math.round((this.spec.baseExp ?? 32) * (1 + (this.level - 1) * 0.18));
@@ -350,9 +349,8 @@ export class OpenWorldEnemy {
         this._enterMode('idle');
       }
     } else if (this.posture > 0) {
-      const bm = this.game?.player?.isBuildcraftAllowed?.() ? this.game.player.buildMod : null;
       if (this.postureTimer > 0) this.postureTimer -= dt;
-      else this.posture = Math.max(0, this.posture - 12 * (bm?.enemyPostureRegenMult ?? 1) * dt);
+      else this.posture = Math.max(0, this.posture - 12 * dt);
     }
 
     this._stepAi(dt);
@@ -367,9 +365,7 @@ export class OpenWorldEnemy {
   }
 
   _deliverHit(p, opts) {
-    const bm = this.game?.player?.isBuildcraftAllowed?.() ? this.game.player.buildMod : null;
-    const dmg = opts?.damage != null ? Math.max(1, Math.round(opts.damage * (bm?.enemyDmgMult ?? 1))) : opts?.damage;
-    return (p?.takeHit ?? p?.hitPlayer)?.call(p, { attacker: this, ...opts, ...(dmg !== undefined ? { damage: dmg } : null) });
+    return (p?.takeHit ?? p?.hitPlayer)?.call(p, { attacker: this, ...opts });
   }
 
   _updateProjectiles(dt) {
@@ -652,23 +648,17 @@ export class OpenWorldEnemy {
       return;
     }
 
-    const bm = this.game?.player?.isBuildcraftAllowed?.() ? this.game.player.buildMod : null;
-    const spdMult = bm?.enemySpeedMult ?? 1;
-    this._cooldown = Math.max(0, this._cooldown - dt * (this.coopCadenceMult ?? 1) * spdMult);
+    this._cooldown = Math.max(0, this._cooldown - dt * (this.coopCadenceMult ?? 1));
     const idealMin = this.spec.ranged ? (this.spec.idealMin ?? 5.5) : 0;
     const idealMax = this.spec.ranged ? (this.spec.idealMax ?? 13.0) : (this.spec.radius * 2.2 + 1.85);
     if (dist > idealMax) {
-      if (!this._codexSeen) {
-        this._codexSeen = true;
-        g?.codex?.recordEncounter?.(this.id);
-      }
       this.mode = 'chase';
       this.state = 'combat';
       const nx = dx / Math.max(0.01, dist), nz = dz / Math.max(0.01, dist);
       const sx = this.spec.strafe ? -nz * Math.sin(this.time * 2.2) * 0.45 : 0;
       const sz = this.spec.strafe ? nx * Math.sin(this.time * 2.2) * 0.45 : 0;
-      this.position.x += (nx + sx) * this.spec.speed * spdMult * dt;
-      this.position.z += (nz + sz) * this.spec.speed * spdMult * dt;
+      this.position.x += (nx + sx) * this.spec.speed * dt;
+      this.position.z += (nz + sz) * this.spec.speed * dt;
       this._applySquadSpacing(dt);
       g?.world?.resolve?.(this.position, this.radius, g.CONFIG?.world?.dragonBound ?? 1200, true);
     } else if (dist < idealMin) {

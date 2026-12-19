@@ -815,9 +815,6 @@ export class TouchControls {
         const ch = this.game?.hud?.charUi;
         ch?.toggle?.(!ch.on);
       });
-      addUtil('stance', 'STANCE', () => {
-        this.game?.player?.stances?.cycle?.(1);
-      });
 
       // First-run Touch Controls Tutorial Overlay (Roadmap S5; non-blocking & dismissible)
       const tut = el('div', 'tc-tut', null, root);

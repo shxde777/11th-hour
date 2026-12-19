@@ -8,9 +8,9 @@ const waRnd = () => (waSeed = (Math.imul(waSeed, 1664525) + 1013904223) >>> 0) /
 
 export { ELDER_SPELLS, ELDER_SPELL_IDS, movesetSignature };
 
-// Per-Weapon Combat Styles, Movesets, Swing VFX & Signature Special Abilities + Elden Ring Spells
+// Per-Weapon Combat Styles, Movesets, Swing VFX & Signature Special Abilities + Arcane Spells
 // Every distinct weapon (75 total: classic, Arsenal, Moonblades, Relics, Legendary & Grand Arsenal)
-// resolves its own unique moveset signature and special ability / Elden Ring spellbook.
+// resolves its own unique moveset signature and special ability / Arcane spellbook.
 
 const fin = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
@@ -108,7 +108,7 @@ export const WEAPON_MOVESETS = Object.freeze({
       mkHit(5, { name: 'Twin X-Rending Finish', offhandStrike: true, special: 'flurryCross', anim: { kind: 'clip', clip: 'dualXCut', turn: -0.25 }, windup: 0.11, active: 0.13, recovery: 0.23, chain: 0.26, damage: 38, poise: 26, reach: 0.36, lunge: 0.70, heavy: true, contact: 'sweep' }),
     ],
     heavy: {
-      kind: 'heavy', name: 'Bloodhound X-Cleave', offhandStrike: true, special: 'flurryCross',
+      kind: 'heavy', name: 'Redhound X-Cleave', offhandStrike: true, special: 'flurryCross',
       anim: { kind: 'clip', clip: 'dualXCut', hop: 0.18 },
       windup: 0.14, active: 0.14, recovery: 0.26, chain: 0.32,
       damage: 44, poise: 30, reach: 0.42, lunge: 0.85, dash: 6.6, heavy: true, contact: 'sweep',
@@ -167,7 +167,7 @@ export const WEAPON_MOVESETS = Object.freeze({
       windup: 0.22, active: 0.15, recovery: 0.40, chain: 0.42,
       damage: 52, damageMax: 96, poise: 36, poiseMax: 72, reach: 0.78, lunge: 0.65, travel: 3.6, travelMax: 6.5, dash: 6.5, heavy: true, contact: 'sweep',
     },
-    sprint: mkHit(1, { name: 'Bloodhound Tear', anim: { kind: 'clip', clip: 'bloodHook' }, windup: 0.09, active: 0.13, recovery: 0.22, chain: 0.28, damage: 35, poise: 24, reach: 0.62, lunge: 0.88, contact: 'sweep' }),
+    sprint: mkHit(1, { name: 'Crimson Hound Tear', anim: { kind: 'clip', clip: 'bloodHook' }, windup: 0.09, active: 0.13, recovery: 0.22, chain: 0.28, damage: 35, poise: 24, reach: 0.62, lunge: 0.88, contact: 'sweep' }),
     roll: mkHit(1, { name: 'Gorge Low Cut', anim: { kind: 'clip', clip: 'bloodHook' }, windup: 0.08, active: 0.12, recovery: 0.19, chain: 0.24, damage: 29, poise: 20, reach: 0.54, lunge: 0.56, contact: 'sweep' }),
   }),
 
@@ -246,7 +246,7 @@ export const WEAPON_MOVESETS = Object.freeze({
     roll: mkHit(1, { name: 'Rising Edge Draw', anim: { kind: 'clip', clip: 'gsRise' }, windup: 0.09, active: 0.12, recovery: 0.20, chain: 0.25, damage: 34, poise: 24, reach: 0.70, lunge: 0.56, contact: 'sweep' }),
   }),
 
-  // 10. Sleeping Blade (Moonveil Katana) — tranquil sheath Iaijutsu draws & Transient Moon Wave
+  // 10. Sleeping Blade (Moonlight Katana) — tranquil sheath Iaijutsu draws & Transient Moon Wave
   moonKatana: Object.freeze({
     light: [
       mkHit(1, { name: 'Iai Flash Unsheathe', anim: { kind: 'clip', clip: 'iaiDraw', turn: 0.25 }, windup: 0.075, active: 0.10, recovery: 0.19, chain: 0.23, damage: 31, poise: 20, reach: 0.60, lunge: 0.54, contact: 'sweep' }),
@@ -256,7 +256,7 @@ export const WEAPON_MOVESETS = Object.freeze({
       mkHit(5, { name: 'Transient Moonlight Sever', special: 'wave', anim: { kind: 'clip', clip: 'heavyCrush' }, windup: 0.19, active: 0.13, recovery: 0.36, chain: 0.36, damage: 54, poise: 40, reach: 0.76, lunge: 0.68, heavy: true, contact: 'sweep' }),
     ],
     heavy: {
-      kind: 'heavy', name: 'Moonveil Transient Wave', special: 'wave',
+      kind: 'heavy', name: 'Sleeping Transient Wave', special: 'wave',
       anim: { kind: 'clip', clip: 'iaiDraw', turn: 0.22 },
       windup: 0.17, active: 0.13, recovery: 0.35, chain: 0.38,
       damage: 58, poise: 46, reach: 0.78, lunge: 0.90, dash: 6.4, heavy: true, bite: 1.15, contact: 'sweep',
@@ -271,12 +271,12 @@ export const WEAPON_MOVESETS = Object.freeze({
     roll: mkHit(1, { name: 'Rising Edge Cut', anim: { kind: 'clip', clip: 'moonArc' }, windup: 0.08, active: 0.11, recovery: 0.20, chain: 0.24, damage: 32, poise: 22, reach: 0.60, lunge: 0.56, contact: 'sweep' }),
   }),
 
-  // 11. Starcaller Wand — nimble Carian quick-casts: Glintblade Twin Flick, Glintstone Comet, Carian Slicer & Stars of Ruin
+  // 11. Starcaller Wand — nimble Astral quick-casts: Starblade Twin Flick, Starshard Comet, Astral Slicer & Stars of Ruin
   wand: Object.freeze({
     light: [
-      mkHit(1, { name: 'Glintstone Spark', spell: 'bolt', anim: { kind: 'clip', clip: 'wandFlickR' }, windup: 0.08, active: 0.11, recovery: 0.18, chain: 0.22, damage: 18, poise: 10, reach: 0.2, lunge: 0.18, contact: 'sweep' }),
-      mkHit(2, { name: 'Glintblade Twin Flick', spell: 'glintTwin', special: 'glintTwin', anim: { kind: 'clip', clip: 'castCarianSlash' }, windup: 0.085, active: 0.11, recovery: 0.18, chain: 0.22, damage: 22, poise: 14, reach: 0.28, lunge: 0.20, contact: 'sweep' }),
-      mkHit(3, { name: 'Carian Glintstone Comet', spell: 'glintstoneComet', special: 'glintstoneComet', anim: { kind: 'clip', clip: 'castBolt' }, windup: 0.095, active: 0.12, recovery: 0.20, chain: 0.24, damage: 24, poise: 16, reach: 0.2, lunge: 0.2, contact: 'sweep' }),
+      mkHit(1, { name: 'Starshard Spark', spell: 'bolt', anim: { kind: 'clip', clip: 'wandFlickR' }, windup: 0.08, active: 0.11, recovery: 0.18, chain: 0.22, damage: 18, poise: 10, reach: 0.2, lunge: 0.18, contact: 'sweep' }),
+      mkHit(2, { name: 'Starblade Twin Flick', spell: 'glintTwin', special: 'glintTwin', anim: { kind: 'clip', clip: 'castCarianSlash' }, windup: 0.085, active: 0.11, recovery: 0.18, chain: 0.22, damage: 22, poise: 14, reach: 0.28, lunge: 0.20, contact: 'sweep' }),
+      mkHit(3, { name: 'Astral Starshard Comet', spell: 'glintstoneComet', special: 'glintstoneComet', anim: { kind: 'clip', clip: 'castBolt' }, windup: 0.095, active: 0.12, recovery: 0.20, chain: 0.24, damage: 24, poise: 16, reach: 0.2, lunge: 0.2, contact: 'sweep' }),
       mkHit(4, { name: 'Stars of Ruin Barrage', spell: 'starsOfRuin', special: 'starsOfRuin', anim: { kind: 'clip', clip: 'castSlam' }, windup: 0.16, active: 0.14, recovery: 0.30, chain: 0.32, damage: 30, poise: 24, reach: 0.3, lunge: 0.22, heavy: true, contact: 'sweep' }),
     ],
     heavy: {
@@ -286,22 +286,22 @@ export const WEAPON_MOVESETS = Object.freeze({
       damage: 34, poise: 28, reach: 0.35, lunge: 0.22, dash: 1.8, heavy: true, contact: 'sweep',
     },
     cleave: {
-      kind: 'heavy', name: 'Giantsflame Fireball', spell: 'fireball', special: 'fireball',
+      kind: 'heavy', name: 'Cinderflare Fireball', spell: 'fireball', special: 'fireball',
       anim: { kind: 'clip', clip: 'castFireball', hop: 0.16 },
       windup: 0.24, active: 0.15, recovery: 0.38, chain: 0.40,
       damage: 38, damageMax: 74, poise: 30, poiseMax: 56, reach: 0.38, lunge: 0.25, travel: 1.4, travelMax: 2.6, dash: 2.6, heavy: true, contact: 'sweep',
     },
-    sprint: mkHit(1, { name: 'Swift Glintstone Shard', spell: 'glintstoneComet', special: 'glintstoneComet', anim: { kind: 'clip', clip: 'wandFlickR' }, windup: 0.07, active: 0.11, recovery: 0.16, chain: 0.20, damage: 20, poise: 12, reach: 0.2, lunge: 0.28, contact: 'sweep' }),
-    roll: mkHit(1, { name: 'Quickstep Carian Cut', spell: 'carianSlicer', special: 'carianSlicer', anim: { kind: 'clip', clip: 'castCarianSlash' }, windup: 0.07, active: 0.11, recovery: 0.16, chain: 0.20, damage: 20, poise: 12, reach: 0.2, lunge: 0.22, contact: 'sweep' }),
+    sprint: mkHit(1, { name: 'Swift Starshard Bolt', spell: 'glintstoneComet', special: 'glintstoneComet', anim: { kind: 'clip', clip: 'wandFlickR' }, windup: 0.07, active: 0.11, recovery: 0.16, chain: 0.20, damage: 20, poise: 12, reach: 0.2, lunge: 0.28, contact: 'sweep' }),
+    roll: mkHit(1, { name: 'Quickstep Astral Cut', spell: 'carianSlicer', special: 'carianSlicer', anim: { kind: 'clip', clip: 'castCarianSlash' }, windup: 0.07, active: 0.11, recovery: 0.16, chain: 0.20, damage: 20, poise: 12, reach: 0.2, lunge: 0.22, contact: 'sweep' }),
   }),
 
-  // 12. Astral Greatstaff — Gravity Well Pulse, Comet Azur Beam, Rock Sling & Ranni Dark Moon
+  // 12. Astral Greatstaff — Gravity Well Pulse, Prism Ray Beam, Rock Sling & Pale Frost Moon
   staff: Object.freeze({
     light: [
       mkHit(1, { name: 'Astral Nebula Orb', spell: 'bolt', anim: { kind: 'clip', clip: 'staffSweep' }, windup: 0.12, active: 0.14, recovery: 0.24, chain: 0.28, damage: 24, poise: 18, reach: 0.3, lunge: 0.2, contact: 'sweep' }),
       mkHit(2, { name: 'Gravity Well Pulse', spell: 'bolt', special: 'gravityPulse', anim: { kind: 'clip', clip: 'castArc' }, windup: 0.14, active: 0.14, recovery: 0.26, chain: 0.30, damage: 28, poise: 26, reach: 0.45, lunge: 0.22, contact: 'sweep' }),
-      mkHit(3, { name: 'Comet Azur Ray', spell: 'cometAzur', special: 'cometAzur', anim: { kind: 'clip', clip: 'castBeamHold' }, windup: 0.14, active: 0.15, recovery: 0.26, chain: 0.30, damage: 30, poise: 22, reach: 0.3, lunge: 0.2, contact: 'sweep' }),
-      mkHit(4, { name: "Ranni's Dark Moon", spell: 'ranniDarkMoon', special: 'ranniDarkMoon', anim: { kind: 'clip', clip: 'castMoonRaise', hop: 0.14 }, windup: 0.22, active: 0.16, recovery: 0.38, chain: 0.40, damage: 38, poise: 34, reach: 0.4, lunge: 0.25, heavy: true, contact: 'sweep' }),
+      mkHit(3, { name: 'Primeval Prism Ray', spell: 'cometAzur', special: 'cometAzur', anim: { kind: 'clip', clip: 'castBeamHold' }, windup: 0.14, active: 0.15, recovery: 0.26, chain: 0.30, damage: 30, poise: 22, reach: 0.3, lunge: 0.2, contact: 'sweep' }),
+      mkHit(4, { name: 'Pale Frost Moon', spell: 'ranniDarkMoon', special: 'ranniDarkMoon', anim: { kind: 'clip', clip: 'castMoonRaise', hop: 0.14 }, windup: 0.22, active: 0.16, recovery: 0.38, chain: 0.40, damage: 38, poise: 34, reach: 0.4, lunge: 0.25, heavy: true, contact: 'sweep' }),
     ],
     heavy: {
       kind: 'heavy', name: 'Full Moon Meteor Nova', spell: 'ranniDarkMoon', special: 'ranniDarkMoon',
@@ -310,7 +310,7 @@ export const WEAPON_MOVESETS = Object.freeze({
       damage: 42, poise: 36, reach: 0.45, lunge: 0.25, dash: 2.0, heavy: true, contact: 'sweep',
     },
     cleave: {
-      kind: 'heavy', name: 'Comet Azur Convergence', spell: 'cometAzur', special: 'cometAzur',
+      kind: 'heavy', name: 'Prism Ray Convergence', spell: 'cometAzur', special: 'cometAzur',
       anim: { kind: 'clip', clip: 'castBeamHold', hop: 0.22 },
       windup: 0.28, active: 0.16, recovery: 0.44, chain: 0.44,
       damage: 44, damageMax: 88, poise: 36, poiseMax: 68, reach: 0.5, lunge: 0.25, travel: 1.6, travelMax: 3.0, dash: 2.8, heavy: true, contact: 'sweep',
@@ -319,7 +319,7 @@ export const WEAPON_MOVESETS = Object.freeze({
     roll: mkHit(1, { name: 'Gravity Rock Sling', spell: 'rockSling', special: 'rockSling', anim: { kind: 'clip', clip: 'castRockLift' }, windup: 0.10, active: 0.12, recovery: 0.20, chain: 0.24, damage: 24, poise: 18, reach: 0.3, lunge: 0.25, contact: 'sweep' }),
   }),
 
-  // 13. Golden Order Seal — Lightning Spear, Discus of Light, Honed Sky Bolt & Ancient Lightning Storm
+  // 13. Sovereign Chime Seal — Lightning Spear, Radiant Discus, Honed Sky Bolt & Storm Tempest
   faith: Object.freeze({
     light: [
       mkHit(1, { name: 'Lightning Spear', spell: 'lightningSpear', special: 'lightningSpear', anim: { kind: 'clip', clip: 'castBolt' }, windup: 0.10, active: 0.12, recovery: 0.20, chain: 0.24, damage: 22, poise: 18, reach: 0.25, lunge: 0.25, contact: 'sweep' }),
@@ -785,7 +785,7 @@ function castHonedSkyBolt(fx, sx, sz, sy, S, dmgScale, crit, def) {
   }
 }
 
-/** Cast any Elden Ring-inspired Spell (`fireball`, `catchFlame`, `blackflame`, `glintstoneComet`, `carianSlicer`, `rockSling`, `starsOfRuin`, `ranniDarkMoon`, `cometAzur`, `lightningSpear`, `ancientLightning`, `bloodboon`, `lorettaBow`, `dragonfire`). */
+/** Cast any Arcane Spell (`fireball`, `catchFlame`, `blackflame`, `glintstoneComet`, `carianSlicer`, `rockSling`, `starsOfRuin`, `ranniDarkMoon`, `cometAzur`, `lightningSpear`, `ancientLightning`, `bloodboon`, `lorettaBow`, `dragonfire`). */
 export function castElderSpell(fx, spellId, charge = 0, atk = null) {
   const sp = ELDER_SPELLS[spellId];
   if (!sp || spellId === 'auto') return false;
@@ -992,14 +992,14 @@ export function castElderSpell(fx, spellId, charge = 0, atk = null) {
   return false;
 }
 
-/** Trigger signature weapon special effects (Toxic Cloud, Bloodflame/Moonveil/Vacuum Waves, Earthshatter, Honed Bolt, Wrath of Gold, & Elden Ring Spells). */
+/** Trigger signature weapon special effects (Toxic Cloud, Bloodflame/Crescent/Vacuum Waves, Earthshatter, Honed Bolt, Radiant Burst, & Arcane Spells). */
 export function triggerWeaponAbility(fx, def, charge = 0, atk = null) {
   const p = fx.p;
   const g = p?.game;
   const S = fx._stats;
   if (!p || !g || !S) return;
 
-  // Resolve memorized Elden Ring spell override (when casting with Wand/Staff/Seal) OR signature move spell
+  // Resolve memorized Arcane spell override (when casting with Wand/Staff/Seal) OR signature move spell
   const isCaster = !!(S.caster || S.category === 'mage' || S.category === 'faith');
   const activeSpell = fx.activeSpell && fx.activeSpell !== 'auto' ? fx.activeSpell : null;
   const moveSpell = def?.spell || def?.special;
@@ -1159,7 +1159,7 @@ export function triggerWeaponAbility(fx, def, charge = 0, atk = null) {
     return;
   }
 
-  // 4. Blade Wave Projectiles (Moonveil/Vacuum, Bloodflame/Crimson Rift, Ashwind Gale, Moonlight Spear Gust)
+  // 4. Blade Wave Projectiles (Crescent/Vacuum, Bloodflame/Crimson Rift, Ashwind Gale, Moonlight Spear Gust)
   if (S.wave && isHeavyOrFinisher) {
     const W = S.wave;
     const spd = W.speed ?? 18;

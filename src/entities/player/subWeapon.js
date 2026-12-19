@@ -39,8 +39,7 @@ export class PlayerSubWeapon {
   reset(quiet = false) {
     const def = this.activeDef();
     this._lastId = def?.id ?? null;
-    const bonusUses = this.p?.isBuildcraftAllowed?.() ? (this.p?.buildMod?.subUseAdd ?? 0) : 0;
-    this.maxUses = (def?.uses ?? 0) + (def ? bonusUses : 0);
+    this.maxUses = def?.uses ?? 0;
     this.uses = this.maxUses;
     this.cooldown = 0;
     if (!quiet) this._emit('reset', 0);
@@ -62,9 +61,8 @@ export class PlayerSubWeapon {
     this.uses = Math.max(0, this.uses - 1);
     this.cooldown = def.cooldown;
     p.guardWait = 0;
-    const guardGain = def.guardRestore + (p?.isBuildcraftAllowed?.() ? (p?.buildMod?.subGuardBonus ?? 0) : 0);
+    const guardGain = def.guardRestore;
     p._guardGain(guardGain);
-    if (p?.isBuildcraftAllowed?.()) p.game?.mastery?.recordSkillUse?.(def.id, 16);
     this._spawnSwapFx(def);
     this._emit('strike', guardGain);
     if (!p._startAttack({ ...def.attack })) {

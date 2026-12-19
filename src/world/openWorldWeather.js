@@ -109,12 +109,17 @@ export const WORLD_EVENTS = Object.freeze({
 const WEATHER_ORDER = Object.keys(OW_WEATHER_SPELLS);
 const EVENT_ORDER = Object.keys(WORLD_EVENTS);
 
+const BASE_HOURS_PER_SEC = 24 / 360; // Full 24h cycle = 6 minutes explore time at 1x speed
+
 export class OpenWorldWeatherController {
-  constructor() {
+  constructor(opts = {}) {
     this.hour = 22.8; // Start under canonical atmospheric moonlit night, gently cycling forward
     this.dayCount = 1;
-    this.hoursPerSec = 24 / 360; // Full 24h cycle = 6 minutes explore time
+    this.timeScaleMult = 1;
+    this.hoursPerSec = BASE_HOURS_PER_SEC;
     this.clockPaused = false;
+    this.autoWeatherCycle = opts.autoWeatherCycle !== undefined ? !!opts.autoWeatherCycle : true;
+    this.autoEvents = opts.autoEvents !== undefined ? !!opts.autoEvents : true;
 
     this.weatherId = 'clear';
     this._nextWeatherId = 'clear';
@@ -129,6 +134,7 @@ export class OpenWorldWeatherController {
     this._fxAcc = 0;
 
     this.sky = {
+      moonDir: [0.06, 0.76, -0.65],
       moonColor: [0.24, 0.29, 0.43],
       ambient: [0.17, 0.20, 0.30],
       fogColor: [0.045, 0.055, 0.085],
@@ -139,6 +145,38 @@ export class OpenWorldWeatherController {
     this._moteAcc = 0;
 
     this._applyUrlOverrides();
+    this._sampleSky();
+  }
+
+  serialize() {
+    return {
+      hour: Number(this.hour.toFixed(4)),
+      dayCount: Math.max(1, Math.round(this.dayCount || 1)),
+      clockPaused: !!this.clockPaused,
+      timeScaleMult: Number(this.timeScaleMult) || 1,
+      weatherId: this._nextWeatherId || this.weatherId || 'clear',
+    };
+  }
+
+  load(data) {
+    if (!data || typeof data !== 'object') return false;
+    if (Number.isFinite(Number(data.hour))) {
+      this.hour = ((Number(data.hour) % 24) + 24) % 24;
+    }
+    if (Number.isFinite(Number(data.dayCount))) {
+      this.dayCount = Math.max(1, Math.round(Number(data.dayCount)));
+    }
+    if (typeof data.clockPaused === 'boolean') {
+      this.clockPaused = data.clockPaused;
+    }
+    if (Number.isFinite(Number(data.timeScaleMult))) {
+      this.setTimeSpeed(Number(data.timeScaleMult));
+    }
+    if (typeof data.weatherId === 'string' && OW_WEATHER_SPELLS[data.weatherId]) {
+      this.forceWeather(data.weatherId, true);
+    }
+    this._sampleSky();
+    return true;
   }
 
   _applyUrlOverrides() {
@@ -158,15 +196,51 @@ export class OpenWorldWeatherController {
   setTimeOfDay(val) {
     if (typeof val === 'string') {
       const low = val.trim().toLowerCase();
-      const map = { midnight: 0.0, night: 22.8, dawn: 6.0, morning: 8.5, day: 12.0, noon: 12.0, dusk: 18.5, sunset: 18.5 };
+      const map = {
+        midnight: 0.0, night: 22.8, dawn: 6.0, morning: 8.5, day: 12.0, noon: 12.0,
+        dusk: 18.5, sunset: 18.5, eleventh: 23.0, '11th': 23.0, eleventh_hour: 23.0,
+      };
       if (low in map) {
         this.hour = map[low];
+        this._sampleSky();
         return this.hour;
       }
     }
     const n = Number(val);
-    if (Number.isFinite(n)) this.hour = ((n % 24) + 24) % 24;
+    if (Number.isFinite(n)) {
+      this.hour = ((n % 24) + 24) % 24;
+      this._sampleSky();
+    }
     return this.hour;
+  }
+
+  advanceHours(deltaHours = 0) {
+    const d = Number(deltaHours);
+    if (!Number.isFinite(d) || d === 0) return this.hour;
+    let next = this.hour + d;
+    while (next >= 24) {
+      next -= 24;
+      this.dayCount = Math.max(1, (this.dayCount || 1) + 1);
+    }
+    while (next < 0) {
+      next += 24;
+      this.dayCount = Math.max(1, (this.dayCount || 1) - 1);
+    }
+    this.hour = next;
+    this._sampleSky();
+    return this.hour;
+  }
+
+  setTimeSpeed(mult = 1) {
+    const m = Math.max(0.25, Math.min(24, Number(mult) || 1));
+    this.timeScaleMult = m;
+    this.hoursPerSec = BASE_HOURS_PER_SEC * m;
+    return this.timeScaleMult;
+  }
+
+  togglePause(force) {
+    this.clockPaused = force === undefined ? !this.clockPaused : !!force;
+    return this.clockPaused;
   }
 
   forceWeather(id, instant = false) {
@@ -225,9 +299,16 @@ export class OpenWorldWeatherController {
   }
 
   get hourText() {
-    const hh = String(Math.floor(this.hour)).padStart(2, '0');
-    const mm = String(Math.floor((this.hour % 1) * 60)).padStart(2, '0');
-    return `${hh}:${mm}`;
+    const h = ((this.hour % 24) + 24) % 24;
+    let hh = Math.floor(h);
+    let mm = Math.floor((h % 1) * 60 + 1e-6);
+    if (mm >= 60) { mm = 0; hh = (hh + 1) % 24; }
+    return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  }
+
+  get isEleventhHour() {
+    const h = ((this.hour % 24) + 24) % 24;
+    return h >= 23.0 && h < 24.0;
   }
 
   get rewardMult() {
@@ -238,8 +319,12 @@ export class OpenWorldWeatherController {
     const w = OW_WEATHER_SPELLS[this._nextWeatherId] ?? OW_WEATHER_SPELLS.clear;
     return {
       hour: +this.hour.toFixed(2),
+      dayCount: Math.max(1, Math.round(this.dayCount || 1)),
+      clockPaused: !!this.clockPaused,
+      timeScaleMult: this.timeScaleMult || 1,
       hourText: this.hourText,
       phaseLabel: this.phaseLabel,
+      isEleventhHour: this.isEleventhHour,
       weatherId: w.id,
       weatherLabel: w.label,
       eventId: this.activeEvent?.id ?? null,
@@ -248,14 +333,65 @@ export class OpenWorldWeatherController {
     };
   }
 
+  _sampleSky() {
+    const h = ((this.hour % 24) + 24) % 24;
+    const pts = DAY_NIGHT_PHASES;
+    let a = pts[0], b = pts[pts.length - 1], t = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const cur = pts[i];
+      const nxt = pts[(i + 1) % pts.length];
+      const endH = nxt.hour <= cur.hour ? nxt.hour + 24 : nxt.hour;
+      const cmpH = h < cur.hour ? h + 24 : h;
+      if (cmpH >= cur.hour && cmpH <= endH) {
+        a = cur;
+        b = nxt;
+        t = clamp01((cmpH - cur.hour) / Math.max(0.01, endH - cur.hour));
+        break;
+      }
+    }
+
+    const wA = OW_WEATHER_SPELLS[this.weatherId] ?? OW_WEATHER_SPELLS.clear;
+    const wB = OW_WEATHER_SPELLS[this._nextWeatherId] ?? OW_WEATHER_SPELLS.clear;
+    const kW = this._weatherBlend;
+    const skyDim = lerp(wA.skyDim, wB.skyDim, kW);
+    const fogScale = lerp(wA.fogScale, wB.fogScale, kW);
+
+    for (let i = 0; i < 3; i++) {
+      let mc = lerp(a.moon[i], b.moon[i], t) * skyDim;
+      let ac = lerp(a.amb[i], b.amb[i], t) * skyDim;
+      let fc = lerp(a.fog[i], b.fog[i], t) * (0.9 + 0.1 * skyDim);
+      if (this.activeEvent) {
+        mc = lerp(mc, this.activeEvent.moon[i], 0.72);
+        ac = lerp(ac, this.activeEvent.amb[i], 0.65);
+        fc = lerp(fc, this.activeEvent.fog[i], 0.72);
+      }
+      this.sky.moonColor[i] = mc;
+      this.sky.ambient[i] = ac;
+      this.sky.fogColor[i] = fc;
+    }
+    // Sun / moon azimuth sweeps from east at Dawn (06:00) through high noon (12:00) to west Dusk (18:00),
+    // settling on the canonical moonlit diagonal at Night (~22:48)
+    const solarPhase = ((h - 6) / 24) * Math.PI * 2;
+    const sx = Math.cos(solarPhase) * 0.68;
+    const sy = Math.max(0.28, 0.56 + 0.36 * Math.sin(solarPhase));
+    const sz = -0.62;
+    const sl = Math.hypot(sx, sy, sz) || 1;
+    this.sky.moonDir[0] = sx / sl;
+    this.sky.moonDir[1] = sy / sl;
+    this.sky.moonDir[2] = sz / sl;
+    this.sky.fogNear = lerp(a.near, b.near, t) * fogScale;
+    this.sky.fogFar = lerp(a.far, b.far, t) * fogScale;
+    return this.sky;
+  }
+
   update(dt, game) {
-    if (!(dt > 0) || !Number.isFinite(dt)) return this.sky;
+    if (!(dt > 0) || !Number.isFinite(dt)) return this._sampleSky();
 
     if (!this.clockPaused) {
       this.hour += dt * this.hoursPerSec;
-      if (this.hour >= 24) {
+      while (this.hour >= 24) {
         this.hour -= 24;
-        this.dayCount++;
+        this.dayCount = Math.max(1, (this.dayCount || 1) + 1);
       }
     }
 
@@ -263,7 +399,7 @@ export class OpenWorldWeatherController {
     if (this._weatherBlend < 1) {
       this._weatherBlend = Math.min(1, this._weatherBlend + dt * 0.14);
       if (this._weatherBlend >= 1) this.weatherId = this._nextWeatherId;
-    } else {
+    } else if (this.autoWeatherCycle) {
       this._weatherHoldT -= dt;
       if (this._weatherHoldT <= 0) {
         const regId = game?.openWorld?.currentRegionId ?? null;
@@ -287,7 +423,7 @@ export class OpenWorldWeatherController {
         this.activeEvent = null;
         this.nextEventWait = 105;
       }
-    } else if (game?.state === 'explore') {
+    } else if (this.autoEvents && game?.state === 'explore') {
       this.nextEventWait -= dt;
       if (this.nextEventWait <= 0) {
         const evId = EVENT_ORDER[this._eventIdx % EVENT_ORDER.length];
@@ -296,47 +432,13 @@ export class OpenWorldWeatherController {
       }
     }
 
-    // Sample Day/Night Sky Gradient
-    const h = this.hour;
-    const pts = DAY_NIGHT_PHASES;
-    let a = pts[0], b = pts[pts.length - 1], t = 0;
-    for (let i = 0; i < pts.length; i++) {
-      const cur = pts[i];
-      const nxt = pts[(i + 1) % pts.length];
-      const endH = nxt.hour <= cur.hour ? nxt.hour + 24 : nxt.hour;
-      const cmpH = h < cur.hour ? h + 24 : h;
-      if (cmpH >= cur.hour && cmpH <= endH) {
-        a = cur;
-        b = nxt;
-        t = clamp01((cmpH - cur.hour) / Math.max(0.01, endH - cur.hour));
-        break;
-      }
-    }
-
+    this._sampleSky();
     const wA = OW_WEATHER_SPELLS[this.weatherId] ?? OW_WEATHER_SPELLS.clear;
     const wB = OW_WEATHER_SPELLS[this._nextWeatherId] ?? OW_WEATHER_SPELLS.clear;
     const kW = this._weatherBlend;
-    const skyDim = lerp(wA.skyDim, wB.skyDim, kW);
-    const fogScale = lerp(wA.fogScale, wB.fogScale, kW);
     const rainAmt = lerp(wA.rain, wB.rain, kW);
     const snowAmt = lerp(wA.snow, wB.snow, kW);
     const mistAmt = lerp(wA.mist, wB.mist, kW);
-
-    for (let i = 0; i < 3; i++) {
-      let mc = lerp(a.moon[i], b.moon[i], t) * skyDim;
-      let ac = lerp(a.amb[i], b.amb[i], t) * skyDim;
-      let fc = lerp(a.fog[i], b.fog[i], t) * (0.9 + 0.1 * skyDim);
-      if (this.activeEvent) {
-        mc = lerp(mc, this.activeEvent.moon[i], 0.72);
-        ac = lerp(ac, this.activeEvent.amb[i], 0.65);
-        fc = lerp(fc, this.activeEvent.fog[i], 0.72);
-      }
-      this.sky.moonColor[i] = mc;
-      this.sky.ambient[i] = ac;
-      this.sky.fogColor[i] = fc;
-    }
-    this.sky.fogNear = lerp(a.near, b.near, t) * fogScale;
-    this.sky.fogFar = lerp(a.far, b.far, t) * fogScale;
 
     // Emit ambient ASCII weather / world-event particles around hero
     const pos = game?.player?.position;

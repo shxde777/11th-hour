@@ -1,4 +1,4 @@
-// Elden Ring Spellbook & 52 Unique Moveset Specifications for the Grand Arsenal (`grand.*`)
+// Arcane Spellbook & 52 Unique Moveset Specifications for the Grand Arsenal (`grand.*`)
 // Every weapon resolves an individually distinct combo chain, clip sequence, cadence, reach, and signature ability.
 
 const BASE_HIT = {
@@ -10,38 +10,38 @@ const BASE_HIT = {
 
 const mkHit = (combo, def) => ({ ...BASE_HIT, combo, ...def });
 
-/** Elden Ring-inspired Spellbook (`[V]` cycles active spell for all Wands, Staves & Sacred Seals). */
+/** Arcane Spellbook (`[B]` cycles active spell for all Wands, Staves & Sacred Seals). */
 export const ELDER_SPELLS = Object.freeze({
   auto: Object.freeze({ id: 'auto', name: 'Auto (Weapon)', short: 'Auto', summary: 'Use equipped catalyst signature spell rotation' }),
   fireball: Object.freeze({
-    id: 'fireball', name: "Giantsflame Take Thee", short: 'Fireball', mode: 'arcBurst',
+    id: 'fireball', name: 'Cinderflare Orb', short: 'Fireball', mode: 'arcBurst',
     damage: 48, poise: 34, speed: 18.5, splash: 2.35, count: 1, spread: 0, gravity: 13.5, vyAdd: 4.8,
     zone: 'firePool', glyphs: '*#@O', color: [2.55, 0.96, 0.20], colorEnd: [0.95, 0.22, 0.04],
-    summary: 'Hurls a blazing Giantsflame orb that detonates and scorches the ground.',
+    summary: 'Hurls a blazing cinderflare orb that detonates and scorches the ground.',
   }),
   catchFlame: Object.freeze({
-    id: 'catchFlame', name: 'Catch Flame Burst', short: 'Catch Flame', mode: 'coneBurst',
+    id: 'catchFlame', name: 'Ignition Burst', short: 'Catch Flame', mode: 'coneBurst',
     damage: 38, poise: 26, radius: 3.4, zone: 'firePool',
     glyphs: '^#*~', color: [2.65, 1.15, 0.25], colorEnd: [0.92, 0.24, 0.04],
     summary: 'Instant close-range combustion blast leaving burning embers.',
   }),
   blackflame: Object.freeze({
-    id: 'blackflame', name: 'Scouring Blackflame', short: 'Blackflame', mode: 'arcBurst',
+    id: 'blackflame', name: 'Scouring Sootflame', short: 'Sootflame', mode: 'arcBurst',
     damage: 46, poise: 32, speed: 19.5, splash: 2.05, count: 2, spread: 0.24, gravity: 11.0, vyAdd: 3.6,
     zone: 'blackflamePool', glyphs: '#*@~', color: [2.15, 2.05, 2.45], colorEnd: [0.32, 0.16, 0.48],
-    summary: 'Twin white-rimmed Godskin blackflame fireballs sapping health over time.',
+    summary: 'Twin pale-rimmed sootflame fireballs sapping health over time.',
   }),
   glintstoneComet: Object.freeze({
-    id: 'glintstoneComet', name: 'Glintstone Cometshard', short: 'Glintstone', mode: 'bolt',
+    id: 'glintstoneComet', name: 'Starshard Comet', short: 'Starshard', mode: 'bolt',
     damage: 36, poise: 22, speed: 30, range: 26, splash: 0.85, piercing: true, homing: 2.2, size: 0.42,
     glyphs: 'o*=>', color: [0.55, 1.85, 2.85], colorEnd: [0.16, 0.52, 1.35],
-    summary: 'High-velocity piercing cerulean glintstone spear with subtle tracking.',
+    summary: 'High-velocity piercing cerulean starshard spear with subtle tracking.',
   }),
   carianSlicer: Object.freeze({
-    id: 'carianSlicer', name: 'Carian Greatsword Moonblade', short: 'Carian Blade', mode: 'bladeWave',
+    id: 'carianSlicer', name: 'Astral Greatsword Moonblade', short: 'Astral Blade', mode: 'bladeWave',
     damage: 42, poise: 30, speed: 24, range: 17.5, splash: 1.45, piercing: true, size: 0.54,
     glyphs: ')*+C', color: [0.65, 1.45, 2.95], colorEnd: [0.18, 0.42, 1.45],
-    summary: 'Sweeps a giant conjured Carian sapphire sword arc through enemies.',
+    summary: 'Sweeps a giant conjured sapphire moonblade arc through enemies.',
   }),
   rockSling: Object.freeze({
     id: 'rockSling', name: 'Gravity Rock Sling', short: 'Rock Sling', mode: 'boulderFan',
@@ -53,16 +53,16 @@ export const ELDER_SPELLS = Object.freeze({
     id: 'starsOfRuin', name: 'Stars of Ruin Barrage', short: 'Stars of Ruin', mode: 'homingFan',
     damage: 18, poise: 14, speed: 22, count: 6, spread: 0.58, splash: 0.72, homing: 4.4, size: 0.30,
     glyphs: '*·+o', color: [0.75, 2.25, 2.65], colorEnd: [0.18, 0.65, 1.25],
-    summary: 'Volley of 6 relentless homing glintstone stars.',
+    summary: 'Volley of 6 relentless homing starshard stars.',
   }),
   ranniDarkMoon: Object.freeze({
-    id: 'ranniDarkMoon', name: "Ranni's Dark Moon", short: 'Dark Moon', mode: 'moonOrb',
+    id: 'ranniDarkMoon', name: 'Pale Frost Moon', short: 'Dark Moon', mode: 'moonOrb',
     damage: 58, poise: 44, speed: 12.5, splash: 2.85, homing: 1.8, size: 0.68,
     glyphs: 'O°*·', color: [0.95, 1.95, 2.85], colorEnd: [0.32, 0.85, 1.65],
     summary: 'Launches a drifting frost-moon orb that detonates in an icy shockwave.',
   }),
   cometAzur: Object.freeze({
-    id: 'cometAzur', name: 'Comet Azur Ray', short: 'Comet Azur', mode: 'azurRay',
+    id: 'cometAzur', name: 'Primeval Prism Ray', short: 'Prism Ray', mode: 'azurRay',
     damage: 24, poise: 18, speed: 36, count: 5, splash: 1.05, size: 0.50,
     glyphs: '=>*O', color: [0.45, 2.35, 2.75], colorEnd: [0.12, 0.75, 1.25],
     summary: 'Channels a piercing torrent of primeval emerald-cyan starlight.',
@@ -71,31 +71,31 @@ export const ELDER_SPELLS = Object.freeze({
     id: 'lightningSpear', name: 'Sunlight Lightning Spear', short: 'Lightning Spear', mode: 'bolt',
     damage: 40, poise: 30, speed: 34, range: 26, splash: 0.85, piercing: false, homing: 1.4, size: 0.40,
     glyphs: '!|*+', color: [2.55, 2.05, 0.55], colorEnd: [1.15, 0.58, 0.12],
-    summary: 'Hurls a crackling spear of golden ancient dragon lightning.',
+    summary: 'Hurls a crackling spear of golden storm lightning.',
   }),
   ancientLightning: Object.freeze({
-    id: 'ancientLightning', name: "Ancient Dragons' Lightning", short: 'Dragon Storm', mode: 'skyStorm',
+    id: 'ancientLightning', name: 'Crimson Wyrm Lightning', short: 'Wyrm Storm', mode: 'skyStorm',
     damage: 30, poise: 26, strikes: 4,
     glyphs: '!|*+', color: [2.45, 0.58, 0.35], colorEnd: [1.25, 0.22, 0.12],
-    summary: 'Calls down 4 crimson dragon lightning pillars around the target.',
+    summary: 'Calls down 4 crimson storm lightning pillars around the target.',
   }),
   bloodboon: Object.freeze({
-    id: 'bloodboon', name: 'Bloodboon Sacred Flame', short: 'Bloodboon', mode: 'arcBurst',
+    id: 'bloodboon', name: 'Sanguine Bloodboon', short: 'Bloodboon', mode: 'arcBurst',
     damage: 34, poise: 22, speed: 19, splash: 1.85, count: 3, spread: 0.42, gravity: 11.5, vyAdd: 3.4,
     zone: 'bloodPool', glyphs: "+*.'", color: [2.35, 0.28, 0.32], colorEnd: [0.75, 0.04, 0.08],
-    summary: 'Scatters searing Formless Mother bloodflame arcs leaving burning pools.',
+    summary: 'Scatters searing crimson bloodflame arcs leaving burning pools.',
   }),
   lorettaBow: Object.freeze({
-    id: 'lorettaBow', name: "Loretta's Greatbow Rain", short: 'Greatbow Rain', mode: 'skyRain',
+    id: 'lorettaBow', name: 'Starbow Volley Rain', short: 'Starbow Rain', mode: 'skyRain',
     damage: 24, poise: 20, count: 6,
     glyphs: '=>*O', color: [0.78, 1.75, 2.75], colorEnd: [0.22, 0.65, 1.45],
-    summary: 'Drops a celestial barrage of glintstone greatarrows from above.',
+    summary: 'Drops a celestial barrage of starlight greatarrows from above.',
   }),
   dragonfire: Object.freeze({
-    id: 'dragonfire', name: 'Agheel Dragonfire Breath', short: 'Dragonfire', mode: 'coneBurst',
+    id: 'dragonfire', name: 'Wyrmfire Flame Breath', short: 'Wyrmfire', mode: 'coneBurst',
     damage: 50, poise: 36, radius: 4.8, zone: 'firePool',
     glyphs: '^#@*', color: [2.55, 0.85, 0.22], colorEnd: [0.95, 0.16, 0.04],
-    summary: 'Exhales a broad sea of dragon flame igniting the battlefield.',
+    summary: 'Exhales a broad sea of wyrm flame igniting the battlefield.',
   }),
 });
 
@@ -156,61 +156,61 @@ function buildMoveset({
 export const GRAND_MOVESETS = Object.freeze({
   // ---- Mage / Faith Catalysts (10) ----
   pyroWand: buildMoveset({
-    c: ['Ember Snap', 'Catch Flame Sweep', 'Blazing Whip-Flick', 'Giantsflame Fireball', 'Giantsflame Meteor', 'Agheel Flame Convergence', 'Running Spark Sling', 'Rolling Catch Flame'],
+    c: ['Ember Snap', 'Ignition Sweep', 'Blazing Whip-Flick', 'Cinderflare Fireball', 'Cinderflare Meteor', 'Wyrmflame Convergence', 'Running Spark Sling', 'Rolling Ignition Blast'],
     clips: ['castFireball', 'wandFlickR', 'castArc', 'castFireball'], heavyClip: 'castFireball', cleaveClip: 'castDragonRoar',
     w: 0.082, dmg: 22, poise: 15, reach: 0.24, lunge: 0.20, heavySpec: 'fireball', finisherSpell: 'fireball', spellMode: true,
     boltSpell: ['catchFlame', 'catchFlame', 'fireball', 'fireball'],
   }),
   blackflameStaff: buildMoveset({
-    c: ['Godskin Black Orb', 'Blackflame Sweep', 'Destined Scourge Whip', 'Scouring Blackflame', 'Blackflame Ritual', 'Godslayer Tempest', 'Advancing Obsidian Orb', 'Step Blackflame'],
+    c: ['Sootfire Black Orb', 'Sootflame Sweep', 'Destined Scourge Whip', 'Scouring Sootflame', 'Sootflame Ritual', 'Apostate Tempest', 'Advancing Obsidian Orb', 'Step Sootflame'],
     clips: ['castArc', 'staffSweep', 'scytheRise', 'castFireball'], heavyClip: 'castMoonRaise', cleaveClip: 'castDragonRoar',
     w: 0.108, dmg: 26, poise: 20, reach: 0.34, lunge: 0.22, heavySpec: 'blackflame', finisherSpell: 'blackflame', spellMode: true, two: 1,
     boltSpell: ['blackflame', 'bolt', 'blackflame', 'blackflame'],
   }),
   carianScepter: buildMoveset({
-    c: ['Carian Slicer Cut', 'Glintblade Crescent', 'Piercer Moonbeam', "Carian Moonblade", 'Carian Spinning Weapon', 'Full-Moon Piercer', 'Dash Carian Slicer', 'Roll Moonblade'],
+    c: ['Astral Slicer Cut', 'Starblade Crescent', 'Piercer Moonbeam', 'Astral Moonblade', 'Astral Spinning Weapon', 'Full-Moon Piercer', 'Dash Astral Slicer', 'Roll Moonblade'],
     clips: ['castCarianSlash', 'moonArc', 'castBeamHold', 'castMoonRaise'], heavyClip: 'castCarianSlash', cleaveClip: 'castMoonRaise',
     w: 0.095, dmg: 27, poise: 22, reach: 0.56, lunge: 0.32, heavySpec: 'carianSlicer', finisherSpell: 'ranniDarkMoon', spellMode: true,
     boltSpell: ['carianSlicer', 'carianSlicer', 'glintstoneComet', 'carianSlicer'],
   }),
   azurStaff: buildMoveset({
-    c: ['Primeval Ray Pulse', 'Azur Twin Comet', 'Crystal Vortex Beam', 'Comet Azur Convergence', 'Eternal Azur Torrent', 'Primeval Star Beam', 'Glide Comet', 'Roll Glintstone'],
+    c: ['Primeval Ray Pulse', 'Prism Twin Comet', 'Crystal Vortex Beam', 'Prism Ray Convergence', 'Eternal Starlight Torrent', 'Primeval Star Beam', 'Glide Comet', 'Roll Starshard'],
     clips: ['castBeamHold', 'castBolt', 'staffPlant', 'castBeamHold'], heavyClip: 'castBeamHold', cleaveClip: 'castBeamHold',
     w: 0.118, dmg: 28, poise: 22, reach: 0.38, lunge: 0.22, heavySpec: 'cometAzur', finisherSpell: 'cometAzur', spellMode: true, two: 1,
     boltSpell: ['glintstoneComet', 'glintstoneComet', 'cometAzur', 'cometAzur'],
   }),
   meteorStaff: buildMoveset({
-    c: ['Gravity Well Pull', 'Rock Sling Shatter', 'Starcaller Meteor Drop', 'Astel Meteor Storm', 'Crushing Gravity Quake', 'Singularity Boulders', 'Lunge Rock Sling', 'Step Gravity Pulse'],
+    c: ['Gravity Well Pull', 'Rock Sling Shatter', 'Starcaller Meteor Drop', 'Void Meteor Storm', 'Crushing Gravity Quake', 'Singularity Boulders', 'Lunge Rock Sling', 'Step Gravity Pulse'],
     clips: ['castRockLift', 'staffPlant', 'castRockLift', 'castSlam'], heavyClip: 'castRockLift', cleaveClip: 'hammerCrush',
     w: 0.126, dmg: 30, poise: 30, reach: 0.48, lunge: 0.24, heavySpec: 'rockSling', finisherSpell: 'rockSling', spellMode: true, two: 1,
     boltSpell: ['rockSling', 'bolt', 'rockSling', 'rockSling'],
   }),
   frostWand: buildMoveset({
-    c: ['Rime Shard Snap', 'Freezing Slicer', 'Glintstone Hail', "Ranni's Dark Moon", 'Snow Witch Blizzard', 'Lunar Frost Detonation', 'Skate Frostbolt', 'Evade Rime Cut'],
+    c: ['Rime Shard Snap', 'Freezing Slicer', 'Starshard Hail', 'Pale Frost Moon', 'Rime Witch Blizzard', 'Lunar Frost Detonation', 'Skate Frostbolt', 'Evade Rime Cut'],
     clips: ['wandFlickR', 'castCarianSlash', 'castArc', 'castMoonRaise'], heavyClip: 'castMoonRaise', cleaveClip: 'castMoonRaise',
     w: 0.078, dmg: 23, poise: 16, reach: 0.28, lunge: 0.20, heavySpec: 'ranniDarkMoon', finisherSpell: 'ranniDarkMoon', spellMode: true,
     boltSpell: ['glintstoneComet', 'carianSlicer', 'ranniDarkMoon', 'ranniDarkMoon'],
   }),
   deathPrinceStaff: buildMoveset({
-    c: ['Rancorcall Wisp', 'Ancient Death Rancor', 'Specter Swarm Volley', 'Stars of Ruin Necro', 'Prince of Death Hail', 'Eclipse Spirit Deluge', 'Spectral Dash Cast', 'Roll Death Rancor'],
+    c: ['Wisp Rancor Call', 'Ancient Spirit Rancor', 'Specter Swarm Volley', 'Stars of Ruin Necro', 'Sepulcher Hail', 'Eclipse Spirit Deluge', 'Spectral Dash Cast', 'Roll Spirit Rancor'],
     clips: ['castArc', 'staffSweep', 'wandFlickR', 'castMoonRaise'], heavyClip: 'castSlam', cleaveClip: 'castDragonRoar',
     w: 0.104, dmg: 25, poise: 18, reach: 0.36, lunge: 0.22, heavySpec: 'starsOfRuin', finisherSpell: 'starsOfRuin', spellMode: true, two: 1,
     boltSpell: ['starsOfRuin', 'glintstoneComet', 'starsOfRuin', 'starsOfRuin'],
   }),
   bloodThornStaff: buildMoveset({
-    c: ['Briar Thorn Lash', 'Aberrant Blood Orb', 'Scarlet Briar Rake', 'Bloodboon Sacred Flame', 'Formless Mother Rift', 'Sanguine Briar Eruption', 'Crimson Rush Thorn', 'Step Bloodboon'],
+    c: ['Crimson Thorn Lash', 'Scarlet Blood Orb', 'Sanguine Briar Rake', 'Sanguine Bloodboon', 'Abyssal Sanguine Rift', 'Crimson Briar Eruption', 'Crimson Rush Thorn', 'Step Bloodboon'],
     clips: ['scytheRise', 'castArc', 'bloodHook', 'castFireball'], heavyClip: 'castFireball', cleaveClip: 'castSlam',
     w: 0.094, dmg: 25, poise: 20, reach: 0.44, lunge: 0.28, heavySpec: 'bloodboon', finisherSpell: 'bloodboon', spellMode: true,
     boltSpell: ['bloodboon', 'bloodboon', 'bloodboon', 'bloodboon'],
   }),
   frenziedSeal: buildMoveset({
-    c: ['Frenzied Flame Spark', 'Unendurable Frenzy', 'Honed Dragon Bolt', "Ancient Dragons' Lightning", 'Three Fingers Storm', 'Red-Gold Lightning Deluge', 'Dash Lightning Spear', 'Snap Frenzy'],
+    c: ['Scorch-Brand Spark', 'Unendurable Madness', 'Honed Storm Bolt', 'Crimson Wyrm Lightning', 'Tempest Cinder Storm', 'Red-Gold Lightning Deluge', 'Dash Lightning Spear', 'Snap Wildfire'],
     clips: ['castBolt', 'castDragonRoar', 'faithDiscus', 'castDragonRoar'], heavyClip: 'castDragonRoar', cleaveClip: 'castSlam',
     w: 0.088, dmg: 26, poise: 22, reach: 0.32, lunge: 0.26, heavySpec: 'ancientLightning', finisherSpell: 'ancientLightning', spellMode: true,
     boltSpell: ['lightningSpear', 'fireball', 'ancientLightning', 'ancientLightning'],
   }),
   dragonCommunionSeal: buildMoveset({
-    c: ['Dragonclaw Swipe', 'Dragonmaw Crunch', 'Ekzykes Scarlet Gust', 'Agheel Dragonfire Breath', 'Elder Dragon Roar', 'Magma Wyrm Cataclysm', 'Charging Dragonclaw', 'Snap Dragonfire'],
+    c: ['Wyrmclaw Swipe', 'Wyrmmaw Crunch', 'Cinder Scarlet Gust', 'Wyrmfire Flame Breath', 'Elder Wyrm Roar', 'Magma Wyrm Cataclysm', 'Charging Wyrmclaw', 'Snap Wyrmfire'],
     clips: ['clawRend', 'clawRend', 'castDragonRoar', 'castDragonRoar'], heavyClip: 'castDragonRoar', cleaveClip: 'hammerCrush',
     w: 0.102, dmg: 30, poise: 28, reach: 0.46, lunge: 0.36, heavySpec: 'dragonfire', finisherSpell: 'dragonfire', spellMode: true,
     boltSpell: ['catchFlame', 'dragonfire', 'dragonfire', 'dragonfire'],
@@ -218,44 +218,44 @@ export const GRAND_MOVESETS = Object.freeze({
 
   // ---- Colossal / Curved Greatswords (6) ----
   blasphemous: buildMoveset({
-    c: ['Blasphemous Flame Sweep', 'Magma Serpent Rise', 'Rykard Abyssal Horizon', "Taker's Flames Eruption", 'Blasphemous Magma Tide', 'Charred World Sever', 'Magma Dash Cleave', 'Rising Cinder Cut'],
+    c: ['Heresy Flame Sweep', 'Magma Serpent Rise', 'Abyssal Flame Horizon', 'Searflame Eruption', 'Heresy Magma Tide', 'Charred World Sever', 'Magma Dash Cleave', 'Rising Cinder Cut'],
     clips: ['abyssSweep', 'gsRise', 'gsSweep', 'hammerCrush'], heavyClip: 'castFireball', cleaveClip: 'hammerCrush',
     w: 0.185, dmg: 44, poise: 34, reach: 0.78, lunge: 0.50, heavySpec: 'fireball', finisherSpell: 'fireball', two: 1,
   }),
   darkMoonGS: buildMoveset({
-    c: ['Darkmoon Frost Sweeper', 'Glintstone Rime Rise', 'Full-Moon Wide Arc', 'Moonlight Frost Wave', 'Frostmoon Charged Beam', 'Ranni Celestial Sever', 'Glacier Dash Slash', 'Step Frost Rising'],
+    c: ['Pale Moon Frost Sweeper', 'Starshard Rime Rise', 'Full-Moon Wide Arc', 'Moonlight Frost Wave', 'Frostmoon Charged Beam', 'Pale Celestial Sever', 'Glacier Dash Slash', 'Step Frost Rising'],
     clips: ['moonArc', 'gsRise', 'abyssSweep', 'heavyCrush'], heavyClip: 'castCarianSlash', cleaveClip: 'gsOverhead',
     w: 0.168, dmg: 42, poise: 34, reach: 0.80, lunge: 0.54, heavySpec: 'carianSlicer', finisherSpell: 'carianSlicer', two: 1,
   }),
   malikethBlade: buildMoveset({
-    c: ['Destined Death Cleave', 'Black Blade Spin-Slash', 'Shadow Claw Guillotine', 'Destined Death Vortex', 'Shattered Rune Barrage', 'Destined Death Calamity', 'Leaping Black Slash', 'Quick Death Sweep'],
+    c: ['Ashen Fang Cleave', 'Obsidian Spin-Slash', 'Shadow Claw Guillotine', 'Destined Vortex', 'Shattered Rune Barrage', 'Destined Calamity', 'Leaping Black Slash', 'Quick Death Sweep'],
     clips: ['abyssSweep', 'heavySpin', 'gsOverhead', 'axeHew'], heavyClip: 'gsOverhead', cleaveClip: 'heavySpin',
     w: 0.172, dmg: 46, poise: 40, reach: 0.84, lunge: 0.62, heavySpec: 'blackflame', finisherSpell: 'blackflame', two: 1,
   }),
   starscourgeGS: buildMoveset({
-    c: ['Starscourge Cross Cleave', 'Twin Gravity Slam', 'Radahn Whirlwind Arc', 'Starcaller Cry Explosion', 'Gravity Pull Earthshatter', 'Meteor Convergence Chop', 'Juggernaut Gravity Rush', 'Crouch Twin Crush'],
+    c: ['Graviton Cross Cleave', 'Twin Gravity Slam', 'Red-Mane Whirlwind Arc', 'Starcaller Cry Explosion', 'Gravity Pull Earthshatter', 'Meteor Convergence Chop', 'Juggernaut Gravity Rush', 'Crouch Twin Crush'],
     clips: ['dualXCut', 'axeHew', 'heavySpin', 'hammerCrush'], heavyClip: 'castRockLift', cleaveClip: 'hammerCrush',
     w: 0.192, dmg: 48, poise: 44, reach: 0.86, lunge: 0.58, heavySpec: 'gravityPulse', two: 1,
   }),
   godslayerGS: buildMoveset({
-    c: ['Helix Blackflame Cut', 'Colossal Flame Rise', 'Spiral Coil Sweep', "Queen's Blackflame Arc", 'Godslaying Spiral Flame', 'Destined Coil Guillotine', 'Crimson Coil Charge', 'Step Helix Slash'],
+    c: ['Helix Sootflame Cut', 'Colossal Flame Rise', 'Spiral Coil Sweep', 'Pale Sootflame Arc', 'Apostate Spiral Flame', 'Destined Coil Guillotine', 'Crimson Coil Charge', 'Step Helix Slash'],
     clips: ['gsSweep', 'odachiSweep', 'abyssSweep', 'heavySpin'], heavyClip: 'abyssSweep', cleaveClip: 'gsOverhead',
     w: 0.162, dmg: 43, poise: 34, reach: 0.82, lunge: 0.56, heavySpec: 'blackflame', finisherSpell: 'blackflame', two: 1,
   }),
   bloodhoundFang: buildMoveset({
-    c: ['Curved Wolf Fang', 'Backstep Finesse', 'Hound Crescent Rise', "Bloodhound's Finesse Wave", 'Sanguine Backflip Sever', 'Lupine Crimson Fang', 'Bloodhound Blitz', 'Roll Hook Cut'],
+    c: ['Curved Wolf Fang', 'Backstep Finesse', 'Hound Crescent Rise', 'Redhound Finesse Wave', 'Sanguine Backflip Sever', 'Lupine Crimson Fang', 'Redhound Blitz', 'Roll Hook Cut'],
     clips: ['crescentHook', 'saberFlick', 'risingBackhand', 'heavyCrush'], heavyClip: 'crescentHook', cleaveClip: 'gsCleave',
     w: 0.136, dmg: 40, poise: 30, reach: 0.78, lunge: 0.64, heavySpec: 'wave',
   }),
 
   // ---- Katanas / Sabers (6) ----
   riversOfBlood: buildMoveset({
-    c: ['Okina Crimson Draw', 'Corpse Piler Slash', 'Sanguine Flicker', 'Corpse Piler Bloodstorm', 'Mohg Crimson Fountain', 'Rivers of Blood Sever', 'Red-Mist Dash', 'Snap Blood Slash'],
+    c: ['Crimson Mask Draw', 'Scarlet Surge Slash', 'Sanguine Flicker', 'Crimson Surge Bloodstorm', 'Synod Crimson Fountain', 'Scarlet Tide Sever', 'Red-Mist Dash', 'Snap Blood Slash'],
     clips: ['iaiDraw', 'bloodHook', 'crimsonFrenzy', 'saberFlick'], heavyClip: 'crimsonFrenzy', cleaveClip: 'moonRibbonSpin',
     w: 0.088, dmg: 32, poise: 20, reach: 0.74, lunge: 0.62, heavySpec: 'bloodboon', finisherSpell: 'bloodboon',
   }),
   handOfMalenia: buildMoveset({
-    c: ['Valkyrie Golden Draw', 'Lotus Petal Slash', 'Graceful Whirling Cut', 'Waterfowl Dance Tempest', 'Scarlet Lotus Flurry', 'Miquella Blade Cyclone', 'Gossamer Dash Cut', 'Step Petal Flick'],
+    c: ['Valkyrie Golden Draw', 'Lotus Petal Slash', 'Graceful Whirling Cut', 'Lotus Tempest Dance', 'Scarlet Lotus Flurry', 'Steel Blade Cyclone', 'Gossamer Dash Cut', 'Step Petal Flick'],
     clips: ['swallowFlick', 'moonRibbonSpin', 'risingWhirl', 'crimsonFrenzy'], heavyClip: 'crimsonFrenzy', cleaveClip: 'twinbladeWhirl',
     w: 0.078, dmg: 31, poise: 18, reach: 0.82, lunge: 0.68, heavySpec: 'flurryStrike',
   }),
@@ -282,17 +282,17 @@ export const GRAND_MOVESETS = Object.freeze({
 
   // ---- Twinblades, Claws & Dual (6) ----
   eleonoraPoleblade: buildMoveset({
-    c: ['Yura Blood Spin', 'Crimson Corkscrew', 'Bloodflame Rotor', 'Bloodblade Dance', 'Sanguine Vortex Whirl', 'Eleonora Crimson Leap', 'Rotor Sprint Slash', 'Evade Pole Cut'],
+    c: ['Scarlet Whorl Spin', 'Crimson Corkscrew', 'Bloodflame Rotor', 'Bloodblade Dance', 'Sanguine Vortex Whirl', 'Vermilion Crimson Leap', 'Rotor Sprint Slash', 'Evade Pole Cut'],
     clips: ['twinbladeWhirl', 'twinbladeCorkscrew', 'crimsonFrenzy', 'moonRibbonSpin'], heavyClip: 'twinbladeCorkscrew', cleaveClip: 'bloodHook',
     w: 0.086, dmg: 30, poise: 20, reach: 0.76, lunge: 0.64, heavySpec: 'bloodboon', finisherSpell: 'bloodboon', two: 1,
   }),
   godskinPeeler: buildMoveset({
-    c: ['Peeler Vortex Spin', 'Phantom Pike Thrust', 'Blackflame Helix', 'Black Flame Tornado', 'Apostle Corkscrew', 'Scouring Wind Spiral', 'Spiral Lance Charge', 'Roll Corkscrew'],
+    c: ['Peeler Vortex Spin', 'Phantom Pike Thrust', 'Sootflame Helix', 'Sootflame Tornado', 'Apostate Corkscrew', 'Scouring Wind Spiral', 'Spiral Lance Charge', 'Roll Corkscrew'],
     clips: ['twinbladeCorkscrew', 'spearFlurryPoke', 'glaiveTwin', 'heavySpin'], heavyClip: 'twinbladeWhirl', cleaveClip: 'twinbladeCorkscrew',
     w: 0.092, dmg: 31, poise: 22, reach: 0.80, lunge: 0.68, heavySpec: 'blackflame', finisherSpell: 'blackflame', two: 1,
   }),
   euporiaTwin: buildMoveset({
-    c: ['Euporia Dawn Rotor', 'Sacred Spire Poke', 'Solar Halo Spin', 'Vortex of Radiant Light', 'Aureole Golden Wave', 'Sunlight Twin Cyclone', 'Dawnblade Rush', 'Step Radiant Sweep'],
+    c: ['Solstice Dawn Rotor', 'Sacred Spire Poke', 'Solar Halo Spin', 'Vortex of Radiant Light', 'Aureole Golden Wave', 'Sunlight Twin Cyclone', 'Dawnblade Rush', 'Step Radiant Sweep'],
     clips: ['glaiveTwin', 'twinbladeWhirl', 'swallowFlick', 'heavyRise'], heavyClip: 'twinbladeWhirl', cleaveClip: 'castSlam',
     w: 0.090, dmg: 32, poise: 24, reach: 0.78, lunge: 0.62, heavySpec: 'wrath', two: 1,
   }),
@@ -302,7 +302,7 @@ export const GRAND_MOVESETS = Object.freeze({
     w: 0.064, dmg: 24, poise: 15, reach: 0.46, lunge: 0.58, heavySpec: 'riposteBurst',
   }),
   cypherPata: buildMoveset({
-    c: ['Cipher Rune Jab', 'Two-Finger Cross', 'Unblockable Light Cut', 'Unblockable Blade Thrust', 'Sacred Script Flurry', 'Holy Cipher Impaler', 'Flash Rune Dash', 'Snap Cipher Slash'],
+    c: ['Script Rune Jab', 'Two-Prong Cross', 'Unblockable Light Cut', 'Unblockable Blade Thrust', 'Sacred Script Flurry', 'Holy Script Impaler', 'Flash Rune Dash', 'Snap Script Slash'],
     clips: ['lunge', 'clawRend', 'rapierFlurry', 'spearCharge'], heavyClip: 'rapierFlurry', cleaveClip: 'spearFlurryPoke',
     w: 0.072, dmg: 28, poise: 24, reach: 0.58, lunge: 0.66, heavySpec: 'wrath', contact: 'thrust',
   }),
@@ -314,17 +314,17 @@ export const GRAND_MOVESETS = Object.freeze({
 
   // ---- Polearms & Scythes (6) ----
   boltOfGransax: buildMoveset({
-    c: ['Gransax Spear Thrust', 'Dragon Pike High', 'Red-Lightning Sweep', 'Ancient Lightning Spear', 'Capital Sky-Bolt', 'Apex Gransax Railgun', 'Lightning Lance Dash', 'Quick Dragon Jab'],
+    c: ['Skybreak Spear Thrust', 'Wyrm Pike High', 'Red-Lightning Sweep', 'Ancient Lightning Spear', 'Capital Sky-Bolt', 'Apex Skybreak Railgun', 'Lightning Lance Dash', 'Quick Wyrm Jab'],
     clips: ['spearJab', 'spearHighJab', 'spearSweep', 'spearCharge'], heavyClip: 'castBolt', cleaveClip: 'spearCharge',
     w: 0.104, dmg: 36, poise: 28, reach: 0.96, lunge: 0.68, heavySpec: 'ancientLightning', finisherSpell: 'ancientLightning', contact: 'thrust',
   }),
   vykeWarSpear: buildMoveset({
-    c: ['Knight Vyke Thrust', 'Frenzied Pike Sweep', 'Smoldering Haft Swing', 'Frenzyflame Thrust Slam', 'Madness Flame Eruption', 'Three Fingers Plunge', 'Madness Spear Charge', 'Roll Vyke Poke'],
+    c: ['Charred Lancer Thrust', 'Wildfire Pike Sweep', 'Smoldering Haft Swing', 'Wildfire Thrust Slam', 'Madness Flame Eruption', 'Tempest Cinder Plunge', 'Madness Spear Charge', 'Roll Flame Poke'],
     clips: ['spearHighJab', 'spearSweep', 'axeChop', 'hammerCrush'], heavyClip: 'spearCharge', cleaveClip: 'gsOverhead',
     w: 0.112, dmg: 38, poise: 32, reach: 0.92, lunge: 0.64, heavySpec: 'fireball', finisherSpell: 'fireball', contact: 'thrust', two: 1,
   }),
   mohgTrident: buildMoveset({
-    c: ['Luminary Blood Thrust', 'Three-Prong Sweep', 'Dynasty Skewer', 'Bloodboon Ritual Nova', 'NIHIL Sacred Ignition', 'Formless Mother Trident', 'Sanguine Pike Charge', 'Step Prong Jab'],
+    c: ['Synod Blood Thrust', 'Three-Prong Sweep', 'Dynasty Skewer', 'Bloodboon Ritual Nova', 'Crimson Sacred Ignition', 'Abyssal Blood Trident', 'Sanguine Pike Charge', 'Step Prong Jab'],
     clips: ['spearFlurryPoke', 'spearSweep', 'staffPlant', 'castDragonRoar'], heavyClip: 'castDragonRoar', cleaveClip: 'staffPlant',
     w: 0.122, dmg: 40, poise: 34, reach: 0.98, lunge: 0.58, heavySpec: 'bloodboon', finisherSpell: 'bloodboon', two: 1,
   }),
@@ -334,24 +334,24 @@ export const GRAND_MOVESETS = Object.freeze({
     w: 0.108, dmg: 37, poise: 28, reach: 0.88, lunge: 0.60, heavySpec: 'wrath', two: 1,
   }),
   graveScythe: buildMoveset({
-    c: ['Specter Reap', 'Phantom Spinning Hook', 'Gravekeeper Orbit', 'Phantom Slash', 'Haunted Soul Tornado', 'Deathbed Grave Harvest', 'Ghostly Scythe Dash', 'Step Shade Reap'],
+    c: ['Specter Reap', 'Phantom Spinning Hook', 'Gravekeeper Orbit', 'Phantom Slash', 'Haunted Soul Tornado', 'Sepulcher Grave Harvest', 'Ghostly Scythe Dash', 'Step Shade Reap'],
     clips: ['scytheRise', 'scytheReap', 'twinbladeWhirl', 'abyssSweep'], heavyClip: 'twinbladeWhirl', cleaveClip: 'scytheReap',
     w: 0.116, dmg: 39, poise: 30, reach: 0.90, lunge: 0.56, heavySpec: 'gravityPulse', two: 1,
   }),
   lorettaWarSickle: buildMoveset({
-    c: ['Haligtree Sickle Arc', 'Silver Glaive Poke', 'Carian Twin-Sickle', "Loretta's Slash Double", 'Royal Magic Crescent', 'Knight of Haligtree Wave', 'Mounted Sickle Dash', 'Roll Crescent Rise'],
+    c: ['Sanctuary Sickle Arc', 'Silver Glaive Poke', 'Starshard Twin-Sickle', 'Astral Slash Double', 'Royal Magic Crescent', 'Knight of Sanctuary Wave', 'Mounted Sickle Dash', 'Roll Crescent Rise'],
     clips: ['glaiveTwin', 'crescentHook', 'spearJab', 'castCarianSlash'], heavyClip: 'crescentHook', cleaveClip: 'glaiveTwin',
     w: 0.106, dmg: 37, poise: 27, reach: 0.92, lunge: 0.62, heavySpec: 'lorettaBow', finisherSpell: 'lorettaBow', two: 1,
   }),
 
   // ---- Heavy Axes, Hammers & Flails (6) ----
   godfreyAxe: buildMoveset({
-    c: ['Hoarah Loux Hew', 'Lion King Side-Split', 'Royal Chieftain Spin', 'Regal Roar Earthshaker', 'Earthshaker Quake', 'First Elden Lord Smash', 'Chieftain Axe Charge', 'Low Lion Rise'],
+    c: ['Chieftain Great Hew', 'Lion King Side-Split', 'Royal Chieftain Spin', 'Regal Roar Earthshaker', 'Earthshaker Quake', 'First Sovereign Smash', 'Chieftain Axe Charge', 'Low Lion Rise'],
     clips: ['axeHew', 'gsSweep', 'abyssSweep', 'hammerCrush'], heavyClip: 'castDragonRoar', cleaveClip: 'axeChop',
     w: 0.198, dmg: 50, poise: 50, reach: 0.86, lunge: 0.54, heavySpec: 'earthshatter', two: 1,
   }),
   marikaHammer: buildMoveset({
-    c: ['Numen Hammer Crush', 'Golden Order Sweep', 'Erdtree Anvil Smash', "Gold Breaker Ascend", 'Shattered Elden Ring', 'Radagon Gold Earthshatter', 'Radiant Maul Charge', 'Step Golden Hammer'],
+    c: ['Sanctum Hammer Crush', 'Solar Radiance Sweep', 'Sunburst Anvil Smash', 'Gold Breaker Ascend', 'Shattered Sun Ring', 'Sovereign Gold Earthshatter', 'Radiant Maul Charge', 'Step Golden Hammer'],
     clips: ['hammerCrush', 'axeHew', 'gsRise', 'castSlam'], heavyClip: 'hammerCrush', cleaveClip: 'castSlam',
     w: 0.148, dmg: 42, poise: 46, reach: 0.72, lunge: 0.54, heavySpec: 'wrath',
   }),
@@ -361,7 +361,7 @@ export const GRAND_MOVESETS = Object.freeze({
     w: 0.220, dmg: 56, poise: 62, reach: 0.82, lunge: 0.48, heavySpec: 'earthshatter', two: 1,
   }),
   bastardStars: buildMoveset({
-    c: ['Astel Nebula Orbit', 'Starlight Chain Whip', 'Void Flail Whirlpool', 'Nebula Star Explosion', 'Cosmic Starfall Burst', 'Gravity Nova Flail', 'Orbiting Flail Dash', 'Roll Star Whip'],
+    c: ['Voidbound Nebula Orbit', 'Starlight Chain Whip', 'Void Flail Whirlpool', 'Nebula Star Explosion', 'Cosmic Starfall Burst', 'Gravity Nova Flail', 'Orbiting Flail Dash', 'Roll Star Whip'],
     clips: ['flailSwing', 'moonRibbonSpin', 'whipCrack', 'castMoonRaise'], heavyClip: 'flailSwing', cleaveClip: 'castMoonRaise',
     w: 0.104, dmg: 34, poise: 28, reach: 0.74, lunge: 0.48, heavySpec: 'starsOfRuin', finisherSpell: 'starsOfRuin',
   }),
@@ -371,24 +371,24 @@ export const GRAND_MOVESETS = Object.freeze({
     w: 0.132, dmg: 39, poise: 38, reach: 0.68, lunge: 0.50, heavySpec: 'bloodboon',
   }),
   devourerScepter: buildMoveset({
-    c: ['Devourer Bludgeon', 'Serpent Crown Sweep', 'Ash Flame Crush', 'Devourer of Worlds Nova', 'Bernahl Blasphemous Drain', 'Scorched Scepter Slam', 'Lava Scepter Rush', 'Low Fire Sweep'],
+    c: ['Devourer Bludgeon', 'Serpent Crown Sweep', 'Ash Flame Crush', 'Devourer of Worlds Nova', 'Apostate Heresy Drain', 'Scorched Scepter Slam', 'Lava Scepter Rush', 'Low Fire Sweep'],
     clips: ['staffSweep', 'hammerCrush', 'abyssSweep', 'castFireball'], heavyClip: 'hammerCrush', cleaveClip: 'castFireball',
     w: 0.156, dmg: 43, poise: 40, reach: 0.80, lunge: 0.52, heavySpec: 'fireball', finisherSpell: 'fireball', two: 1,
   }),
 
   // ---- Exotic Whips, Shotels, Chakrams & Rapiers (6) ----
   hoslowWhip: buildMoveset({
-    c: ['Petal Lash Crack', 'Rose Thorn Snapback', 'Juno Hoslow Whirl', 'Telling Rose Crimson Whip', 'Barbed Thorn Flurry', 'Sanguine Lash Horizon', 'Long-Range Whip Dash', 'Step Rose Snap'],
+    c: ['Petal Lash Crack', 'Rose Thorn Snapback', 'Scarlet Petal Whirl', 'Telling Rose Crimson Whip', 'Barbed Thorn Flurry', 'Sanguine Lash Horizon', 'Long-Range Whip Dash', 'Step Rose Snap'],
     clips: ['whipCrack', 'whipSnapBack', 'flailSwing', 'whipCrack'], heavyClip: 'whipSnapBack', cleaveClip: 'whipCrack',
     w: 0.092, dmg: 31, poise: 22, reach: 1.05, lunge: 0.44, heavySpec: 'wave',
   }),
   urumiWhip: buildMoveset({
-    c: ['Silver Ribbon Lash', 'Elastic Snap Thrust', 'Urumi Spiral Coils', 'Extending Silver Razor', 'Coiled Mirror Sever', 'Whip-Sword Horizon', 'Gliding Ribbon Whip', 'Low Elastic Snap'],
+    c: ['Silver Ribbon Lash', 'Elastic Snap Thrust', 'Ribbon Spiral Coils', 'Extending Silver Razor', 'Coiled Mirror Sever', 'Whip-Sword Horizon', 'Gliding Ribbon Whip', 'Low Elastic Snap'],
     clips: ['whipSnapBack', 'rapierFlurry', 'moonRibbonSpin', 'whipCrack'], heavyClip: 'whipCrack', cleaveClip: 'moonRibbonSpin',
     w: 0.088, dmg: 30, poise: 20, reach: 1.08, lunge: 0.48, heavySpec: 'wave',
   }),
   eclipseShotel: buildMoveset({
-    c: ['Eclipse Sickle Hook', 'Deathflame Flick', 'Mausoleum Cross-Cut', 'Death Flare Ignition', 'Prince of Death Flame', 'Black Sun Guillotine', 'Shadow Shotel Dash', 'Crouch Hook Slice'],
+    c: ['Eclipse Sickle Hook', 'Deathflame Flick', 'Mausoleum Cross-Cut', 'Death Flare Ignition', 'Sepulcher Death Flame', 'Black Sun Guillotine', 'Shadow Shotel Dash', 'Crouch Hook Slice'],
     clips: ['crescentHook', 'viperSnap', 'bloodHook', 'scytheReap'], heavyClip: 'castFireball', cleaveClip: 'crescentHook',
     w: 0.094, dmg: 34, poise: 24, reach: 0.66, lunge: 0.56, heavySpec: 'blackflame', finisherSpell: 'blackflame',
   }),
@@ -410,13 +410,13 @@ export const GRAND_MOVESETS = Object.freeze({
 
   // ---- Greatbows, Sunbows & Crossbows (6) ----
   lionGreatbow: buildMoveset({
-    c: ['Radahn Gravity Bolt', 'Colossal Spear Draw', 'Gravity Arrow Twin', "Radahn's Rain", 'Starscourge Arrow Barrage', 'Redmane Great-Salvo', 'Step Greatbow Shot', 'Crouch Arrow Snipe'],
+    c: ['Graviton Great Bolt', 'Colossal Spear Draw', 'Gravity Arrow Twin', 'Graviton Sky Rain', 'Sky-Breach Arrow Barrage', 'Red-Mane Great-Salvo', 'Step Greatbow Shot', 'Crouch Arrow Snipe'],
     clips: ['bowDraw', 'bowQuick', 'bowDraw', 'castRockLift'], heavyClip: 'bowDraw', cleaveClip: 'castMoonRaise',
     w: 0.145, dmg: 36, poise: 30, reach: 0.36, lunge: 0.14, heavySpec: 'lorettaBow', finisherSpell: 'lorettaBow', contact: 'thrust', spellMode: true,
     boltSpell: ['bolt', 'glintTwin', 'bolt', 'lorettaBow'],
   }),
   erdtreeBow: buildMoveset({
-    c: ['Golden Sun Arrow', 'Twin Dawn Bolt', 'Miquella Sky-Shot', 'Erdtree Golden Volley', 'Halo Sunburst Shaft', 'Aureate Sky Shower', 'Sunstride Quickshot', 'Roll Dawn Arrow'],
+    c: ['Golden Sun Arrow', 'Twin Dawn Bolt', 'Solstice Sky-Shot', 'Solar Golden Volley', 'Halo Sunburst Shaft', 'Aureate Sky Shower', 'Sunstride Quickshot', 'Roll Dawn Arrow'],
     clips: ['bowQuick', 'bowQuick', 'bowDraw', 'castArc'], heavyClip: 'bowDraw', cleaveClip: 'castArc',
     w: 0.088, dmg: 28, poise: 20, reach: 0.30, lunge: 0.18, heavySpec: 'lightningSpear', finisherSpell: 'lightningSpear', contact: 'thrust', spellMode: true,
     boltSpell: ['bolt', 'glintTwin', 'lightningSpear', 'lightningSpear'],
@@ -434,7 +434,7 @@ export const GRAND_MOVESETS = Object.freeze({
     boltSpell: ['glintTwin', 'bolt', 'glintTwin', 'salvo'],
   }),
   fullMoonCrossbow: buildMoveset({
-    c: ['Sapphire Bolt Shot', 'Carian Explosive Quarrel', 'Starlight Arbalest', 'Comet Meteor Barrage', 'Moonlit Quarrel Nova', 'Royal Arbalest Detonation', 'Skating Moon Bolt', 'Roll Comet Bolt'],
+    c: ['Sapphire Bolt Shot', 'Astral Explosive Quarrel', 'Starlight Arbalest', 'Comet Meteor Barrage', 'Moonlit Quarrel Nova', 'Royal Arbalest Detonation', 'Skating Moon Bolt', 'Roll Comet Bolt'],
     clips: ['bowQuick', 'castBolt', 'bowDraw', 'castMoonRaise'], heavyClip: 'castBolt', cleaveClip: 'bowDraw',
     w: 0.092, dmg: 27, poise: 22, reach: 0.32, lunge: 0.20, heavySpec: 'glintstoneComet', finisherSpell: 'glintstoneComet', contact: 'thrust', spellMode: true,
     boltSpell: ['glintstoneComet', 'bolt', 'glintstoneComet', 'ranniDarkMoon'],

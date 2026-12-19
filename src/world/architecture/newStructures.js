@@ -541,7 +541,7 @@ export function buildGothicMausoleum(rng, x, z, yaw, scale, out, {
   b.box(1.5, 0.95, 2.8, 0, 0.92, -1.8, stone);
   b.wallCol(0, -1.8, 0.85, 1.45, 0, 'maus_tomb', { minY: 0, maxY: 2.2 });
   if (lootId) b.chest(0, 0.45, -4.4, 0, { id: lootId, label: 'Open Emerald Vault Chest', echoes: 210, exp: 160 });
-  if (loreId) b.lorePlaque(-2.5, 0.45, -3.5, 0.4, { id: loreId, title: 'EMERALD MAUSOLEUM INSCRIPTION', text: 'Here sleeps the High Confessor who sealed emerald blight beneath living stone.' });
+  if (loreId) b.lorePlaque(-2.5, 0.45, -3.5, 0.4, { id: loreId, title: 'EMERALD MAUSOLEUM INSCRIPTION', text: 'Here sleeps the High Anchorite who sealed emerald blight beneath living stone.' });
   b.light(0, 2.8, 5.5, [0.22, 1.3, 0.56], 1.85, 12.0, 0.16);
   registerRoofZone(out, roofBucket, x, z, 5.2, 5.6, yaw, scale);
 }

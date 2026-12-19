@@ -1691,8 +1691,8 @@ export class Flurry {
     if (!Number.isFinite(p.x + p.z)) p.set(this.ox, 0, this.oz);
     const has = !!ap && Number.isFinite(ap.x + ap.z);
     if (has && (ap.x - p.x) ** 2 + (ap.z - p.z) ** 2 > 1e-4) P.yaw = Math.atan2(ap.x - p.x, ap.z - p.z);
-    P.iframeT = this.tune.ghostepIframes + (P.buildMod?.iframeBonus ?? 0);
-    if (crit) P.critTimer = DEFENSE.ghostep.critWindow * (P.buildMod?.critWinMult ?? 1);
+    P.iframeT = this.tune.ghostepIframes;
+    if (crit) P.critTimer = DEFENSE.ghostep.critWindow;
     P.assist.target = has && this._alive(att) ? att : null;
     P.assist.t = P.assist.target ? this.tune.ghostepAssist : 0;
     P.sweep.valid = false;

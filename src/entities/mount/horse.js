@@ -142,7 +142,7 @@ export class MountController {
   }
 
   syncStats() {
-    const mult = fin(this.p?.progMod?.mountMult, 1) * (this.p?.isBuildcraftAllowed?.() ? fin(this.p?.buildMod?.mountHpMult, 1) : 1);
+    const mult = fin(this.p?.progMod?.mountMult, 1);
     const nextMax = Math.round(100 * mult);
     if (nextMax !== this.maxHp) {
       const ratio = this.maxHp > 0 ? this.hp / this.maxHp : 1;
@@ -561,7 +561,7 @@ export class MountController {
     if (!Array.isArray(spheres) || !spheres.length) return;
     const now = fin(p.time, 0);
     const px = fin(p.position.x), pz = fin(p.position.z);
-    const mult = fin(p.progMod?.mountMult, 1) * (p?.isBuildcraftAllowed?.() ? fin(p?.buildMod?.mountDmgMult, 1) : 1);
+    const mult = fin(p.progMod?.mountMult, 1);
     const dmg = Math.round(MOUNT_TUNE.trampleDamage * mult);
     const poise = Math.round(MOUNT_TUNE.tramplePoise * mult);
 

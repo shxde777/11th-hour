@@ -1,6 +1,6 @@
 // Open World Shrines of Trial (`src/world/openWorldShrines.js`).
 // 4 opt-in combat challenge monoliths seated cleanly in wilderness clearings outside all
-// Boss Rush Dominions and safe hubs. Clearing a Shrine unlocks unique Talismans & Sacred Seals.
+// Boss Rush Dominions and safe hubs. Clearing a Shrine awards Echoes and progression EXP.
 
 export const OPEN_SHRINES = Object.freeze([
   Object.freeze({
@@ -11,7 +11,6 @@ export const OPEN_SHRINES = Object.freeze([
     level: 5,
     echoes: 260,
     exp: 220,
-    rewardTalisman: 'wayfarerSpur',
     desc: 'Prove cavalry cadence against frontier bone-guards.',
   }),
   Object.freeze({
@@ -22,7 +21,6 @@ export const OPEN_SHRINES = Object.freeze([
     level: 10,
     echoes: 340,
     exp: 290,
-    rewardTalisman: 'venomfangVial',
     desc: 'Endure alchemical blights and stealth wraiths.',
   }),
   Object.freeze({
@@ -33,8 +31,6 @@ export const OPEN_SHRINES = Object.freeze([
     level: 16,
     echoes: 460,
     exp: 360,
-    rewardTalisman: 'shadowveilThread',
-    rewardSeal: 'ashBladeSeal',
     desc: 'Duel a crimson blade spirit upon the northern sanctuary ridge.',
   }),
   Object.freeze({
@@ -45,8 +41,6 @@ export const OPEN_SHRINES = Object.freeze([
     level: 26,
     echoes: 580,
     exp: 440,
-    rewardTalisman: 'stalwartIronKnot',
-    rewardSeal: 'foundrySaintSeal',
     desc: 'Break twin iron juggernauts east of the Sunken Abbey.',
   }),
 ]);
@@ -115,12 +109,10 @@ export class OpenWorldShrinesController {
     this.cleared.add(s.id);
     game?.progression?.addEchoes?.(s.echoes, s.name);
     game?.progression?.grantExp?.(s.exp, s.name);
-    if (s.rewardTalisman) game?.talismans?.unlockTalisman?.(s.rewardTalisman);
-    if (s.rewardSeal) game?.talismans?.unlockSeal?.(s.rewardSeal);
     game?.applyProgressionToPlayer?.();
     game?.events?.emit?.('relic:chime', { id: s.id, kind: 'shrineClear' });
     game?.hud?.banner?.(`SHRINE CONQUERED · ${s.name}`, 'victory', {
-      sub: `+${s.echoes} ECHOES · +${s.exp} EXP · RELIC UNLOCKED`,
+      sub: `+${s.echoes} ECHOES · +${s.exp} EXP`,
     });
     director?._saveProgress?.();
     return true;

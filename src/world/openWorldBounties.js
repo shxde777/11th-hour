@@ -15,7 +15,6 @@ export const BOUNTY_CONTRACTS = Object.freeze([
     count: 2,
     echoes: 260,
     exp: 220,
-    rewardTalisman: 'pilgrimEchoBell',
     desc: 'Cut down corrupted hollows prowling outside Resurrection Wilds.',
   }),
   Object.freeze({
@@ -26,7 +25,6 @@ export const BOUNTY_CONTRACTS = Object.freeze([
     count: 1,
     echoes: 340,
     exp: 280,
-    rewardSeal: 'ashBladeSeal',
     desc: 'Slay the crimson spectral duelist stalking the outer maple ridges.',
   }),
   Object.freeze({
@@ -37,7 +35,6 @@ export const BOUNTY_CONTRACTS = Object.freeze([
     count: 1,
     echoes: 480,
     exp: 360,
-    rewardTalisman: 'redMoonFang',
     desc: 'Banish the Crowned Crimson Overseer patrolling eastern ruins.',
   }),
   Object.freeze({
@@ -48,7 +45,6 @@ export const BOUNTY_CONTRACTS = Object.freeze([
     count: 2,
     echoes: 520,
     exp: 420,
-    rewardTalisman: 'stalwartIronKnot',
     desc: 'Clear frostbound Dread Knights along the northern pass.',
   }),
 ]);
@@ -128,12 +124,10 @@ export class OpenWorldBountyDirector {
           this.completed.add(c.id);
           game?.progression?.addEchoes?.(c.echoes, c.title);
           game?.progression?.grantExp?.(c.exp, c.title);
-          if (c.rewardTalisman) game?.talismans?.unlockTalisman?.(c.rewardTalisman);
-          if (c.rewardSeal) game?.talismans?.unlockSeal?.(c.rewardSeal);
           game?.applyProgressionToPlayer?.();
           game?.events?.emit?.('relic:chime', { id: c.id, kind: 'bounty' });
           game?.hud?.banner?.(`BOUNTY FULFILLED · ${c.title}`, 'victory', {
-            sub: `+${c.echoes} ECHOES · +${c.exp} EXP${c.rewardTalisman || c.rewardSeal ? ' · NEW RELIC UNLOCKED' : ''}`,
+            sub: `+${c.echoes} ECHOES · +${c.exp} EXP`,
           });
           this.activeContractId = BOUNTY_CONTRACTS.find((x) => !this.completed.has(x.id))?.id ?? this.activeContractId;
         }

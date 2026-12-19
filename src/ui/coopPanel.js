@@ -259,7 +259,7 @@ export class CoopPanel {
     ]);
     addHelpCard('4. COMPANIONS & IN-WORLD SYNC', [
       '• You can also add AI allies anytime with +1 SIM ALLY in solo or multiplayer.',
-      '• Allies show cyan beacons in the world and on World Map [N], and Party Chat syncs live between all members.',
+      '• Allies show cyan beacons in the world and on World Map [M], and Party Chat syncs live between all members.',
     ]);
     const helpBackRow = el('div', 'ab-coop-acts', null, this.helpPane);
     const goRoomBtn = button(helpBackRow, 'primary', 'GO TO ROOM & INVITE ›', () => this.setTab('play'));

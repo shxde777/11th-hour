@@ -137,24 +137,9 @@ export class GamepadControls {
     }
 
     if (mode === 'play') {
-      const H = g.hud;
-      const modal = H?.charUi?.on ? H.charUi
-        : H?.bonfireUi?.on ? H.bonfireUi
-        : H?.worldMapUi?.on ? H.worldMapUi
-        : H?.realmsUi?.on ? H.realmsUi
-        : H?.npcDialogUi?.on ? H.npcDialogUi
-        : H?.armorStandUi?.on ? H.armorStandUi
-        : H?.coopUi?.on ? H.coopUi
-        : H?.codexUi?.on ? H.codexUi
-        : H?.talismansUi?.on ? H.talismansUi
-        : H?.oathsUi?.on ? H.oathsUi
-        : null;
+      const modal = this._activeModal();
       if (modal) {
-        this._releaseAll();
-        if ((this.eff[BTN.B] && !this.prev[BTN.B]) || (this.eff[BTN.START] && !this.prev[BTN.START])) {
-          modal.close?.();
-          this._blockHeld();
-        }
+        this._navigateModal(modal, 'play', realDt, ly, pressed);
         return;
       }
       this._play(lx, ly, lm, rx, ry, rm);
@@ -186,8 +171,6 @@ export class GamepadControls {
     }
     for (const i of B?.buttons('zoomIn') ?? []) if (pressed(i)) g.cameraRig?.zoom?.(-1);
     for (const i of B?.buttons('zoomOut') ?? []) if (pressed(i)) g.cameraRig?.zoom?.(1);
-    // LB + Y chord cycles Blade Stance on controller without disrupting Interact/Y
-    if (down(BTN.LB) && pressed(2)) g.player?.stances?.cycle?.(1);
 
     // aim (the touch layer owns it while it is on): the right stick steers; idle → auto-aim at the
     // boss in range, else ahead along the last move direction (screen right = +X, screen down = +Z)
@@ -263,6 +246,12 @@ export class GamepadControls {
       if (R?.on) {
         inp.setPad('@pause', false);
         this._remap(R, realDt, ly, pressed);
+        return;
+      }
+      const modal = this._activeModal();
+      if (modal) {
+        inp.setPad('@pause', false);
+        this._navigateModal(modal, 'paused', realDt, ly, pressed);
         return;
       }
       const list = this._pauseButtons();
@@ -375,6 +364,57 @@ export class GamepadControls {
     const list = R.navButtons;
     this._useList(`remap:${R.tab}`);
     if (this.focus < 0 || this.focus >= list.length) this.focus = 0;
+    const step = this._navStep(realDt, this.eff[B.UP] || ly < -0.5, this.eff[B.DOWN] || ly > 0.5);
+    if (step && list.length) this.focus = (this.focus + step + list.length) % list.length;
+    this._showFocus(list);
+    if (pressed(B.A) && list.length) {
+      this._press(list[this.focus]);
+      this._blockHeld();
+    }
+  }
+
+  _activeModal() {
+    const H = this.game?.hud;
+    if (!H) return null;
+    return H.charUi?.on ? H.charUi
+      : H.bonfireUi?.on ? H.bonfireUi
+      : H.worldMapUi?.on ? H.worldMapUi
+      : H.realmsUi?.on ? H.realmsUi
+      : H.npcDialogUi?.on ? H.npcDialogUi
+      : H.armorStandUi?.on ? H.armorStandUi
+      : H.coopUi?.on ? H.coopUi
+      : null;
+  }
+
+  _modalButtons(modal) {
+    if (Array.isArray(modal?.navButtons)) return modal.navButtons.filter(Boolean);
+    const root = modal?.panel ?? modal?.root;
+    if (!root) return [];
+    const out = [];
+    const walk = (node) => {
+      if (!node || node.hidden || node.disabled) return;
+      if (node.style?.display === 'none' || node.style?.visibility === 'hidden') return;
+      if (node.tagName === 'BUTTON') out.push(node);
+      for (const ch of node.children ?? []) walk(ch);
+    };
+    walk(root);
+    return out;
+  }
+
+  _navigateModal(modal, tag, realDt, ly, pressed) {
+    const B = BTN;
+    this.game.input?.releasePad?.();
+    this.sprintLatch = false;
+    this.autoAim = false;
+    if (pressed(B.B) || pressed(B.START)) {
+      modal.close?.();
+      this._showFocus([], -1);
+      this._blockHeld();
+      return;
+    }
+    const list = this._modalButtons(modal);
+    this._useList(`modal:${tag}`);
+    if (list.length && (this.focus < 0 || this.focus >= list.length)) this.focus = 0;
     const step = this._navStep(realDt, this.eff[B.UP] || ly < -0.5, this.eff[B.DOWN] || ly > 0.5);
     if (step && list.length) this.focus = (this.focus + step + list.length) % list.length;
     this._showFocus(list);

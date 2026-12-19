@@ -7,6 +7,7 @@ import { LEVELS } from './index.js';
 import { OPEN_ARMOR_STANDS } from '../world/openWorldLayout.js';
 import { SandboxSession } from '../world/sandbox/sandboxSession.js';
 import { DynamicLightingController } from '../render/lightingPresets.js';
+import { OpenWorldWeatherController } from '../world/openWorldWeather.js';
 import { toggleJapaneseCourtyardEnv } from '../world/japaneseTestSet.js';
 import { SAMURAI_V1_COSTUME_ID, KATANA_V1_WEAPON_ID, SAMURAI_V1_LOADOUT } from '../entities/player/gear/samuraiV1.js';
 
@@ -68,6 +69,8 @@ export class TestingDirector {
     this.lastHitDamage = 0;
     this.dpsSamples = [];
     this.lighting = new DynamicLightingController();
+    this.weather = new OpenWorldWeatherController({ autoWeatherCycle: false, autoEvents: false });
+    this.clockSkySync = false;
     this.jpEnvActive = false;
     this._jpEnvInstanceIds = [];
   }
@@ -465,7 +468,96 @@ export class TestingDirector {
   }
 
   setLightingPreset(mode, instant = false) {
+    if (mode !== 'default') this.clockSkySync = false;
     return this.lighting?.setMode?.(mode, instant) ?? 'default';
+  }
+
+  /** Set or advance the Testing world 24h clock and optionally sync Testing atmosphere sky. */
+  setWorldTime(targetOrDelta, { relative = false, enableSky = true } = {}) {
+    if (!this.weather) return null;
+    if (relative) this.weather.advanceHours?.(Number(targetOrDelta) || 0);
+    else this.weather.setTimeOfDay?.(targetOrDelta);
+    if (enableSky) {
+      this.clockSkySync = true;
+      if (this.lighting && this.lighting.mode !== 'default') {
+        this.lighting.setMode('default', true);
+      }
+      this._applyClockSky(1);
+    }
+    return this.weather.hour;
+  }
+
+  setClockSpeed(mult = 1) {
+    return this.weather?.setTimeSpeed?.(mult) ?? 1;
+  }
+
+  toggleClockPause(force) {
+    return this.weather?.togglePause?.(force) ?? false;
+  }
+
+  setClockSkySync(on) {
+    this.clockSkySync = !!on;
+    if (this.clockSkySync) {
+      if (this.lighting && this.lighting.mode !== 'default') this.lighting.setMode('default', true);
+      this._applyClockSky(1);
+    }
+    return this.clockSkySync;
+  }
+
+  _applyClockSky(blendK = 1) {
+    const U = this.game?.U;
+    const sky = this.weather?.sky;
+    if (!U || !sky || !this.clockSkySync) return;
+    const k = Math.max(0, Math.min(1, blendK));
+    const lerpC = (dst, arr) => {
+      if (!dst || !arr) return;
+      dst.r += (arr[0] - dst.r) * k;
+      dst.g += (arr[1] - dst.g) * k;
+      dst.b += (arr[2] - dst.b) * k;
+    };
+    lerpC(U.uMoonColor?.value, sky.moonColor);
+    lerpC(U.uAmbient?.value, sky.ambient);
+    lerpC(U.uFogColor?.value, sky.fogColor);
+    if (U.uMoonDir?.value && sky.moonDir) {
+      U.uMoonDir.value.set(sky.moonDir[0], sky.moonDir[1], sky.moonDir[2]).normalize();
+    }
+    if (U.uFogNear && Number.isFinite(sky.fogNear)) U.uFogNear.value += (sky.fogNear - U.uFogNear.value) * k;
+    if (U.uFogFar && Number.isFinite(sky.fogFar)) U.uFogFar.value += (sky.fogFar - U.uFogFar.value) * k;
+  }
+
+  /** Structured live Testing checklist for HUD QUESTS [Y] tracker. */
+  getQuestTrackerEntries() {
+    const living = this.livingCount;
+    const boss = this.activeBoss && !this._bossDead(this.activeBoss) ? this.activeBoss : null;
+    const jpOn = !!this.jpEnvActive;
+    const samOn = !!this.game?.player?.loadout?.weapon?.includes?.('katanaV1');
+    const entries = [
+      {
+        id: 'sandbox_trials',
+        title: 'Sandbox Proving Grounds',
+        steps: [
+          { done: this.totalHits > 0, text: `Land Strikes & Deflects (${this.totalHits} hits)` },
+          { done: living > 0, text: living > 0 ? `Engaging ${living} summoned foe(s)` : 'Summon Mobs or Bosses [T]' },
+          { done: jpOn, text: jpOn ? 'Japanese Courtyard Env Active' : 'Inspect Waterfall & Clock [T]' },
+        ],
+      },
+    ];
+    if (boss) {
+      entries.push({
+        id: 'sandbox_boss',
+        title: `Practice · ${boss.name ?? this.activeBossId ?? 'Keeper'}`,
+        steps: [
+          { done: false, text: `HP ${Math.max(0, Math.round(boss.hp))}/${Math.round(boss.maxHp || 1)}` },
+        ],
+      });
+    } else if (samOn) {
+      entries.push({
+        id: 'sandbox_samurai',
+        title: 'Samurai V1 × Katana V1',
+        steps: [{ done: true, text: 'Exclusive Moveset & Aura Ready' }],
+      });
+    }
+    return entries;
   }
 
   setWindPreset(preset) {
@@ -562,7 +654,11 @@ export class TestingDirector {
     if (!(dt > 0) || !Number.isFinite(dt)) return;
     this.npcs?.update?.(dt, this.game?.player?.position ?? null);
     this.sandbox?.update?.(dt);
+    this.weather?.update?.(dt, this.game);
     this.lighting?.update?.(dt, this.game);
+    if (this.clockSkySync && (!this.lighting?.active || this.lighting?.mode === 'default')) {
+      this._applyClockSky(1 - Math.exp(-dt * 2.8));
+    }
     // Delayed auto-respawn queue for rapid practice
     for (let i = this._pendingRespawn.length - 1; i >= 0; i--) {
       this._pendingRespawn[i].t -= dt;

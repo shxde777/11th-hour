@@ -22,7 +22,7 @@ export const CINEMA = Object.freeze({
   text: Object.freeze({
     arrive: [
       'Cinema Grove — Moonlit Sanctuary arena with lakeside reflections, waterfall & destructible pines.',
-      'Press F1 for Debug Mode (live shaders, 62 outfits, 75 weapons, 14 Elden spells, Warhorse & VFX).',
+      'Press F1 for Debug Mode (live shaders, 62 outfits, 75 weapons, 14 Arcane spells, Warhorse & VFX).',
     ],
     stir: '',
     victory: '',

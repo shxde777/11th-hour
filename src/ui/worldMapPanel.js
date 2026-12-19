@@ -222,13 +222,13 @@ export class WorldMapPanel {
             this.close();
             return;
           }
-          const isOpenM = e?.code === 'KeyM' && !!this.game?.level?.isOpenWorld;
-          if ((e?.code === 'KeyN' || isOpenM) && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          const mapCodes = this.game?.input?.bindings?.codes?.('worldMap') ?? ['KeyM'];
+          if (mapCodes.includes(e?.code) && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
             const tag = e.target?.tagName;
             if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
             const hud = this.game?.hud;
             if (this.game?.state === 'title' && !this.on) return;
-            if (hud?.settingsUi?.on || hud?.remapUi?.on || hud?.charUi?.on || hud?.newsUi?.on) return;
+            if (hud?.settingsUi?.on || hud?.remapUi?.on || hud?.charUi?.on || hud?.newsUi?.on || hud?.movesUi?.on || hud?.realmsUi?.on || hud?.coopUi?.on || hud?.bonfireUi?.on || hud?.npcDialogUi?.on) return;
             e.preventDefault?.();
             if (this.on) this.close();
             else this.open();

@@ -103,19 +103,9 @@ export class Eligibility {
     return `NOT RECORDED: ${why}${first?.detail ? ` (?${first.detail})` : ''}`;
   }
 
-  /**
-   * Non-voiding buildcraft/challenge record tags (e.g., active Cursed Oaths & Heat).
-   * Cursed Oaths strictly raise enemy difficulty and NEVER void run eligibility.
-   */
-  recordMeta(game) {
-    const oathSnap = game?.oaths?.snapshot?.() ?? null;
-    const heat = Math.max(0, Math.min(10, Math.round(fin(oathSnap?.heat ?? game?.oathHeat, 0))));
-    const tags = [];
-    if (Array.isArray(oathSnap?.active)) {
-      for (const id of oathSnap.active) if (typeof id === 'string' && id) tags.push(`oath:${id}`);
-    }
-    if (heat > 0) tags.push(`heat:${heat}`);
-    return { oathHeat: heat, tags };
+  /** Non-voiding run record metadata tags. */
+  recordMeta() {
+    return { oathHeat: 0, tags: [] };
   }
 
   /** Per frame: a cheat switched on from anywhere (the Lab, the console) voids the run. Cheap. */

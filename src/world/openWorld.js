@@ -858,7 +858,7 @@ export function createOpenWorld(U, colliders) {
       }
 
       // Smoothly transition sky/fog/ash/groundY between dynamic Continent Day/Night/Weather & Boss Rush biome lighting
-      const dynSky = dt > 0 ? weather.update(dt, game) : baseSky;
+      const dynSky = weather.update(dt, game) ?? baseSky;
       if (U?.uMoonColor && U?.uAmbient && U?.uFogColor) {
         const k = nearArena?.sky
           ? Math.max(0, Math.min(1, 1 - (nearDist - (nearArena.region.r + 8)) / 42))
@@ -867,6 +867,9 @@ export function createOpenWorld(U, colliders) {
         const mc = S?.moonColor ?? dynSky.moonColor;
         const ac = S?.ambient ?? dynSky.ambient;
         const fc = S?.fogColor ?? dynSky.fogColor;
+        if (U.uMoonDir?.value && dynSky.moonDir && k < 0.5) {
+          U.uMoonDir.value.set(dynSky.moonDir[0], dynSky.moonDir[1], dynSky.moonDir[2]).normalize();
+        }
         lerp3(U.uMoonColor.value, dynSky.moonColor, mc, k);
         lerp3(U.uAmbient.value, dynSky.ambient, ac, k);
         lerp3(U.uFogColor.value, dynSky.fogColor, fc, k);

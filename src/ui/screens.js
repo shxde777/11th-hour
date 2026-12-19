@@ -222,7 +222,7 @@ export class TitleScreen {
     );
   }
 
-  /** Open the Tarnished Ledger character/skill panel from Title Menu. */
+  /** Open the Conqueror's Ledger character/skill panel from Title Menu. */
   openChar() {
     return this.charUi?.open?.() ?? false;
   }
@@ -373,23 +373,11 @@ export class PauseMenu {
 
     this.btnWorldMap = button(grid, 'ab-pause-card', () => game.hud?.worldMapUi?.open?.());
     el('span', '', 'WORLD MAP', this.btnWorldMap);
-    el('span', 'v', '[N]', this.btnWorldMap);
+    el('span', 'v', '[M]', this.btnWorldMap);
 
     this.btnRealms = button(grid, 'ab-pause-card', () => game.hud?.realmsUi?.open?.());
     el('span', '', 'REALMS', this.btnRealms);
     el('span', 'v', '›', this.btnRealms);
-
-    this.btnTalismans = button(grid, 'ab-pause-card', () => game.hud?.talismansUi?.open?.());
-    el('span', '', 'TALISMANS & SEALS', this.btnTalismans);
-    el('span', 'v', '◈ ›', this.btnTalismans);
-
-    this.btnCodex = button(grid, 'ab-pause-card', () => game.hud?.codexUi?.open?.());
-    el('span', '', 'CODEX & REMEMBRANCES', this.btnCodex);
-    el('span', 'v', '❖ ›', this.btnCodex);
-
-    this.btnOaths = button(grid, 'ab-pause-card', () => game.hud?.oathsUi?.open?.());
-    el('span', '', 'CURSED OATHS', this.btnOaths);
-    el('span', 'v', '⚔ ›', this.btnOaths);
 
     // Collapsible More & Key Guide drawer — hidden by default so PAUSE stays clean & uncluttered
     this.moreOpen = false;
@@ -476,7 +464,7 @@ export class PauseMenu {
     this.quitVal = el('span', 'v', '›', this.btnQuit);
     this.quitArmed = 0;
     // the buttons in order, for the gamepad's menu focus (ui/gamepad.js)
-    this.buttons = [resume, this.btnQuality, this.btnMute, this.btnCap, this.btnControls, this.btnChar, this.btnCoop, this.btnWorldMap, this.btnRealms, this.btnTalismans, this.btnCodex, this.btnOaths, this.btnSettings, this.btnMoves, this.btnCoopHelp, this.btnFull, this.btnPadPos, this.btnPadSize, this.btnPadLayout, this.btnLGuard, this.btnRGuard, this.btnPadHold, this.btnPadSwipe, this.btnTouchTut, this.btnNews, this.btnLab, this.btnQuit].filter(Boolean);
+    this.buttons = [resume, this.btnQuality, this.btnMute, this.btnCap, this.btnControls, this.btnChar, this.btnCoop, this.btnWorldMap, this.btnRealms, this.btnSettings, this.btnMoves, this.btnCoopHelp, this.btnFull, this.btnPadPos, this.btnPadSize, this.btnPadLayout, this.btnLGuard, this.btnRGuard, this.btnPadHold, this.btnPadSwipe, this.btnTouchTut, this.btnNews, this.btnLab, this.btnQuit].filter(Boolean);
     this.on = false;
     this._q = null;
     this._m = null;

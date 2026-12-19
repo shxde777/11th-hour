@@ -216,6 +216,180 @@ const CSS = `
 }
 .ab-map-way.on { display: block; }
 .ab-map canvas { display: none; }
+.ab-clock-wrap, .ab-map-foot, .ab-quests-box { display: none; }
+
+/* Open World & Testing Grounds: Circular ASCII Gothic Clock + Live ASCII Minimap + Quests [Y] */
+.ab-root.has-world-hud .ab-map {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+  text-align: left;
+  opacity: 0.96;
+}
+.ab-root.has-world-hud .ab-clock-wrap {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  background: transparent;
+  pointer-events: none;
+}
+.ab-root.has-world-hud .ab-clock-wrap.on { display: flex; }
+.ab-root.has-world-hud .ab-clock-canvas {
+  display: block;
+  background: transparent;
+}
+.ab-clock-cap {
+  padding: 2px 7px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  font-variant-numeric: tabular-nums;
+  color: #e2c179;
+  background: rgba(8, 10, 15, 0.78);
+  border: 1px solid rgba(206, 166, 92, 0.34);
+  white-space: nowrap;
+}
+.ab-clock-wrap.eleventh .ab-clock-cap {
+  color: #ff9c70;
+  border-color: rgba(232, 68, 82, 0.65);
+  box-shadow: 0 0 10px rgba(214, 48, 66, 0.25);
+}
+
+.ab-map-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+.ab-root.has-world-hud .ab-map-col {
+  width: 184px;
+  align-items: stretch;
+}
+.ab-root.has-world-hud .ab-map-box {
+  background: rgba(7, 10, 15, 0.88);
+  border: 1px solid rgba(206, 166, 92, 0.32);
+  padding: 6px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+.ab-map-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.ab-root.has-world-hud .ab-map-zone {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #efe7d8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+.ab-root.has-world-hud .ab-map-btn {
+  width: auto;
+  margin: 0;
+  padding: 1px 6px;
+  font-size: 8.5px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  clip-path: none;
+  box-shadow: none;
+}
+.ab-root.has-world-hud .ab-map-canvas {
+  display: block;
+  width: 168px;
+  height: 104px;
+  background: #090c12;
+  border: 1px solid rgba(207, 214, 230, 0.14);
+}
+.ab-root.has-world-hud .ab-map-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 9px;
+  color: #9faabe;
+}
+.ab-map-line.coords, .ab-map-line.players {
+  margin-top: 0;
+  font-size: 9px;
+  color: #a4b0c5;
+}
+.ab-root.has-world-hud .ab-quests-box {
+  display: none;
+  flex-direction: column;
+  background: rgba(7, 10, 15, 0.88);
+  border: 1px solid rgba(206, 166, 92, 0.28);
+  padding: 5px 7px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
+  pointer-events: auto;
+}
+.ab-root.has-world-hud .ab-quests-box.on { display: flex; }
+.ab-quests-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin: 0;
+  padding: 1px 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  font-family: var(--ab-mono);
+  clip-path: none;
+  box-shadow: none;
+}
+.ab-quests-title {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: #efb85c;
+}
+.ab-quests-badge {
+  font-size: 9px;
+  color: #aeb8c9;
+  border: 1px solid rgba(207, 214, 230, 0.24);
+  padding: 0 4px;
+}
+.ab-quests-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 5px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(207, 214, 230, 0.12);
+}
+.ab-quests-box.collapsed .ab-quests-body { display: none; }
+.ab-q-item { display: flex; flex-direction: column; gap: 1px; }
+.ab-q-title {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #e8b058;
+  letter-spacing: 0.03em;
+}
+.ab-q-step {
+  font-size: 9px;
+  line-height: 1.3;
+  color: #dbe2ef;
+}
+.ab-q-step.done {
+  color: #748092;
+}
+
+.ab-root.has-world-hud .ab-sbx-toggle {
+  top: 158px;
+  right: 206px;
+}
+.ab-root.has-world-hud .ab-sbx {
+  top: 190px;
+}
 .ab-map-line { font-size: 9px; color: var(--ab-dim); margin-top: 1px; font-variant-numeric: tabular-nums; }
 .ab-map-line.fps { color: #9fd18b; display: none; }
 .ab-map-line.fps.on { display: block; }
@@ -1112,11 +1286,45 @@ html.gcd-pad-pref .kb-only, html.gcd-pad-pref .tp-only { display: none !importan
   .ab-touch .ab-sep { margin: 9px 0 8px; }
   .ab-touch .ab-ctrls { font-size: 10px; }
 }
-/* phones, either way up: the minimap is smaller and fainter still */
+/* phones, either way up: keep top-right clock, compact minimap & collapsed Quests [Y] below Lock/Pause */
 @media (max-height: 560px), (max-width: 560px) {
   .ab-touch .ab-map { right: 6px; top: 6px; opacity: 0.5; }
   .ab-touch .ab-map canvas { width: 40px; height: 40px; }
   .ab-touch .ab-map-line.fps { font-size: 8px; margin-top: 1px; }
+  .ab-touch.has-world-hud .ab-map,
+  .ab-root.ab-touch.has-world-hud .ab-map {
+    right: 6px;
+    top: calc(48px * var(--tc-f, 1));
+    gap: 6px;
+    opacity: 0.92;
+  }
+  .ab-root.ab-touch.has-world-hud .ab-map-col { width: 118px; gap: 4px; }
+  .ab-root.ab-touch.has-world-hud .ab-map-box { padding: 4px 5px; gap: 2px; }
+  .ab-root.ab-touch.has-world-hud .ab-map-zone { font-size: 8.5px; }
+  .ab-root.ab-touch.has-world-hud .ab-map-btn { font-size: 7.5px; padding: 1px 4px; }
+  .ab-root.ab-touch.has-world-hud .ab-map-canvas { width: 104px; height: 62px; }
+  .ab-root.ab-touch.has-world-hud .ab-map-foot { font-size: 7.5px; }
+  .ab-root.ab-touch.has-world-hud .ab-clock-canvas { width: 74px; height: 74px; }
+  .ab-root.ab-touch.has-world-hud .ab-clock-cap { font-size: 7.5px; padding: 1px 4px; }
+  .ab-root.ab-touch.has-world-hud .ab-quests-box { padding: 3px 5px; }
+  .ab-root.ab-touch.has-world-hud .ab-quests-title { font-size: 8.5px; }
+  .ab-root.ab-touch.has-world-hud .ab-sbx-toggle {
+    top: 6px;
+    right: calc(144px * var(--tc-f, 1));
+    min-height: 24px;
+    padding: 3px 7px;
+    font-size: 8.5px;
+  }
+}
+@media (min-height: 561px) and (min-width: 561px) {
+  .ab-root.ab-touch.has-world-hud .ab-map {
+    top: 60px;
+    right: 12px;
+  }
+  .ab-root.ab-touch.has-world-hud .ab-sbx-toggle {
+    top: 12px;
+    right: 196px;
+  }
 }
 /* a phone held upright (~360-430 px wide): the frame and the boss bar at the top, the prompt and
    the banners above the thumbs, the menus as wide as the screen */
@@ -1215,6 +1423,7 @@ html.gcd-pad-pref .kb-only, html.gcd-pad-pref .tp-only { display: none !importan
 }
 .ab-sbx-body {
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 8px 10px 10px;
   display: flex;
   flex-direction: column;
@@ -1539,23 +1748,7 @@ html.gcd-pad-pref .kb-only, html.gcd-pad-pref .tp-only { display: none !importan
 }
 .ab-coop-step { font-size: 9.5px; line-height: 1.4; color: var(--ab-dim); }
 
-/* ---------- GOTY panels, blade stance badge, lock-on ring & cinema mode ---------- */
-.ab-stance-badge {
-  pointer-events: auto;
-  cursor: pointer;
-  padding: 1px 6px;
-  border: 1px solid rgba(207, 214, 230, 0.22);
-  border-radius: 2px;
-  background: rgba(6, 9, 14, 0.65);
-  color: #cfd6e6;
-  font: inherit;
-  transition: border-color 0.15s, color 0.15s, box-shadow 0.15s;
-}
-.ab-stance-badge[data-stance="still_ash"] { color: #dce3f0; border-color: rgba(207, 214, 230, 0.34); }
-.ab-stance-badge[data-stance="pale_moon"] { color: #9ff0ff; border-color: rgba(127, 246, 255, 0.55); text-shadow: 0 0 6px rgba(127, 246, 255, 0.55); }
-.ab-stance-badge[data-stance="crimson_rift"] { color: #ff9c82; border-color: rgba(255, 110, 74, 0.6); text-shadow: 0 0 6px rgba(255, 92, 64, 0.6); }
-.ab-stance-badge:hover { border-color: var(--ab-ember); color: #fff1dc; }
-
+/* ---------- Reticle lock-on ring & cinema mode ---------- */
 .ab-reticle.lock-ring-on > span {
   width: 28px;
   height: 28px;
@@ -1575,43 +1768,6 @@ html.gcd-pad-pref .kb-only, html.gcd-pad-pref .tp-only { display: none !importan
 }
 .ab-root.cinema-hud .ab-player { opacity: 0.76; }
 
-.ab-goty-shell {
-  width: min(820px, calc(100% - 24px));
-  max-height: calc(100% - 28px);
-  overflow-y: auto;
-  scrollbar-width: thin;
-  padding: 18px 20px 16px;
-  text-align: left;
-  pointer-events: auto;
-  background: rgba(6, 9, 14, 0.96);
-  border: 1px solid rgba(207, 214, 230, 0.2);
-}
-.ab-goty-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid rgba(207, 214, 230, 0.14);
-}
-.ab-goty-title { font-size: 13px; font-weight: 700; letter-spacing: 0.2em; color: #f4e8d4; }
-.ab-goty-sub { margin-top: 3px; font-size: 10px; color: var(--ab-dim); letter-spacing: 0.06em; }
-.ab-goty-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 10px;
-}
-.ab-goty-tabs .ab-btn { width: auto; margin: 0; padding: 5px 10px; min-height: 30px; font-size: 10px; }
-.ab-goty-tabs .ab-btn.on { border-color: var(--ab-ember); color: #ffe7ca; background: rgba(255, 138, 61, 0.12); }
-.ab-goty-msg {
-  margin-top: 8px;
-  padding: 6px 10px;
-  background: rgba(255, 255, 255, 0.03);
-  border-left: 2px solid var(--ab-ember);
-  font-size: 10.5px;
-  color: #dce2ee;
-}
 .ab-bf-stats {
   margin-top: 8px;
   padding: 6px 10px;
@@ -1620,26 +1776,6 @@ html.gcd-pad-pref .kb-only, html.gcd-pad-pref .tp-only { display: none !importan
   font-size: 10.5px;
   color: #ffdcb6;
 }
-.ab-goty-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-  gap: 10px;
-  margin-top: 10px;
-}
-.ab-goty-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
-  border: 1px solid rgba(207, 214, 230, 0.15);
-  background: rgba(11, 16, 24, 0.78);
-}
-.ab-goty-card.lit { border-color: rgba(255, 138, 61, 0.55); background: rgba(255, 138, 61, 0.07); }
-.ab-goty-cname { font-size: 11px; font-weight: 700; letter-spacing: 0.1em; color: #f4e8d4; }
-.ab-goty-cmeta { font-size: 9.5px; color: #ffba82; letter-spacing: 0.06em; }
-.ab-goty-desc { font-size: 10px; color: var(--ab-dim); line-height: 1.4; flex: 1 1 auto; }
-.ab-goty-rowacts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.ab-goty-rowacts .ab-btn { width: auto; flex: 1 1 auto; margin: 0; min-height: 30px; font-size: 10px; justify-content: center; }
 `;
 
 export function injectHudStyle() {

@@ -43,7 +43,7 @@ const HUB_SERVICE_NPCS = Object.freeze([
     col: [0.48, 0.26, 0.14],
     quote: 'Stairs to the loft are sound oak—climb up to see who left the iron strongbox behind.',
     lore: 'Keeps the Great Hall hearth roaring day and night for travelers crossing between kingdoms.',
-    actions: [{ id: 'innRest', label: 'REST BY TAVERN HEARTH (FULL HEAL)' }, { id: 'openMap', label: 'INSPECT KINGDOM MAP [M / N]' }],
+    actions: [{ id: 'innRest', label: 'REST BY TAVERN HEARTH (FULL HEAL)' }, { id: 'openMap', label: 'INSPECT KINGDOM MAP [M]' }],
   },
   {
     id: 'hub_stable',
@@ -63,7 +63,7 @@ const HUB_SERVICE_NPCS = Object.freeze([
     col: [0.36, 0.14, 0.16],
     quote: 'Strike the ashwood mannequins behind me till your steel sings in one unbroken cadence.',
     lore: 'Trains Refuge levies beside the southwest Barracks yard. Strike nearby dummies to test combos and posture breaks.',
-    actions: [{ id: 'garrisonSpar', label: 'INSPECT GARRISON TRAINING DUMMIES' }, { id: 'challengeDuelist', label: 'CHALLENGE CITADEL ARENA DUELIST' }, { id: 'openSkills', label: 'OPEN TARNISHED LEDGER & SKILLS [C]' }],
+    actions: [{ id: 'garrisonSpar', label: 'INSPECT GARRISON TRAINING DUMMIES' }, { id: 'challengeDuelist', label: 'CHALLENGE CITADEL ARENA DUELIST' }, { id: 'openSkills', label: "OPEN CONQUEROR'S LEDGER & SKILLS [C]" }],
   },
   {
     id: 'ash_prisoner',
@@ -372,6 +372,14 @@ export class OpenWorldDirector {
       if (parsed.bounties) this.bounties.load(parsed.bounties);
       if (parsed.echoes) this.echoes.load(parsed.echoes);
       if (parsed.shrines) this.shrines.load(parsed.shrines);
+      if (parsed.weather && typeof parsed.weather === 'object') {
+        this._pendingWeatherSave = parsed.weather;
+        const liveW = this.game?.world?.forest?.openWorld?.weather;
+        if (liveW?.load) {
+          liveW.load(this._pendingWeatherSave);
+          this._pendingWeatherSave = null;
+        }
+      }
       if (parsed.checkpoint && Number.isFinite(parsed.checkpoint.x) && Number.isFinite(parsed.checkpoint.z)) {
         this.activeCheckpoint = { x: parsed.checkpoint.x, z: parsed.checkpoint.z };
       }
@@ -410,6 +418,7 @@ export class OpenWorldDirector {
         bounties: this.bounties.serialize(),
         echoes: this.echoes.serialize(),
         shrines: this.shrines.serialize(),
+        weather: this.weather?.serialize?.() ?? this._pendingWeatherSave ?? null,
         marker: this.mapMarker,
       }));
     } catch {
@@ -507,7 +516,92 @@ export class OpenWorldDirector {
   }
 
   get weather() {
-    return this.game?.world?.forest?.openWorld?.weather ?? null;
+    const w = this.game?.world?.forest?.openWorld?.weather ?? null;
+    if (w && this._pendingWeatherSave) {
+      w.load?.(this._pendingWeatherSave);
+      this._pendingWeatherSave = null;
+    }
+    return w;
+  }
+
+  /** Advance or set in-game world time and persist immediately across regions & reloads. */
+  setWorldTime(targetOrDelta, { relative = false } = {}) {
+    const w = this.weather;
+    if (!w) return null;
+    if (relative) w.advanceHours?.(Number(targetOrDelta) || 0);
+    else w.setTimeOfDay?.(targetOrDelta);
+    this._saveProgress();
+    this.game?.world?.forest?.openWorld?.update?.(0, this.game);
+    return w.hour;
+  }
+
+  setClockSpeed(mult = 1) {
+    const r = this.weather?.setTimeSpeed?.(mult) ?? 1;
+    this._saveProgress();
+    return r;
+  }
+
+  toggleClockPause(force) {
+    const r = this.weather?.togglePause?.(force) ?? false;
+    this._saveProgress();
+    return r;
+  }
+
+  /** Structured active quest list for the HUD QUESTS [Y] tracker. */
+  getQuestTrackerEntries(game = this.game) {
+    const entries = [];
+    const conq = this.conquered?.size ?? 0;
+    const kills = this.quest?.killsInWilds ?? 0;
+    const target = this.quest?.targetKills ?? 3;
+    const mountOn = !!game?.progression?.mountUnlocked;
+    const refugeOn = this.unlockedBonfires?.has?.('refuge');
+
+    entries.push({
+      id: 'main_story',
+      title: conq >= 11 ? 'The Sovereign Returned' : `Ch.${conq + 1} · Eleven Keepers`,
+      steps: [
+        { done: mountOn || kills >= target, text: `Break Wilds Skeletons (${Math.min(target, kills)}/${target})` },
+        { done: refugeOn, text: refugeOn ? 'Last Refuge Campfire Kindled' : 'Journey NE to Last Refuge' },
+        { done: conq >= 11, text: `Conquer Dominions (${conq}/11)` },
+      ],
+    });
+
+    // Next incomplete side quest
+    const nextSide = this.quests?.activeQuest?.(this, game) ?? null;
+    if (nextSide) {
+      entries.push({
+        id: nextSide.id,
+        title: nextSide.name,
+        steps: [
+          { done: false, text: nextSide.hint(this) },
+        ],
+      });
+    }
+
+    // Active Frontier Bounty Hunt
+    const contract = this.bounties?.currentContract?.() ?? null;
+    if (contract) {
+      const done = this.bounties.completed?.has?.(contract.id);
+      const cur = Math.min(contract.count, this.bounties.progress?.[contract.id] ?? 0);
+      entries.push({
+        id: contract.id,
+        title: `Bounty · ${contract.title}`,
+        steps: [
+          { done: !!done, text: `${contract.desc.split('.')[0]} (${done ? contract.count : cur}/${contract.count})` },
+        ],
+      });
+    }
+
+    if (this.mapMarker) {
+      entries.push({
+        id: 'waypoint_track',
+        title: `Track · ${this.mapMarker.label}`,
+        steps: [
+          { done: false, text: `Destination (${this.mapMarker.x}m, ${this.mapMarker.z}m)` },
+        ],
+      });
+    }
+    return entries;
   }
 
   /** Concise live story objective & world state line for HUD display. */
@@ -795,7 +889,6 @@ export class OpenWorldDirector {
       }
       if (item.kind === 'lore') {
         this.readLore.add(item.id);
-        game?.codex?.recordLoreRead?.(item.id, item.text || item.title || '');
         this._saveProgress();
         game?.sound?.playUiTick?.();
         game?.hud?.banner?.(item.title ?? 'Ancient Inscription', 'lore', { sub: item.text ?? '' });
@@ -926,8 +1019,7 @@ export class OpenWorldDirector {
     boss.bossId = spec.id;
     boss._owVictoryEmitted = false;
     const asc = this.ascensionTier;
-    const bm = g.player?.isBuildcraftAllowed?.() ? g.player.buildMod : null;
-    const hpScale = (1 + asc * 0.35) * (bm?.enemyHpMult ?? 1);
+    const hpScale = 1 + asc * 0.35;
     if (hpScale !== 1 && Number.isFinite(boss.maxHp)) {
       boss.maxHp = Math.round(boss.maxHp * hpScale);
       boss.hp = boss.maxHp;
@@ -947,7 +1039,6 @@ export class OpenWorldDirector {
     this.activeBossRegion = reg;
     this.activeTarget = boss;
     this._bossStartedAt = performance?.now?.() ?? Date.now();
-    g.codex?.recordEncounter?.(spec.id);
     g.audio?.setMusicLevelOverride?.(spec.id);
     g.audio?.setMusic?.('boss');
     g.hud?.banner?.(reg.bossName ?? spec.boss, 'phase', { sub: asc > 0 ? `${reg.name} · ASCENSION TIER ${asc}` : reg.name });
@@ -965,7 +1056,7 @@ export class OpenWorldDirector {
     const sz = p.z + Math.cos(ang) * 6.0;
     const playerLv = this.game.progression?.level ?? 1;
     const spec = BESTIARY_SPECS[variant];
-    const effLv = level ?? scaledEnemyLevel(playerLv, playerLv, spec?.tier === 'miniboss' ? 5 : spec?.tier === 'elite' ? 3 : 0);
+    const effLv = level ?? scaledEnemyLevel(playerLv, playerLv, spec?.tier === 'miniboss' ? 6 : spec?.tier === 'elite' ? 3 : 0);
     const seed = ((Date.now() & 0xffff) + this.mobs.length * 997) >>> 0;
     const mob = spec
       ? new OpenWorldEnemy(this.game, { variant, aiMode: 'active', level: effLv, x: sx, z: sz, yaw: ang + Math.PI, seed, U: this.game.U })
@@ -1074,13 +1165,11 @@ export class OpenWorldDirector {
   _onMobKilled(m) {
     const g = this.game;
     const playerLv = g?.progression?.level ?? 1;
-    const bm = g?.player?.isBuildcraftAllowed?.() ? g.player.buildMod : null;
     const mult = (this.weather?.rewardMult ?? 1) * (1 + (this.quests?.ascensionTier ?? 0) * 0.35) * (g?.coop?.scaling?.echoRewardMult ?? 1);
-    const rawExp = fin(m.expReward, 28) * mult * (bm?.expMult ?? 1);
+    const rawExp = fin(m.expReward, 28) * mult;
     const expGain = effectiveExpReward(rawExp, m.level ?? 1, playerLv);
-    const echoGain = Math.max(8, Math.round(fin(m.echoReward, Math.round(rawExp * 0.8)) * mult * (bm?.echoMult ?? 1)));
+    const echoGain = Math.max(8, Math.round(fin(m.echoReward, Math.round(rawExp * 0.8)) * mult));
     const tier = m.tier ?? (m.kind === 'skeleton' ? 'skeleton' : 'normal');
-    g?.codex?.recordKill?.(m.variant ?? m.id, 10);
     this.bounties?.onEnemyKilled?.(m, this, g);
     this.shrines?.onMobKilled?.(m, this, g);
 
@@ -1105,7 +1194,7 @@ export class OpenWorldDirector {
       g.applyProgressionToPlayer?.();
       if (expRes?.leveledUp) {
         g.hud?.banner?.(`LEVEL UP · LV ${expRes.level}`, 'area', {
-          sub: '+1 STAT POINT · +1 SKILL POINT IN TARNISHED LEDGER [C]',
+          sub: "+1 STAT POINT · +1 SKILL POINT IN CONQUEROR'S LEDGER [C]",
         });
       }
     }
@@ -1442,25 +1531,21 @@ export class OpenWorldDirector {
           b._owVictoryEmitted = true;
           const g = this.game;
           const reg = this.activeBossRegion;
-          const bm = g?.player?.isBuildcraftAllowed?.() ? g.player.buildMod : null;
           const isRematch = this.conquered.has(reg.id);
           this.conquered.add(reg.id);
           this.rematchWins[reg.id] = (this.rematchWins[reg.id] ?? 0) + 1;
-          const clearS = Math.max(1, ((performance?.now?.() ?? Date.now()) - (this._bossStartedAt || Date.now())) / 1000);
-          const expMul = (1 + this.ascensionTier * 0.35) * (bm?.expMult ?? 1) * (isRematch ? 0.65 : 1);
-          const echoMul = (1 + this.ascensionTier * 0.35) * (bm?.echoMult ?? 1) * (isRematch ? 0.75 : 1);
+          const expMul = (1 + this.ascensionTier * 0.35) * (isRematch ? 0.65 : 1);
+          const echoMul = (1 + this.ascensionTier * 0.35) * (isRematch ? 0.75 : 1);
           const expReward = Math.round((b.expReward ?? 600) * expMul);
           const echoReward = Math.round((b.echoReward ?? 520) * echoMul);
           g?.progression?.grantExp?.(expReward, `${reg.bossName} Vanquished`);
           g?.progression?.addEchoes?.(echoReward, `${reg.bossName} Vanquished`);
           g?.unlocks?.grantForLevel?.(reg.bossId);
-          g?.remembrances?.obtain?.(reg.bossId);
-          g?.codex?.recordKill?.(reg.bossId, clearS);
-          g?.events?.emit?.('relic:chime', { id: reg.bossId, kind: isRematch ? 'rematch' : 'remembrance' });
+          g?.events?.emit?.('relic:chime', { id: reg.bossId, kind: isRematch ? 'rematch' : 'conquest' });
           g?.applyProgressionToPlayer?.();
           this._saveProgress();
           g?.hud?.banner?.(isRematch ? 'KEEPER REMATCH CLEARED' : 'KEEPER VANQUISHED', 'victory', {
-            sub: `${reg.name} · +${expReward} EXP · +${echoReward} ECHOES${isRematch ? '' : ' · REMEMBRANCE OBTAINED'}`,
+            sub: `${reg.name} · +${expReward} EXP · +${echoReward} ECHOES`,
           });
           g?.hud?.hideBossBar?.();
           this.dismissBoss();
@@ -1486,6 +1571,11 @@ export class OpenWorldDirector {
 
   _syncWorldState() {
     const ow = this.game?.world?.forest?.openWorld;
+    if (ow?.weather && this._pendingWeatherSave) {
+      ow.weather.load?.(this._pendingWeatherSave);
+      this._pendingWeatherSave = null;
+      ow.update?.(0, this.game);
+    }
     const physics = ow?.physics;
     const animator = ow?.animator;
     if (!this._worldStateSynced && physics) {

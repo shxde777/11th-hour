@@ -160,17 +160,17 @@ export const PASSIVE_TECHNIQUES = Object.freeze([
 ]);
 
 export const KEEPER_REWARD_META = Object.freeze({
-  cinderwood: Object.freeze({ levelId: 'cinderwood', kind: 'subweapon', id: 'cinderFang', tag: 'cinderFang', remembranceId: 'cinderwood' }),
-  ash: Object.freeze({ levelId: 'ash', kind: 'subweapon', id: 'ashPin', tag: 'ashPin', remembranceId: 'ash' }),
-  starless: Object.freeze({ levelId: 'starless', kind: 'subweapon', id: 'starlessEdge', tag: 'starlessEdge', remembranceId: 'starless' }),
-  ring: Object.freeze({ levelId: 'ring', kind: 'remembrance', id: 'ascendantVow', tag: 'ascendantVow', talismanId: 'ascendantStormRing', remembranceId: 'ring' }),
-  fox: Object.freeze({ levelId: 'fox', kind: 'technique', id: 'paperDouble', tag: 'paperDouble', remembranceId: 'fox' }),
-  grove: Object.freeze({ levelId: 'grove', kind: 'passive', id: 'oneBreath', tag: 'oneBreath', remembranceId: 'grove' }),
-  code: Object.freeze({ levelId: 'code', kind: 'passive', id: 'longSecond', tag: 'longSecond', remembranceId: 'code' }),
-  city: Object.freeze({ levelId: 'city', kind: 'technique', id: 'skybreakCut', tag: 'skybreakCut', remembranceId: 'city' }),
-  veil: Object.freeze({ levelId: 'veil', kind: 'technique', id: 'veiledWard', tag: 'veiledWard', remembranceId: 'veil' }),
-  foundry: Object.freeze({ levelId: 'foundry', kind: 'remembrance', id: 'glassCovenant', tag: 'glassCovenant', talismanId: 'saintGlassCrucible', sealId: 'foundrySaintSeal', remembranceId: 'foundry' }),
-  interchange: Object.freeze({ levelId: 'interchange', kind: 'remembrance', id: 'chronoOverride', tag: 'chronoOverride', talismanId: 'chronoHaulerGear', sealId: 'interchangeChronoSeal', remembranceId: 'interchange' }),
+  cinderwood: Object.freeze({ levelId: 'cinderwood', kind: 'subweapon', id: 'cinderFang', tag: 'cinderFang' }),
+  ash: Object.freeze({ levelId: 'ash', kind: 'subweapon', id: 'ashPin', tag: 'ashPin' }),
+  starless: Object.freeze({ levelId: 'starless', kind: 'subweapon', id: 'starlessEdge', tag: 'starlessEdge' }),
+  ring: Object.freeze({ levelId: 'ring', kind: 'vow', id: 'ascendantVow', tag: 'ascendantVow' }),
+  fox: Object.freeze({ levelId: 'fox', kind: 'technique', id: 'paperDouble', tag: 'paperDouble' }),
+  grove: Object.freeze({ levelId: 'grove', kind: 'passive', id: 'oneBreath', tag: 'oneBreath' }),
+  code: Object.freeze({ levelId: 'code', kind: 'passive', id: 'longSecond', tag: 'longSecond' }),
+  city: Object.freeze({ levelId: 'city', kind: 'technique', id: 'skybreakCut', tag: 'skybreakCut' }),
+  veil: Object.freeze({ levelId: 'veil', kind: 'technique', id: 'veiledWard', tag: 'veiledWard' }),
+  foundry: Object.freeze({ levelId: 'foundry', kind: 'covenant', id: 'glassCovenant', tag: 'glassCovenant' }),
+  interchange: Object.freeze({ levelId: 'interchange', kind: 'covenant', id: 'chronoOverride', tag: 'chronoOverride' }),
 });
 
 export const ACTIVE_TECHNIQUE_IDS = Object.freeze(ACTIVE_TECHNIQUES.map((t) => t.id));

@@ -549,27 +549,27 @@ const SETS = [
     t: { coat: [0.58, 0.10, 0.12], armor: [0.95, 0.76, 0.38], bevel: [1.18, 0.98, 0.56], trim: [1.22, 0.92, 0.42], facing: [0.84, 0.18, 0.18], hem: [1.08, 0.82, 0.40], lining: [0.36, 0.06, 0.08] },
   },
   {
-    id: 'haligtree-paladin', name: 'Haligtree Paladin', order: 'Knights',
+    id: 'haligtree-paladin', name: 'Ivory Sanctuary Paladin', order: 'Knights',
     hArch: 'sallet', plume: true, sArch: 'knight', cArch: 'royalMail', aArch: 'plate', wArch: 'knight', lArch: 'heavyPlate', bArch: 'cape',
     t: { coat: [0.82, 0.80, 0.72], armor: [0.88, 0.86, 0.80], bevel: [1.10, 1.06, 0.94], trim: [1.18, 0.94, 0.44], facing: [0.98, 0.84, 0.42], hem: [1.12, 0.96, 0.52], lining: [0.52, 0.46, 0.36] },
   },
   {
-    id: 'banished-drake', name: 'Banished Drake', order: 'Knights',
+    id: 'banished-drake', name: 'Exiled Wyrm Knight', order: 'Knights',
     hArch: 'hornedBarbute', sArch: 'furPelt', cArch: 'flutedPlate', aArch: 'plate', wArch: 'knight', lArch: 'heavyPlate', bArch: 'tornShroud',
     t: { coat: [0.64, 0.14, 0.14], armor: [0.68, 0.72, 0.78], bevel: [0.92, 0.96, 1.04], trim: [0.96, 0.82, 0.48], facing: [0.76, 0.68, 0.60], hem: [0.88, 0.34, 0.26], lining: [0.28, 0.08, 0.08] },
   },
   {
-    id: 'cuckoo-lancer', name: 'Cuckoo Lancer', order: 'Knights',
+    id: 'cuckoo-lancer', name: 'Sapphire Pennant Lancer', order: 'Knights',
     hArch: 'frogmouth', sArch: 'knight', cArch: 'brigandine', aArch: 'plate', wArch: 'knight', lArch: 'spurred', bArch: 'cape',
     t: { coat: [0.16, 0.34, 0.76], armor: [0.82, 0.88, 0.96], bevel: [1.05, 1.12, 1.24], trim: [1.05, 0.92, 0.56], facing: [0.36, 0.62, 1.05], hem: [0.92, 0.96, 1.12], lining: [0.12, 0.22, 0.46] },
   },
   {
-    id: 'cleanrot-marshal', name: 'Cleanrot Marshal', order: 'Knights',
+    id: 'cleanrot-marshal', name: 'Canker-Gilt Marshal', order: 'Knights',
     hArch: 'cleanrot', sArch: 'haloRim', cArch: 'lamellar', aArch: 'plate', wArch: 'tattered', lArch: 'heavyPlate', bArch: 'dualRibbons',
     t: { coat: [0.68, 0.24, 0.10], armor: [0.86, 0.62, 0.28], bevel: [1.08, 0.82, 0.40], trim: [1.22, 0.88, 0.34], facing: [0.96, 0.46, 0.18], hem: [1.14, 0.78, 0.32], lining: [0.42, 0.14, 0.08] },
   },
   {
-    id: 'crucible-ordovis', name: 'Crucible Ordovis', order: 'Knights',
+    id: 'crucible-ordovis', name: 'Basalt-Horn Bastion', order: 'Knights',
     hArch: 'hornedBarbute', sArch: 'hornedPlate', cArch: 'flutedPlate', aArch: 'plate', wArch: 'kusazuri', lArch: 'heavyPlate', bArch: 'cape',
     t: { coat: [0.48, 0.14, 0.10], armor: [0.84, 0.48, 0.24], bevel: [1.08, 0.72, 0.38], trim: [1.16, 0.72, 0.32], facing: [0.78, 0.28, 0.18], hem: [1.06, 0.64, 0.30], lining: [0.32, 0.10, 0.08] },
   },
@@ -581,32 +581,32 @@ const SETS = [
 
   // ---- Order 2: Obsidian & Abyssal Orders (7) ----
   {
-    id: 'night-cavalry', name: "Night's Cavalry", order: 'Abyss',
+    id: 'night-cavalry', name: 'Midnight Outrider', order: 'Abyss',
     hArch: 'hornedBeak', sArch: 'hornedPlate', cArch: 'lamellar', aArch: 'clawed', wArch: 'tattered', lArch: 'spurred', bArch: 'tornShroud',
     t: { coat: [0.22, 0.22, 0.26], armor: [0.34, 0.35, 0.42], bevel: [0.58, 0.60, 0.70], trim: [0.68, 0.64, 0.74], facing: [0.32, 0.34, 0.40], hem: [0.52, 0.54, 0.62], lining: [0.14, 0.14, 0.18] },
   },
   {
-    id: 'maliketh-destined', name: 'Maliketh Blackblade', order: 'Abyss',
+    id: 'maliketh-destined', name: 'Ebon Hound Reaver', order: 'Abyss',
     hArch: 'jackal', sArch: 'draconicSpine', cArch: 'skeletal', aArch: 'clawed', wArch: 'kusazuri', lArch: 'spurred', bArch: 'cape',
     t: { coat: [0.20, 0.18, 0.24], armor: [0.32, 0.30, 0.38], bevel: [1.12, 0.92, 0.46], trim: [1.22, 0.96, 0.42], facing: [0.92, 0.32, 0.28], hem: [1.14, 0.88, 0.38], lining: [0.16, 0.12, 0.18], glow: 0.24 },
   },
   {
-    id: 'mohg-luminary', name: 'Mohg Bloodlord', order: 'Abyss',
+    id: 'mohg-luminary', name: 'Crimson Synod Prelate', order: 'Abyss',
     hArch: 'hornedBarbute', sArch: 'featherMantle', cArch: 'coat', aArch: 'silkSleeves', wArch: 'fullGown', lArch: 'leatherBoots', bArch: 'cape',
     t: { coat: [0.52, 0.08, 0.12], armor: [0.46, 0.42, 0.38], bevel: [0.98, 0.82, 0.44], trim: [1.18, 0.88, 0.36], facing: [0.94, 0.20, 0.22], hem: [1.12, 0.78, 0.32], lining: [0.32, 0.04, 0.08] },
   },
   {
-    id: 'abyss-watcher', name: 'Abyss Watcher', order: 'Abyss',
+    id: 'abyss-watcher', name: 'Cinderbound Duelist', order: 'Abyss',
     hArch: 'tricorn', sArch: 'halfCape', cArch: 'brigandine', aArch: 'leatherWraps', wArch: 'tattered', lArch: 'spurred', bArch: 'halfCape',
     t: { coat: [0.34, 0.34, 0.38], armor: [0.62, 0.64, 0.70], bevel: [0.88, 0.90, 0.96], trim: [0.92, 0.56, 0.34], facing: [0.74, 0.28, 0.24], hem: [0.76, 0.72, 0.68], lining: [0.22, 0.20, 0.22] },
   },
   {
-    id: 'darkwraith-husk', name: 'Darkwraith Husk', order: 'Abyss',
+    id: 'darkwraith-husk', name: 'Marrow-Hollow Wraith', order: 'Abyss',
     hArch: 'dragonSkull', sArch: 'draconicSpine', cArch: 'skeletal', aArch: 'clawed', wArch: 'tattered', lArch: 'heavyPlate', bArch: 'tornShroud',
     t: { coat: [0.24, 0.24, 0.28], armor: [0.46, 0.46, 0.52], bevel: [0.84, 0.82, 0.80], trim: [0.88, 0.34, 0.34], facing: [0.66, 0.22, 0.24], hem: [0.68, 0.66, 0.62], lining: [0.16, 0.14, 0.18] },
   },
   {
-    id: 'gloom-eyed-reaper', name: 'Gloam-Eyed Reaper', order: 'Abyss',
+    id: 'gloom-eyed-reaper', name: 'Dusk-Eyed Harvester', order: 'Abyss',
     hArch: 'haloCrown', sArch: 'featherMantle', cArch: 'coat', aArch: 'silkSleeves', wArch: 'splitSash', lArch: 'slipper', bArch: 'dualRibbons',
     t: { coat: [0.26, 0.22, 0.38], armor: [0.56, 0.52, 0.68], bevel: [0.92, 0.84, 1.12], trim: [0.98, 0.72, 1.24], facing: [0.72, 0.46, 1.06], hem: [0.88, 0.68, 1.16], lining: [0.16, 0.12, 0.26], glow: 0.22 },
   },
@@ -618,22 +618,22 @@ const SETS = [
 
   // ---- Order 3: Scholars, Star-Casters & Mystic Robes (7) ----
   {
-    id: 'lusat-azur', name: 'Azur Glintstone', order: 'Mystic',
+    id: 'lusat-azur', name: 'Primeval Prism Magus', order: 'Mystic',
     hArch: 'crystalCrown', sArch: 'crystalShawl', cArch: 'coat', aArch: 'silkSleeves', wArch: 'fullGown', lArch: 'slipper', bArch: 'dualRibbons',
     t: { coat: [0.16, 0.28, 0.66], armor: [0.44, 0.72, 1.06], bevel: [0.78, 1.05, 1.25], trim: [0.96, 0.84, 0.46], facing: [0.36, 0.78, 1.22], hem: [0.78, 0.96, 1.24], lining: [0.10, 0.18, 0.44], glow: 0.28 },
   },
   {
-    id: 'ranni-witch', name: 'Snow Witch', order: 'Mystic',
+    id: 'ranni-witch', name: 'Rime-Veil Witch', order: 'Mystic',
     hArch: 'witchHat', sArch: 'furPelt', cArch: 'coat', aArch: 'silkSleeves', wArch: 'fullGown', lArch: 'slipper', bArch: 'cape',
     t: { coat: [0.82, 0.88, 0.96], armor: [0.74, 0.84, 0.98], bevel: [0.96, 1.04, 1.18], trim: [0.76, 0.92, 1.16], facing: [0.62, 0.82, 1.08], hem: [0.92, 0.98, 1.16], lining: [0.54, 0.68, 0.88] },
   },
   {
-    id: 'spellblade-rogier', name: 'Spellblade Cavalier', order: 'Mystic',
+    id: 'spellblade-rogier', name: 'Runeblade Cavalier', order: 'Mystic',
     hArch: 'cavalierHat', sArch: 'knight', cArch: 'coat', aArch: 'plate', wArch: 'splitSash', lArch: 'spurred', bArch: 'halfCape',
     t: { coat: [0.22, 0.34, 0.68], armor: [0.68, 0.74, 0.86], bevel: [0.96, 1.00, 1.12], trim: [1.08, 0.88, 0.46], facing: [0.56, 0.32, 0.66], hem: [0.98, 0.84, 0.48], lining: [0.14, 0.20, 0.44] },
   },
   {
-    id: 'preceptor-masked', name: 'Masked Preceptor', order: 'Mystic',
+    id: 'preceptor-masked', name: 'Porcelain Proctor', order: 'Mystic',
     hArch: 'porcelain', sArch: 'haloRim', cArch: 'coat', aArch: 'silkSleeves', wArch: 'fullGown', lArch: 'slipper', bArch: 'cape',
     t: { coat: [0.18, 0.22, 0.48], armor: [0.54, 0.58, 0.74], bevel: [0.98, 0.98, 1.04], trim: [1.14, 0.90, 0.44], facing: [0.38, 0.48, 0.88], hem: [0.96, 0.84, 0.48], lining: [0.12, 0.14, 0.32] },
   },
@@ -643,12 +643,12 @@ const SETS = [
     t: { coat: [0.44, 0.14, 0.10], armor: [0.66, 0.32, 0.18], bevel: [1.08, 0.56, 0.24], trim: [1.26, 0.74, 0.26], facing: [1.08, 0.42, 0.16], hem: [1.18, 0.62, 0.22], lining: [0.28, 0.08, 0.06], glow: 0.32 },
   },
   {
-    id: 'deathbed-apostle', name: 'Deathbed Mourner', order: 'Mystic',
+    id: 'deathbed-apostle', name: 'Shroud-Bearer Mourner', order: 'Mystic',
     hArch: 'veil', sArch: 'featherMantle', cArch: 'coat', aArch: 'silkSleeves', wArch: 'fullGown', lArch: 'slipper', bArch: 'silkVeils',
     t: { coat: [0.24, 0.24, 0.28], armor: [0.64, 0.66, 0.72], bevel: [0.92, 0.92, 0.98], trim: [0.88, 0.86, 0.92], facing: [0.72, 0.70, 0.76], hem: [0.88, 0.86, 0.92], lining: [0.14, 0.14, 0.18] },
   },
   {
-    id: 'godskin-apostle', name: 'Godskin Apostle', order: 'Mystic',
+    id: 'godskin-apostle', name: 'Pale-Linen Heretic', order: 'Mystic',
     hArch: 'godskin', sArch: 'crystalShawl', cArch: 'coat', aArch: 'silkSleeves', wArch: 'fullGown', lArch: 'leatherBoots', bArch: 'cape',
     t: { coat: [0.84, 0.76, 0.66], armor: [0.62, 0.58, 0.54], bevel: [0.96, 0.88, 0.76], trim: [1.14, 0.88, 0.42], facing: [0.42, 0.36, 0.38], hem: [0.46, 0.40, 0.44], lining: [0.44, 0.38, 0.34] },
   },
@@ -665,7 +665,7 @@ const SETS = [
     t: { coat: [0.88, 0.88, 0.90], armor: [0.74, 0.74, 0.78], bevel: [1.02, 1.02, 1.06], trim: [0.92, 0.28, 0.26], facing: [0.84, 0.24, 0.24], hem: [0.98, 0.36, 0.32], lining: [0.56, 0.56, 0.60] },
   },
   {
-    id: 'okina-demon', name: 'Okina Hannya', order: 'Eastern',
+    id: 'okina-demon', name: 'Scarlet Hannya Blademaster', order: 'Eastern',
     hArch: 'hannya', sArch: 'sode', cArch: 'kimono', aArch: 'leatherWraps', wArch: 'hakama', lArch: 'tabi', bArch: 'dualRibbons',
     t: { coat: [0.54, 0.10, 0.12], armor: [0.84, 0.80, 0.74], bevel: [1.04, 0.96, 0.88], trim: [1.08, 0.32, 0.26], facing: [0.78, 0.22, 0.20], hem: [0.92, 0.28, 0.24], lining: [0.34, 0.08, 0.10] },
   },
@@ -692,54 +692,54 @@ const SETS = [
 
   // ---- Order 5: Highlanders, Hunters, Assassins & Nomads (7) ----
   {
-    id: 'bloodhound-hound', name: 'Bloodhound Knight', order: 'Hunters',
+    id: 'bloodhound-hound', name: 'Iron-Mask Tracker', order: 'Hunters',
     hArch: 'hornedBeak', sArch: 'knight', cArch: 'royalMail', aArch: 'clawed', wArch: 'splitSash', lArch: 'spurred', bArch: 'tornShroud',
     t: { coat: [0.44, 0.46, 0.50], armor: [0.64, 0.68, 0.74], bevel: [0.88, 0.92, 0.98], trim: [0.84, 0.78, 0.68], facing: [0.58, 0.60, 0.66], hem: [0.74, 0.76, 0.82], lining: [0.26, 0.28, 0.32] },
   },
   {
-    id: 'yharnam-hunter', name: 'Yharnam Hunter', order: 'Hunters',
+    id: 'yharnam-hunter', name: 'Clocktower Night-Hunter', order: 'Hunters',
     hArch: 'tricorn', sArch: 'halfCape', cArch: 'coat', aArch: 'leatherWraps', wArch: 'splitSash', lArch: 'spurred', bArch: 'halfCape',
     t: { coat: [0.28, 0.24, 0.22], armor: [0.52, 0.48, 0.46], bevel: [0.80, 0.76, 0.72], trim: [0.86, 0.72, 0.52], facing: [0.58, 0.24, 0.20], hem: [0.70, 0.56, 0.44], lining: [0.18, 0.14, 0.14] },
   },
   {
-    id: 'cainhurst-vile', name: 'Cainhurst Vileblood', order: 'Hunters',
+    id: 'cainhurst-vile', name: 'Silver-Manor Noble', order: 'Hunters',
     hArch: 'frogmouth', sArch: 'featherMantle', cArch: 'flutedPlate', aArch: 'plate', wArch: 'tattered', lArch: 'spurred', bArch: 'halfCape',
     t: { coat: [0.62, 0.12, 0.18], armor: [0.86, 0.88, 0.94], bevel: [1.10, 1.12, 1.20], trim: [1.06, 0.96, 0.88], facing: [0.88, 0.24, 0.30], hem: [1.02, 0.76, 0.76], lining: [0.36, 0.08, 0.12] },
   },
   {
-    id: 'blaidd-frostwolf', name: 'Frostwolf Knight', order: 'Hunters',
+    id: 'blaidd-frostwolf', name: 'Frostfang Sentinel', order: 'Hunters',
     hArch: 'jackal', sArch: 'furPelt', cArch: 'flutedPlate', aArch: 'clawed', wArch: 'knight', lArch: 'heavyPlate', bArch: 'cape',
     t: { coat: [0.28, 0.38, 0.56], armor: [0.68, 0.74, 0.82], bevel: [0.94, 0.98, 1.06], trim: [0.88, 0.88, 0.94], facing: [0.64, 0.72, 0.84], hem: [0.84, 0.90, 0.98], lining: [0.18, 0.24, 0.36] },
   },
   {
-    id: 'kaiden-northern', name: 'Northern Kaiden', order: 'Hunters',
+    id: 'kaiden-northern', name: 'Northern Crag Sellsword', order: 'Hunters',
     hArch: 'hornedBarbute', sArch: 'furPelt', cArch: 'brigandine', aArch: 'leatherWraps', wArch: 'kusazuri', lArch: 'leatherBoots', bArch: 'cape',
     t: { coat: [0.46, 0.36, 0.26], armor: [0.60, 0.62, 0.66], bevel: [0.84, 0.84, 0.86], trim: [0.82, 0.68, 0.44], facing: [0.66, 0.54, 0.40], hem: [0.78, 0.68, 0.54], lining: [0.28, 0.22, 0.16] },
   },
   {
-    id: 'black-knife-screech', name: 'Black Knife Specter', order: 'Hunters',
+    id: 'black-knife-screech', name: 'Silken Dusk Assassin', order: 'Hunters',
     hArch: 'veil', sArch: 'seraphWing', cArch: 'royalMail', aArch: 'clawed', wArch: 'splitSash', lArch: 'spurred', bArch: 'silkVeils',
     t: { coat: [0.42, 0.52, 0.66], armor: [0.58, 0.68, 0.82], bevel: [0.86, 0.96, 1.12], trim: [0.92, 1.02, 1.16], facing: [0.68, 0.82, 1.00], hem: [0.86, 0.96, 1.12], lining: [0.24, 0.32, 0.44], glow: 0.22 },
   },
   {
-    id: 'crimson-dancer', name: 'Ranah Scarlet Dancer', order: 'Hunters',
+    id: 'crimson-dancer', name: 'Vermilion Veil Dancer', order: 'Hunters',
     hArch: 'veil', sArch: 'crystalShawl', cArch: 'kimono', aArch: 'silkSleeves', wArch: 'tattered', lArch: 'slipper', bArch: 'silkVeils',
     t: { coat: [0.84, 0.18, 0.24], armor: [0.68, 0.52, 0.28], bevel: [1.06, 0.88, 0.44], trim: [1.18, 0.94, 0.42], facing: [0.96, 0.34, 0.36], hem: [1.12, 0.82, 0.42], lining: [0.48, 0.10, 0.14] },
   },
 
   // ---- Order 6: Divine, Draconic & Cosmic Avatars (7) ----
   {
-    id: 'radahn-starscourge', name: 'Starscourge Lion', order: 'Divine',
+    id: 'radahn-starscourge', name: 'Red-Mane Gravity Warlord', order: 'Divine',
     hArch: 'lionCirclet', sArch: 'lionHuge', cArch: 'flutedPlate', aArch: 'plate', wArch: 'kusazuri', lArch: 'heavyPlate', bArch: 'cape',
     t: { coat: [0.68, 0.14, 0.14], armor: [0.78, 0.62, 0.34], bevel: [1.06, 0.86, 0.48], trim: [1.20, 0.92, 0.40], facing: [0.88, 0.24, 0.20], hem: [1.08, 0.80, 0.36], lining: [0.42, 0.08, 0.08], hair: [1.02, 0.24, 0.18] },
   },
   {
-    id: 'godfrey-first', name: 'Godfrey First Lord', order: 'Divine',
+    id: 'godfrey-first', name: 'First Sovereign Chieftain', order: 'Divine',
     hArch: 'lionCirclet', sArch: 'furPelt', cArch: 'bareLion', aArch: 'bareCestus', wArch: 'tattered', lArch: 'heavyPlate', bArch: 'cape',
     t: { coat: [0.22, 0.44, 0.78], armor: [0.84, 0.72, 0.42], bevel: [1.08, 0.94, 0.54], trim: [1.20, 0.96, 0.46], facing: [0.46, 0.68, 1.02], hem: [1.08, 0.92, 0.54], lining: [0.14, 0.28, 0.52], hair: [0.96, 0.96, 1.00] },
   },
   {
-    id: 'dragonscale-vyke', name: 'Frenzied Vyke', order: 'Divine',
+    id: 'dragonscale-vyke', name: 'Cinder-Scarred Paladin', order: 'Divine',
     hArch: 'sallet', sArch: 'knight', cArch: 'draconicVein', aArch: 'plate', wArch: 'tattered', lArch: 'heavyPlate', bArch: 'tornShroud',
     t: { coat: [0.24, 0.30, 0.42], armor: [0.58, 0.62, 0.68], bevel: [0.86, 0.88, 0.92], trim: [1.22, 0.74, 0.24], facing: [0.98, 0.56, 0.20], hem: [1.14, 0.68, 0.24], lining: [0.16, 0.20, 0.28], glow: 0.26 },
   },

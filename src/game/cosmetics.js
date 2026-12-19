@@ -56,7 +56,7 @@ const SWORD_NAMES = Object.freeze({
   ashjian: 'Ashen Jian',
   redsaber: 'Blade of Red Light',
   moonblade: 'Sleeping Blade',
-  seal: 'Golden Order Seal',
+  seal: 'Sovereign Chime Seal',
   voidgs: 'Abyssal Flame Greatsword',
   scythe: 'Ethereal Reaper Scythe',
   glaive: 'Emerald Moon Glaive',
@@ -70,7 +70,7 @@ const SWORD_NAMES = Object.freeze({
 const SWORD_BY_ITEM = Object.freeze(Object.fromEntries(Object.entries(SWORD_PARAM).map(([k, v]) => [v, k])));
 const NULLABLE_SLOTS = new Set(['head', 'shoulders', 'waist', 'back']);
 const NONE_LABELS = Object.freeze({ head: 'Bare Head', shoulders: 'Unarmored', waist: 'None', back: 'None' });
-const SET_LABELS = Object.freeze({ shroud: 'Shroud', wanderer: 'Wanderer', base: 'Undersuit', moon: 'Moonlit', swallow: 'Swallow', warden: 'Warden', ref11: 'Costume 11', mage: 'Arcanist', elden: 'Elden', arsenal: 'Arsenal', monarch: 'Monarch', lionKnight: 'Lion Knight', samurai: 'Samurai', samuraiV1: 'Samurai V1', ronin: 'Ronin', crimsonAssassin: 'Assassin', ranger: 'Ranger', beastcrest: 'Beastcrest', grand: 'Grand Collection' });
+const SET_LABELS = Object.freeze({ shroud: 'Shroud', wanderer: 'Wanderer', base: 'Undersuit', moon: 'Moonlit', swallow: 'Swallow', warden: 'Warden', ref11: 'Costume 11', mage: 'Arcanist', elden: 'Vanguard Orders', arsenal: 'Arsenal', monarch: 'Monarch', lionKnight: 'Lion Knight', samurai: 'Samurai', samuraiV1: 'Samurai V1', ronin: 'Ronin', crimsonAssassin: 'Assassin', ranger: 'Ranger', beastcrest: 'Beastcrest', grand: 'Grand Collection' });
 
 const eldenFor = (s) => ELDEN_ITEMS.filter((i) => i.slot === s).map((i) => i.id);
 const legendaryFor = (s) => LEGENDARY_ITEMS.filter((i) => i.slot === s).map((i) => i.id);

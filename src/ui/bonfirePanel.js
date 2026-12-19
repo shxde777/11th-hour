@@ -64,47 +64,27 @@ export class BonfirePanel {
       this.game?.hud?.charUi?.open?.();
     });
     this.btnLevel.dataset.bonfireAction = 'levelUp';
-    this.btnLevelSpan = el('span', '', 'LEVEL UP · TARNISHED LEDGER [C]', this.btnLevel);
+    this.btnLevelSpan = el('span', '', "LEVEL UP · CONQUEROR'S LEDGER [C]", this.btnLevel);
 
     this.btnMap = button(acts, 'gm-close', () => {
       this.close();
       this.game?.hud?.worldMapUi?.open?.();
     });
     this.btnMap.dataset.bonfireAction = 'map';
-    el('span', '', 'WORLD MAP [N]', this.btnMap);
-
-    this.btnTalismans = button(acts, 'gm-close', () => {
-      this.close();
-      this.game?.hud?.talismansUi?.open?.();
-    });
-    this.btnTalismans.dataset.bonfireAction = 'talismans';
-    el('span', '', 'TALISMANS & STANCE', this.btnTalismans);
-
-    this.btnOaths = button(acts, 'gm-close', () => {
-      this.close();
-      this.game?.hud?.oathsUi?.open?.();
-    });
-    this.btnOaths.dataset.bonfireAction = 'oaths';
-    el('span', '', 'ALTAR OF OATHS', this.btnOaths);
-
-    this.btnCodex = button(acts, 'gm-close', () => {
-      this.close();
-      this.game?.hud?.codexUi?.open?.();
-    });
-    this.btnCodex.dataset.bonfireAction = 'codex';
-    el('span', '', 'CODEX & REMEMBRANCES', this.btnCodex);
+    el('span', '', 'WORLD MAP [M]', this.btnMap);
 
     this.btnVigil = button(acts, 'gm-close', () => {
-      const w = this.game?.dragon?.weather;
-      if (!w) return;
-      const next = (Math.floor((w.hour + 6) % 24));
-      w.setTimeOfDay?.(next);
-      this.game?.audio?.playUiTick?.();
-      this.refresh();
-      this.msgEl.textContent = `Passed time at the hearth until ${w.phaseLabel} (${w.hourText}).`;
+      this._passTime(6, { relative: true });
     });
     this.btnVigil.dataset.bonfireAction = 'vigil';
     el('span', '', 'PASS TIME (+6H VIGIL)', this.btnVigil);
+
+    this.timeRow = el('div', 'ab-bf-actions', null, shell);
+    for (const [tod, label] of [['dawn', 'SLEEP -> DAWN (06:00)'], ['day', 'REST -> NOON (12:00)'], ['dusk', 'WAIT -> DUSK (18:30)'], ['11th', 'VIGIL -> 11TH HOUR (23:00)']]) {
+      const tb = button(this.timeRow, 'gm-close', () => this._passTime(tod));
+      tb.dataset.bonfireTime = tod;
+      el('span', '', label, tb);
+    }
 
     this.btnRematch = button(acts, 'gm-close', () => {
       const cur = OPEN_REGIONS.find((r) => r.id === this.activeRegionId);
@@ -130,6 +110,22 @@ export class BonfirePanel {
       };
       globalThis.addEventListener('keydown', this._onKey, true);
     }
+  }
+
+  _passTime(val, opts = {}) {
+    const g = this.game;
+    const d = g?.dragon;
+    const w = d?.weather;
+    if (!w) return false;
+    if (typeof d?.setWorldTime === 'function') d.setWorldTime(val, opts);
+    else if (opts.relative) w.advanceHours?.(Number(val) || 0);
+    else w.setTimeOfDay?.(val);
+    d?._saveProgress?.();
+    g?.world?.forest?.openWorld?.update?.(0, g);
+    g?.audio?.playUiTick?.();
+    this.refresh();
+    this.msgEl.textContent = `Rested at the hearth until ${w.phaseLabel} (${w.hourText} · Day ${w.dayCount ?? 1}).`;
+    return true;
   }
 
   open(region = null) {
@@ -175,7 +171,7 @@ export class BonfirePanel {
       if (this.btnLevelSpan) {
         this.btnLevelSpan.textContent = pts > 0
           ? `LEVEL UP (+${pts} PT AVAILABLE) · LEDGER [C]`
-          : 'TARNISHED LEDGER · STATS & SKILLS [C]';
+          : "CONQUEROR'S LEDGER · STATS & SKILLS [C]";
       }
     }
 

@@ -25,10 +25,11 @@ export const ACTIONS = [
   { id: 'lockOn', label: 'lock-on', kb: ['Tab'], pad: [11] },
   { id: 'technique', label: 'active technique', kb: ['KeyV'], pad: [15] },
   { id: 'subweapon', label: 'swap strike · refill guard', kb: ['KeyX'], pad: [14] },
-  { id: 'bladeStance', label: 'cycle blade stance', kb: ['KeyB'], pad: null },
+  { id: 'spellCycle', label: 'cycle arcane spell', kb: ['KeyB'], pad: null },
   { id: 'interact', label: 'rest · fight again', kb: ['KeyE', 'KeyR'], pad: [3] },
+  { id: 'worldMap', label: 'world map', kb: ['KeyM'], pad: null },
   { id: 'help', label: 'help', kb: ['KeyH'], pad: [8] },
-  { id: 'mute', label: 'mute', kb: ['KeyM'], pad: null },
+  { id: 'mute', label: 'mute', kb: ['KeyN'], pad: null },
   { id: 'zoomIn', label: 'zoom in', kb: null, pad: [12] },
   { id: 'zoomOut', label: 'zoom out', kb: null, pad: [13] },
   // fixed (not in the remap list): Esc / Menu always pause, so a remap can never lock you out
@@ -105,6 +106,13 @@ export class Bindings {
   /** Codes bound to an action on the keyboard / mouse (an array, maybe empty). */
   codes(action) {
     return this.kb[action] ?? [];
+  }
+
+  /** Whether any remappable action currently claims `code` on keyboard / mouse. */
+  hasKbCode(code) {
+    if (!code) return false;
+    for (const a in this.kb) if (this.kb[a]?.includes(code)) return true;
+    return false;
   }
 
   /** Pad buttons bound to an action (an array, maybe empty). */

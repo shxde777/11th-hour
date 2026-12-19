@@ -274,7 +274,7 @@ export function applyWeaponCategoryStance(p, P, A, style) {
     return;
   }
   if (style === 'moonKatana') {
-    // Tranquil Moonveil Iaijutsu Sheath Stance: blade resting low left across waist with left sheath-hand gripping forte
+    // Tranquil Moonblade Iaijutsu Sheath Stance: blade resting low left across waist with left sheath-hand gripping forte
     p[P.bodyY] = (p[P.bodyY] ?? 0) - 0.05;
     p[P.pelvY] = 0.36;
     p[P.spY] = 0.16;
@@ -304,7 +304,7 @@ export function applyWeaponCategoryStance(p, P, A, style) {
     return;
   }
   if (style === 'wand') {
-    // Carian Nimble Wand Spellsword: right wand cocked light at chest/eye, left hand channeling arcane sigil
+    // Astral Nimble Wand Spellsword: right wand cocked light at chest/eye, left hand channeling arcane sigil
     p[P.pelvY] = -0.18;
     p[P.spY] = 0.16;
     set3(p, P.rH, -0.06, -0.02 + 0.01 * m.br, 0.34);
@@ -329,7 +329,7 @@ export function applyWeaponCategoryStance(p, P, A, style) {
     return;
   }
   if (style === 'faith') {
-    // Cleric Golden Order Seal Prayer & Benediction Stance
+    // Cleric Sovereign Seal Prayer & Benediction Stance
     p[P.pelvY] = 0.08;
     p[P.spY] = -0.06;
     set3(p, P.rH, 0.04, 0.04 + 0.012 * m.br, 0.30);

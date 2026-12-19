@@ -445,7 +445,7 @@ export class TitleMenu {
 
     const lore = el('div', 'gm-about-lore', null, P);
     el('div', 'gm-about-lead', `${GAME_TAGLINE} ${GAME_TAGLINE_2}`, lore);
-    el('p', 'gm-about-p', 'Awakened from an unmarked grave under the Emberclock Ruins, the Wanderer carries the Tarnished Ledger — a fragment of the Unknown System measuring Will, Steel, and Resonance from Rank F toward EX.', lore);
+    el('p', 'gm-about-p', "Awakened from an unmarked grave under the Emberclock Ruins, the Wanderer carries the Conqueror's Ledger — a fragment of the Unknown System measuring Will, Steel, and Resonance from Rank F toward EX.", lore);
     el('p', 'gm-about-p', 'Visit the Testing Grounds Sanctuary to meet all 5 Story NPCs, test mounted physics, weapons, weather and the moonlit waterfall before setting out against the Eleven Keepers.', lore);
 
     const acts = el('div', 'gm-save-row2', null, P);
@@ -496,7 +496,7 @@ export class TitleMenu {
     el('span', '', 'EXIT SANCTUARY', head);
     const close = button(head, 'gm-close', () => this.exitModal(false));
     el('span', '', 'CANCEL', close);
-    el('p', 'gm-about-p', 'Step away from the Eleventh Hour? Your Tarnished Ledger, Armory gear, and best boss records are saved automatically in local storage.', P);
+    el('p', 'gm-about-p', "Step away from the Eleventh Hour? Your Conqueror's Ledger, Armory gear, and best boss records are saved automatically in local storage.", P);
     this.exitNoteEl = el('div', 'gm-exit-note', '', P);
     const acts = el('div', 'gm-save-row2', null, P);
     const bStay = button(acts, 'primary gm-close', () => this.exitModal(false));

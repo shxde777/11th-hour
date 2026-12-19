@@ -1381,7 +1381,7 @@ map, the cost budget, `npm run perf`); its open items stay there. This list is o
 - [x] Licences on file for every shipped asset (music, sounds, font, libraries) and a credits screen (`CREDITS` viewer in `SettingsPanel` + `docs/THIRD_PARTY_NOTICES.md` + zero unverified uploaders remaining)
 
 ### S3 — Saves and settings that survive a wrapper
-- [x] One save module in front of `localStorage` (`src/game/save.js` `SaveStore`) unifying records, unlocks, cosmetics, bindings, touch layout, news seen state, telemetry, progression, Open World progress, Remembrances, Talismans/Seals, Mastery, Cursed Oaths, Bestiary Codex, and `gcd.settings.v1` in a versioned format (`11th-hour.save` v1) with export, import, validation, and migration
+- [x] One save module in front of `localStorage` (`src/game/save.js` `SaveStore`) unifying records, unlocks, cosmetics, bindings, touch layout, news seen state, telemetry, progression, Open World progress, and `gcd.settings.v1` in a versioned format (`11th-hour.save` v1) with export, import, validation, and migration
 - [~] Saves written to real files in the wrappers (Electron `packaging/electron/preload.cjs` & `main.cjs` atomic `userData/11th-hour-save.json` IPC persistence + Capacitor `Preferences` sync & `hydrateFromWrapperSync()` shipped; Steam Cloud & iCloud / Google Play Cloud SDKs open)
 - [~] Settings menu: volume (`musicVol`, `sfxVol`, mute), intro theme switcher, quality (`AUTO / LOW / MEDIUM / HIGH`, `60 FPS CAP`), screen shake (`FULL / REDUCED / OFF`), flash strength (`FULL / REDUCED / OFF`), guard mode (`HOLD / TOGGLE`), subtitles (`OFF / ON`), VIEW toggles (`deathblowCam` orbit/classic, `lockOnRing`, `cinemaHud`), keybinds shortcut (PC/Controller), touch layout, credits viewer, and save backup/reset shipped (`src/ui/settingsPanel.js`, `src/game/prefs.js`)
 
@@ -1439,12 +1439,13 @@ map, the cost budget, `npm run perf`); its open items stay there. This list is o
 - [x] Party, chat panel (`LogPanel` `Party` channel + inline chat bar, `CoopPanel` modal, and dynamic party difficulty scaling across Boss & Open World enemies/rewards)
 - [~] Accounts, persistence (Wanderer name & server record persistence shipped; full account authentication open)
 
-## M5 — Buildcraft, Stances & Living Ecosystem (GOTY Expansion)
-- [x] **Blade Stances & Counter-Cut** (`src/entities/player/bladeStances.js`, `KeyB` / `LB+Y` / touch `STANCE`): mid-combat stance switching (`Still Ash`, `Pale Moon`, `Crimson Rift`), HUD stance pill, and post-deflect instant Counter-Cut riposte (`player:attack {quick:true}`) with sonic distortion pulse
-- [x] **Boss Remembrances & Relics** (`src/game/remembrances.js`, `src/game/talismans.js`, `src/ui/codexPanel.js`, `src/ui/talismansPanel.js`): Keeper Remembrance consumption vs unique Technique/Talisman transmutation, 4 Talisman slots, 6 Sacred Seals, Armor Set Resonance, and strictly Boss-Rush-isolated unified `buildModifiers.js` clamps
-- [x] **Weapon & Technique Mastery** (`src/game/mastery.js`): usage-driven XP & rank perks per weapon family and boss art (`player:masteryUp`)
-- [x] **Cursed Oaths & Bestiary Codex** (`src/game/oaths.js`, `src/game/codex.js`, `src/ui/oathsPanel.js`): 5 voluntary frontier Heat vows (`0..10`) recorded as non-voiding `Eligibility.recordMeta` record tags (`oathHeat`, `tags`), plus Bestiary knowledge tiers, move tells, and +4% DMG / +6% Poise Bane
+## M5 — Living Open World, Gothic Clock & Ecosystem
+- [ ] **Blade Stances & Counter-Cut** — removed per owner direction to avoid borrowed RPG bloat (`bladeStances.js` deleted; `KeyB` reassigned to `spellCycle`)
+- [ ] **Boss Remembrances, Talismans & Relics** — removed per owner direction (`remembrances.js`, `talismans.js`, `buildModifiers.js`, `codexPanel.js`, `talismansPanel.js` deleted)
+- [ ] **Weapon & Technique Mastery** — removed per owner direction (`mastery.js` deleted)
+- [ ] **Cursed Oaths & Bestiary Codex** — removed per owner direction (`oaths.js`, `codex.js`, `oathsPanel.js` deleted)
 - [x] **Living Open World & Adaptive Soundscape** (`openWorldBounties.js`, `memoryEchoes.js`, `openWorldShrines.js`, biome-weighted weather & region/boss music overrides, 17 deterministic DSP SFX recipes)
+- [x] **ASCII Gothic 11th Hour Clock, Centered Minimap & Quests Tracker** (`src/ui/gothicClock.js`, `src/ui/minimap.js`, `src/levels/openWorldDirector.js`, `src/levels/testingDirector.js`, `src/ui/bonfirePanel.js`, `src/ui/testingPanel.js`): world-time-synced Roman-numeral clock (never OS `Date`), live ASCII terrain/landmark/player minimap (`MAP [M]`), collapsible `QUESTS [Y]` tracker, campfire/testing time controls, and Open World `weather` save persistence
 
 ## Tech debt / ideas
 - [x] Front-on reach: at ×1.25 the wyrm's chest sits above sword height, so only the overhead

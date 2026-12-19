@@ -119,6 +119,10 @@ export class OpenWorldQuests {
     return { ok: true, tier: this.ascensionTier, label };
   }
 
+  activeQuest(_director, _game) {
+    return SIDE_QUESTS.find((q) => !this.completed.has(q.id)) ?? null;
+  }
+
   activeDirectiveText(director, game) {
     const conq = director?.conquered?.size ?? 0;
     const w = director?.weather?.getSummary?.();

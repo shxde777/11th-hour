@@ -202,7 +202,7 @@ const MOONBLADE_WEAPONS = Object.freeze({
   sheet: Object.freeze({
     category: 'sword',
     style: 'moonSheet',
-    summary: 'Wide Moonlit Cuts · Carian Moon Wave',
+    summary: 'Wide Moonlit Cuts · Astral Crescent Wave',
     speedMult: 1.05,
     dmgMult: 1.04,
     poiseMult: 1.06,

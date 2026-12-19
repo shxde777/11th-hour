@@ -88,11 +88,10 @@ export class MemoryEchoesController {
       this.claimedWisps.add(item.id);
       game?.progression?.addEchoes?.(item.echoes, item.title);
       game?.progression?.grantExp?.(item.exp, item.title);
-      game?.codex?.recordLoreRead?.(item.id, `${item.title}: ${item.lore}`);
       game?.applyProgressionToPlayer?.();
       game?.events?.emit?.('relic:chime', { id: item.id, kind: 'wisp' });
       game?.hud?.banner?.(`ANCIENT ECHO · ${item.title}`, 'lore', {
-        sub: `+${item.echoes} ECHOES · +${item.exp} EXP · CODEX RECORDED`,
+        sub: `+${item.echoes} ECHOES · +${item.exp} EXP`,
       });
       director?._log?.(`${item.title}: ${item.lore}`, 'lore');
       director?._saveProgress?.();

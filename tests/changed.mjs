@@ -82,7 +82,7 @@ export const RULES = [
   [dir('src/entities/mount'), ['records', 'waterSystem']],
   [file('src/ui/glyphStudioModal.js'), ['records']],
   [file('src/ui/testingPanel.js'), ['records']],
-  [/^src\/ui\/(worldMapPanel|bonfirePanel|npcDialog|armorStandPanel|codexPanel|talismansPanel|oathsPanel|characterPanel|brandLogo|asciiBackdrop)\.js$/, ['records']],
+  [/^src\/ui\/(worldMapPanel|bonfirePanel|npcDialog|armorStandPanel|characterPanel|brandLogo|asciiBackdrop|gothicClock)\.js$/, ['records']],
   [file('src/entities/player/cinemaEnchantFx.js'), ['records']],
 
   // the wyrm and Cinderwood
@@ -104,7 +104,7 @@ export const RULES = [
 
   // smaller areas with suites of their own
   [file('src/render/autoQuality.js'), ['autoq']],
-  [/^src\/game\/(records|rank|rankTuning|grade|stats|recorder|eligibility|buildModifiers|remembrances|talismans|mastery|oaths|codex)\.js$/, ['records']],
+  [/^src\/game\/(records|rank|rankTuning|grade|stats|recorder|eligibility)\.js$/, ['records']],
   [/^src\/combat\/deathblow(Fx|Matrix)\.js$/, ['dbfx', 'dbmatrix', 'dbsfx', 'duel']],
   [file('src/audio/deathblowSfx.js'), ['dbsfx']],
   [file('src/ui/changelog.js'), ['changelogcheck']],

@@ -1773,6 +1773,25 @@ SCENARIOS.testingWorld = async () => {
   assert(!director.isTargetable() && director.livingCount === 0, 'TestingDirector starts clean with 0 mobs');
   const [sk] = director.summon({ variant: 'skirmisher', count: 1 });
   assert(sk.maxHp === 180 && director.livingCount === 1 && game.hud.bossOn, 'Summoning Weak Skeleton sets 180 HP target & shows target bar');
+  const probe = new sk.constructor({ U, player: { position: { x: 0, z: 15 } } }, { x: 0, z: 0, level: 82 });
+  const stride = probe._stride;
+  probe.update(0.04);
+  const advanced = probe._stride;
+  probe.game.world = { resolve(pos) { pos.z = probe.V.speed * 0.04; } };
+  probe.update(0.04);
+  assert(probe.level === 82 && advanced !== stride && probe._stride === advanced,
+    'Late-game skeletons keep their camp level and a blocked step stops the gait');
+  probe.object3d.updateMatrixWorld(true);
+  let validBones = true;
+  probe.object3d.traverse(o => {
+    if (!o.matrixWorld.elements.every(Number.isFinite)) validBones = false;
+    if (!o.isMesh || o.userData.rigidBatch) return;
+    for (const attr of ['position', 'normal', 'aGUV', 'aPart']) {
+      if (!o.geometry.attributes[attr]?.array.every(Number.isFinite)) validBones = false;
+    }
+  });
+  assert(validBones && probe.rig.cloth && probe.rig.jaw, 'Articulated skeleton has finite transforms and glyph geometry');
+  probe.dispose();
   P.equip('weapon', 'arsenal.poisonSword');
   P.hp = 90;
   const dVenom = director.takeHit({ mob: sk, damage: 24, part: 'body', poise: 14, swing: true, point: { x: sk.position.x, y: 1.1, z: sk.position.z } });
@@ -2040,7 +2059,7 @@ SCENARIOS.eldenRpg = async () => {
   P.yaw = Math.atan2(champ.position.x - P.position.x, champ.position.z - P.position.z);
 
   P.equip('weapon', 'arsenal.sacredSeal');
-  assert(P.weaponFx._stats.category === 'faith', 'Golden Order Seal activates faith category stance');
+  assert(P.weaponFx._stats.category === 'faith', 'Sovereign Chime Seal activates faith category stance');
   const hpBeforeFaith = champ.hp;
   P._swingStarted({ kind: 'slash', combo: 1, heavy: false }, 0);
   P._swingStarted({ kind: 'heavy', combo: 0, heavy: true }, 0);
@@ -2898,7 +2917,7 @@ SCENARIOS.cinemaPhase3 = async () => {
   assert(resolveWeaponEnchant('auto', 'lion-knight', 'arsenal.greatsword').id === 'fire', 'Lion Knight resolves auto enchantment to Moonlace Fire');
   assert(resolveWeaponEnchant('auto', 'arcanist', 'arsenal.cosmicStaff').id === 'frost', 'Arcanist/Cosmic Staff resolves auto enchantment to Astral Frost');
   assert(resolveWeaponEnchant('auto', 'ranger', 'arsenal.crescentGlaive').id === 'emerald', 'Ranger/Crescent Glaive resolves auto enchantment to Emerald Gale');
-  assert(resolveWeaponEnchant('auto', 'confessor', 'arsenal.sacredSeal').id === 'gold', 'Confessor/Sacred Seal resolves auto enchantment to Golden Order');
+  assert(resolveWeaponEnchant('auto', 'confessor', 'arsenal.sacredSeal').id === 'gold', 'Umbral Penitent/Sacred Seal resolves auto enchantment to Solar Radiance');
 
   // 3. Geometry Fidelity comparison (base hybrid_classic vs Cinema Phase 3) across Legendary sets + Mage + Weapons
   const countVerts = (root) => {
@@ -3519,8 +3538,8 @@ SCENARIOS.promotedCinema = async () => {
     else out(`missing lab btn '${txt}'`);
   };
   clickBtn('Shadow Monarch');
-  clickBtn('Carian Regal Scepter');
-  clickBtn('Comet Azur');
+  clickBtn('Astral Regal Scepter');
+  clickBtn('Prism Ray');
   clickBtn('Fire');
   clickBtn('Physics: on');
   clickBtn('Warhorse [G]');
@@ -4112,7 +4131,7 @@ SCENARIOS.roadmapFeatures = async () => {
   assert(owMapPanel.btnTravel.disabled === true, 'WorldMapPanel locks Fast Travel to undiscovered Campfires');
   owMapPanel.setCustomMarker(300, -200, 'Obsidian Trail');
   mini.update(0.2);
-  assert(owDir.mapMarker?.x === 300 && owMapPanel.sideEtaEl.textContent.includes('Steed') && mini.mapBtn.textContent.includes('M / N') && mini.wayEl.textContent.includes('Obsidian Trail'),
+  assert(owDir.mapMarker?.x === 300 && owMapPanel.sideEtaEl.textContent.includes('Steed') && mini.mapBtn.textContent.includes('[M]') && !mini.mapBtn.textContent.includes('M / N') && mini.wayEl.textContent.includes('Obsidian Trail'),
     'WorldMapPanel sets custom marker with live Steed/Foot ETA & Minimap displays compass ETA');
   owMapPanel.clearCustomMarker();
   assert(owDir.mapMarker === null && owMapPanel.btnClearMark.disabled === true,
@@ -4145,6 +4164,9 @@ SCENARIOS.roadmapFeatures = async () => {
   const highScaled = scaledEnemyLevel(24, 2, 0);
   const eliteScaled = scaledEnemyLevel(24, 2, 3);
   const miniScaled = scaledEnemyLevel(24, 2, 6);
+  assert(scaledEnemyLevel(4, 20) === 20 && scaledEnemyLevel(20, 20) === 20 &&
+    scaledEnemyLevel(50, 2) === 42 && scaledEnemyLevel(50, 20) === 45 && scaledEnemyLevel(100, 99, 6) === 100,
+    'Area floors hold, equal levels stay equal, early areas fall behind and ranks respect the level cap');
   assert(baseScaled === 2 && highScaled >= 20 && eliteScaled === highScaled + 3 && miniScaled === highScaled + 6,
     `Monster levels dynamically scale with player progress (${baseScaled} -> ${highScaled} / E:${eliteScaled} / MB:${miniScaled})`);
   assert(effectiveExpReward(100, 2, 15) < effectiveExpReward(100, 15, 15),
@@ -5102,20 +5124,13 @@ SCENARIOS.roadmapAndCoop = async () => {
 };
 
 SCENARIOS.goty = async () => {
-  out('\n== scenario GOTY (Buildcraft, Stances, Remembrances, Relics, Mastery, Oaths, Codex, Ecosystem & Cross-Input UI) ==');
+  out('\n== scenario GOTY (SaveStore, Boss Rush Isolation, Open World Ecosystem, Keymaps, Clock & Minimap) ==');
   resetWindow();
   const prevStorage = globalThis.localStorage;
   const mem = store();
   globalThis.localStorage = mem;
 
   const { SaveStore, SAVE_KEYS } = await imp('src/game/save.js');
-  const { computeBuildModifiers, createDefaultBuildModifiers } = await imp('src/game/buildModifiers.js');
-  const { Remembrances } = await imp('src/game/remembrances.js');
-  const { Talismans, armorResonanceFromLoadout } = await imp('src/game/talismans.js');
-  const { Mastery } = await imp('src/game/mastery.js');
-  const { CursedOaths } = await imp('src/game/oaths.js');
-  const { BestiaryCodex } = await imp('src/game/codex.js');
-  const { BladeStanceController } = await imp('src/entities/player/bladeStances.js');
   const { OpenWorldBountyDirector } = await imp('src/world/openWorldBounties.js');
   const { MemoryEchoesController } = await imp('src/world/memoryEchoes.js');
   const { OpenWorldShrinesController, OPEN_SHRINES } = await imp('src/world/openWorldShrines.js');
@@ -5136,79 +5151,23 @@ SCENARIOS.goty = async () => {
   const { GlyphParticles } = await imp('src/render/particles.js');
 
   // 1. SaveStore v1 keys + exportSave / importSave round-trip
-  for (const k of ['openworld', 'remembrances', 'talismans', 'mastery', 'oaths', 'codex']) {
+  for (const k of ['records', 'unlocks', 'cosmetics', 'bindings', 'settings', 'progression', 'openworld']) {
     assert(typeof SAVE_KEYS[k] === 'string' && SAVE_KEYS[k].startsWith('gcd.'), `SaveStore v1 key registered: ${k} -> ${SAVE_KEYS[k]}`);
   }
-  const rem = new Remembrances(mem);
-  const tal = new Talismans(mem);
-  const mst = new Mastery(mem);
-  const oaths = new CursedOaths(mem);
-  const codex = new BestiaryCodex(mem);
   const prog = new Progression(mem);
   const ev = new Events();
-  rem.events = tal.events = mst.events = oaths.events = codex.events = prog.events = ev;
-
-  const r1 = rem.obtain('cinderwood');
-  const r2 = rem.obtain('ashfall');
-  assert(r1.ok && r2.ok && rem.entry('cinderwood').held === 1 && rem.entry('ash').held === 1,
-    'Remembrances.obtain normalizes ashfall -> ash and stores held counts');
-  const prevSp = prog.state.skillPoints, prevEchoes = prog.state.echoes;
-  const con = rem.consume('ash', prog);
-  assert(con.ok && prog.state.skillPoints > prevSp && prog.state.echoes > prevEchoes && rem.entry('ash').held === 0,
-    'Remembrances.consume grants Campaign Echoes & Skill Point and decrements held count');
-  const trx0 = rem.transmute('cinderwood', 0, tal);
-  assert(trx0.ok && tal.hasTalisman('cinderHeart') && rem.isTransmuted('cinderwood', 0),
-    'Remembrances.transmute unlocks Heart of the Wyrm Talisman permanently');
-  tal.unlockSeal('cinderOathSeal');
-  const eqT = tal.equipTalisman(0, 'cinderHeart', 2);
-  const eqS = tal.equipSeal('cinderOathSeal');
-  const td = tal.derived(2);
-  assert(eqT === true && eqS === true && td.talismanMods.heavyMult > 1 && td.sealMods?.id === 'cinderOathSeal',
-    'Talismans equips unlocked Talisman + Sacred Seal within slot cap');
-
-  let masteryEvents = 0;
-  ev.on('player:masteryUp', () => masteryEvents++);
-  mst.recordCombat('katana_v1', 250, 'parry');
-  mst.recordSkillUse('crimsonHorizon', 120);
-  const mstD = mst.derived('katana_v1', 'crimsonHorizon', null);
-  assert(masteryEvents >= 1 && mst.getWeaponRank('katana_v1') >= 1 && mstD.weaponDmgMult >= 1,
-    `Weapon & Skill Mastery ranks up cleanly on usage (${mst.getWeaponRank('katana_v1')} / ${mst.getSkillRank('crimsonHorizon')})`);
-
-  oaths.toggle('oath_ash', true);
-  oaths.toggle('oath_razor', true);
-  const elig = new Eligibility('');
-  const meta = elig.recordMeta({ oaths });
-  assert(elig.eligible === true && meta.oathHeat > 0 && meta.tags.includes('oath:oath_ash') && meta.tags.includes('oath:oath_razor'),
-    `Cursed Oaths add non-voiding recordMeta heat/tags (heat=${meta.oathHeat}, eligible=${elig.eligible})`);
-
-  codex.recordEncounter('ash');
-  for (let i = 0; i < 4; i++) codex.recordDefense('ash', { parry: true, postureBreak: true });
-  for (let i = 0; i < 3; i++) codex.recordKill('ash', 42.5);
-  const bane = codex.baneBonusFor('ash');
-  assert(bane.dmgMult > 1 && bane.poiseDmgMult > 1, 'Bestiary Codex Tier 3 unlocks Keeper Bane (+DMG / +Poise)');
+  prog.events = ev;
 
   const svA = new SaveStore(mem);
+  svA.saveSettings({ quality: 1, muted: false });
   const exported = svA.exportSave();
   const memB = store();
   const svB = new SaveStore(memB);
   const impRes = svB.importSave(exported);
-  assert(impRes?.ok !== false && memB.getItem(SAVE_KEYS.remembrances)?.includes('cinderHeart') !== undefined && !!memB.getItem(SAVE_KEYS.oaths) && !!memB.getItem(SAVE_KEYS.codex),
-    'SaveStore exportSave / importSave preserves all buildcraft v1 stores');
+  assert(impRes?.ok !== false && !!memB.getItem(SAVE_KEYS.settings),
+    'SaveStore exportSave / importSave preserves v1 stores cleanly');
 
-  // 2. BuildModifiers hard clamps & armor resonance
-  const clamped = computeBuildModifiers({
-    armorResonance: { guardCostDelta: -1.5, iframeBonus: 0.9 },
-    talismanMods: { parryWindowMult: 4.0, dmgMult: 9.0, guardCostDelta: -1.0, iframeBonus: 0.8 },
-    sealMods: { parryWindowMult: 2.0 },
-    oathMod: { flaskCapMult: 0.05, enemyHpMult: 9.0 },
-    stanceMod: { parryWindowMult: 2.0 },
-  });
-  assert(clamped.parryWindowMult <= 1.45 && clamped.iframeBonus <= 0.14 && clamped.guardCostMult >= 0.45 && clamped.dmgMult <= 2.1 && clamped.flaskCapMult >= 0.4 && clamped.enemyHpMult <= 2.5,
-    'computeBuildModifiers enforces strict balance ceiling clamps across stacking multipliers');
-  const matchRes = armorResonanceFromLoadout({ head: 'samuraiV1.head', chest: 'samuraiV1.chest', arms: 'samuraiV1.arms', legs: 'samuraiV1.legs' }, 'iron');
-  assert(Boolean(matchRes.label), `armorResonanceFromLoadout detects matching armor/coating resonance (${matchRes.label})`);
-
-  // 3. Boss Rush Isolation vs Open World Buildcraft & Blade Stances
+  // 2. Boss Rush Isolation vs Open World Progression
   const mkPlayerGame = (isRush, isOw) => {
     const U = createSharedUniforms();
     const gEv = new Events();
@@ -5226,37 +5185,21 @@ SCENARIOS.goty = async () => {
       cameraRig: new CameraRig(new THREE.PerspectiveCamera()), U, events: gEv, input: inp,
       lights: new LightPool(U), fx: { alpha: new GlyphParticles(U, { max: 32, additive: false }), add: new GlyphParticles(U, { max: 32, additive: true }) },
       world: { colliders: new Colliders(), resolve() {}, bonfire: { x: 0, z: 0 } },
-      progression: prog, remembrances: rem, talismans: tal, mastery: mst, oaths, codex,
+      progression: prog,
       settings: { quality: 'cinema' }, time: 0, realTime: 0, dragon: null,
     };
   };
   const rushGame = mkPlayerGame(true, false);
   const rushPlayer = new Player(rushGame);
-  const defMod = createDefaultBuildModifiers();
-  assert(!rushPlayer.isBuildcraftAllowed() && rushPlayer.buildMod.dmgMult === defMod.dmgMult && rushPlayer.buildMod.parryWindowMult === defMod.parryWindowMult && rushPlayer.buildMod.iframeBonus === 0,
-    'Boss Rush isolates Player from Talismans, Mastery, Oaths, and BuildModifiers (all neutral 1.0x / 0)');
+  assert(!rushPlayer.isBuildcraftAllowed() && rushPlayer.progressionDmgMult === 1,
+    'Boss Rush isolates Player progression multipliers strictly to neutral 1.0x');
 
   const owTestGame = mkPlayerGame(false, true);
   const owTestPlayer = new Player(owTestGame);
-  let stanceChanges = 0;
-  owTestGame.events.on('player:stanceChange', () => stanceChanges++);
-  const stCtrl = owTestPlayer.stances ?? new BladeStanceController(owTestPlayer);
-  const beforeSt = stCtrl.current.id;
-  const parryBefore = owTestPlayer.buildMod.parryWindowMult;
-  stCtrl.cycle(1); // still_ash -> pale_moon
-  assert(owTestPlayer.isBuildcraftAllowed()
-    && owTestPlayer.buildMod.parryWindowMult > parryBefore
-    && owTestPlayer.buildMod.counterWindowAdd >= 0.20
-    && owTestPlayer.buildMod.spiritGainMult > 1
-    && stCtrl.current.id === 'pale_moon'
-    && stanceChanges >= 1,
-    `Open World enables BuildModifiers & cycles Blade Stance (${beforeSt} -> ${stCtrl.current.id})`);
-  stCtrl.cooldown = 0;
-  stCtrl.cycle(1); // pale_moon -> crimson_rift
-  assert(stCtrl.current.id === 'crimson_rift' && owTestPlayer.buildMod.heavyMult > 1,
-    `Cycling again activates Crimson Rift heavy posture (${stCtrl.current.id}, heavyMult=${owTestPlayer.buildMod.heavyMult.toFixed(2)})`);
+  assert(owTestPlayer.isBuildcraftAllowed(),
+    'Open World enables Conqueror Ledger buildcraft & progression cleanly');
 
-  // 4. Open World Bounties, Memory Echoes, Shrines & Biome Weather (zero Math.random leaks)
+  // 3. Open World Bounties, Memory Echoes, Shrines & Biome Weather (zero Math.random leaks)
   const mrSaved = Math.random;
   let mrLeaks = 0;
   Math.random = () => { mrLeaks++; return 0.5; };
@@ -5283,15 +5226,16 @@ SCENARIOS.goty = async () => {
   }
   assert(mrLeaks === 0, `Living Open World subsystems draw zero shared Math.random calls (${mrLeaks})`);
 
-  // 5. UI & Cross-Input Parity: PauseMenu, SettingsPanel, BonfirePanel, GamepadControls, Bindings, Hud
+  // 4. UI & Cross-Input Parity: PauseMenu, SettingsPanel, BonfirePanel, GamepadControls, Bindings, Hud
   const pauseUi = new PauseMenu({ events: new Events(), audio: {}, touch: {}, flow: {}, hud: {} }, el('div'), null, null);
   assert(pauseUi.buttons[1] === pauseUi.btnQuality
     && pauseUi.buttons.includes(pauseUi.btnRealms)
-    && pauseUi.buttons.includes(pauseUi.btnTalismans)
-    && pauseUi.buttons.includes(pauseUi.btnCodex)
-    && pauseUi.buttons.includes(pauseUi.btnOaths)
+    && pauseUi.buttons.includes(pauseUi.btnWorldMap)
+    && !pauseUi.btnTalismans
+    && !pauseUi.btnCodex
+    && !pauseUi.btnOaths
     && pauseUi.buttons.at(-1) === pauseUi.btnQuit,
-    'PauseMenu preserves buttons[1]===btnQuality, btnQuit last, and includes Talismans/Codex/Oaths cards');
+    'PauseMenu preserves buttons[1]===btnQuality, btnQuit last, keeps World Map [M], and drops Talismans/Codex/Oaths');
 
   const prefs = new Prefs(mem);
   const spUi = new SettingsPanel({ audio: {}, save: svA, prefs, touch: { active: false }, hud: {}, flow: {} }, el('div'));
@@ -5303,21 +5247,141 @@ SCENARIOS.goty = async () => {
   assert(!!bfUi.root && typeof bfUi.open === 'function', 'BonfirePanel constructs and supports unlockedBonfires cleanly');
 
   const bnd = new Bindings(null);
-  assert(bnd.codes('bladeStance')?.includes('KeyB') && keyLabel('Mouse3') === 'M4' && keyLabel('Mouse4') === 'M5',
-    'Bindings register bladeStance [KeyB] and extended side mouse buttons Mouse3/Mouse4 (M4/M5)');
+  assert(bnd.codes('worldMap')?.join() === 'KeyM'
+    && bnd.codes('spellCycle')?.join() === 'KeyB'
+    && bnd.codes('mute')?.join() === 'KeyN'
+    && bnd.codes('technique')?.join() === 'KeyV'
+    && bnd.hasKbCode('KeyM') === true
+    && bnd.hasKbCode('KeyG') === false
+    && keyLabel('Mouse3') === 'M4' && keyLabel('Mouse4') === 'M5',
+    'Bindings assign M->worldMap, B->spellCycle, N->mute, V->technique cleanly without conflicts');
 
-  const padHud = { codexUi: { on: true, close() { this.on = false; } }, talismansUi: { on: false }, oathsUi: { on: false } };
+  const padHud = { charUi: { on: true, close() { this.on = false; } }, worldMapUi: { on: false } };
   const gp = new GamepadControls({ hud: padHud, input: owTestGame.input, state: 'explore' });
-  assert(!!gp, 'GamepadControls constructs with GOTY modal capture awareness');
+  assert(gp._activeModal() === padHud.charUi, 'GamepadControls resolves active modal cleanly');
 
   const gotyHud = new Hud({ ...owTestGame, player: owTestPlayer, records: new Records(mem), prefs, save: svA, state: 'explore' }, null);
   gotyHud.setLockOnRing(true);
   gotyHud.setCinemaHud(true);
   gotyHud._updatePlayer(0.016);
-  assert(!!gotyHud.codexUi && !!gotyHud.talismansUi && !!gotyHud.oathsUi && !!gotyHud.stanceBadge
-    && gotyHud.stanceBadge.textContent.includes('RIFT')
+  assert(!gotyHud.codexUi && !gotyHud.talismansUi && !gotyHud.oathsUi && !gotyHud.stanceBadge
     && gotyHud.root.classList.contains('lock-ring-on') && gotyHud.root.classList.contains('cinema-hud'),
-    'Hud mounts codexUi, talismansUi, oathsUi, live stanceBadge (CRIMSON RIFT) and toggles lock-ring-on / cinema-hud cleanly');
+    'Hud removes Codex/Talismans/Oaths/Stance UI while preserving lock-ring-on and cinema-hud toggles cleanly');
+
+  // 6. Gothic 11th Hour Clock, Live ASCII Minimap, Docked Quests [Y], World-Time Save/Load & Testing Controls
+  const { GothicClock, ROMAN_HOUR_NUMERALS, computeGothicClockAngles } = await imp('src/ui/gothicClock.js');
+  const { TestingDirector } = await imp('src/levels/testingDirector.js');
+  const { TestingPanel } = await imp('src/ui/testingPanel.js');
+  const { Minimap } = await imp('src/ui/minimap.js');
+  const { OpenWorldDirector } = await imp('src/levels/openWorldDirector.js');
+  const { OPEN_REGIONS } = await imp('src/world/openWorldLayout.js');
+
+  const aDawn = computeGothicClockAngles(6.0);
+  const aNoon = computeGothicClockAngles(12.0);
+  const a11 = computeGothicClockAngles(23.25);
+  assert(
+    ROMAN_HOUR_NUMERALS.length === 12
+      && ROMAN_HOUR_NUMERALS[0] === 'XII' && ROMAN_HOUR_NUMERALS[11] === 'XI'
+      && Math.abs(aDawn.hourDeg - 180) < 0.01 && Math.abs(aDawn.minuteDeg - 0) < 0.01
+      && Math.abs(aNoon.hourDeg - 0) < 0.01
+      && Math.abs(a11.hourDeg - 337.5) < 0.01 && Math.abs(a11.minuteDeg - 90) < 0.01
+      && a11.isEleventhHour === true,
+    'computeGothicClockAngles maps I-XII and 11th Hour (23:15 -> 337.5 deg / 90 deg) cleanly without OS clock',
+  );
+
+  // Clock hides cleanly in Boss Rush and syncs strictly to in-game weather.hour in Testing & Open World
+  const rushMini = new Minimap(rushGame, el('div'));
+  rushMini.update(0.1);
+  assert(!rushMini.root.classList.contains('ab-panel') && !rushMini.clock.root.classList.contains('on'),
+    'Boss Rush keeps .ab-map panel-free and hides world clock/minimap radar cleanly');
+
+  const tWeatherGame = {
+    THREE, CONFIG,
+    state: 'explore',
+    level: { id: 'testing', isTesting: true, name: 'Testing Grounds' },
+    scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), U: createSharedUniforms(),
+    events: new Events(), input: owTestGame.input,
+    player: { position: new THREE.Vector3(0, 0, 18), yaw: 0.25, loadout: { weapon: 'wanderer.sword' } },
+    world: { resolve() {}, groundHeightAt: () => 0, forest: { wind: { setOverride() {} } } },
+    touch: { active: false }, coop: { players: [1] }, settings: { showFps: false },
+  };
+  const tDir = new TestingDirector(tWeatherGame);
+  tWeatherGame.dragon = tDir;
+  tDir.setWorldTime('11th', { enableSky: true });
+  tDir.setClockSpeed(4);
+  const tPanel = new TestingPanel(tWeatherGame, el('div'));
+  tPanel.open();
+  tPanel.refresh();
+  const testMini = new Minimap(tWeatherGame, el('div'));
+  testMini.update(0.1);
+  assert(
+    testMini.clock.root.classList.contains('on')
+      && testMini.clock.root.dataset.eleventh === '1'
+      && Math.abs(Number(testMini.clock.root.dataset.hourDeg) - 330) < 1
+      && tPanel.clockReadout?.textContent?.includes('23:00')
+      && testMini.coordEl.textContent.includes('X: 0')
+      && testMini.playersEl.textContent.includes('Players: 1')
+      && testMini.questsEl.classList.contains('on')
+      && testMini.questsBody.textContent.includes('Sandbox Proving Grounds'),
+    'TestingDirector & TestingPanel sync Gothic Clock (23:00 11th Hour), ASCII Minimap coords/players, and Quests [Y]',
+  );
+
+  // Toggle Quests [Y] & verify Mobile Landscape phone auto-collapse behavior
+  const collapsedAfterClick = !testMini.toggleQuests();
+  assert(collapsedAfterClick === true && testMini.questsEl.classList.contains('collapsed'),
+    'Minimap.toggleQuests collapses & expands QUESTS [Y] body cleanly');
+  const prevW = globalThis.innerWidth, prevH = globalThis.innerHeight;
+  globalThis.innerWidth = 760; globalThis.innerHeight = 390;
+  const mobileMini = new Minimap({ ...tWeatherGame, touch: { active: true } }, el('div'));
+  mobileMini.update(0.1);
+  assert(mobileMini.questsEl.classList.contains('collapsed') && mobileMini.clock.root.classList.contains('on'),
+    'Mobile Landscape auto-collapses QUESTS [Y] into a compact tap chip beside the compact Clock + Minimap');
+  globalThis.innerWidth = prevW; globalThis.innerHeight = prevH;
+
+  // Save/load time persistence + Campfire sleep presets in Open World
+  const owSaveMem = store();
+  const owW = new OpenWorldWeatherController();
+  const owClockGame = {
+    ...owTestGame,
+    state: 'explore',
+    U: createSharedUniforms(),
+    world: {
+      resolve() {}, groundHeightAt: () => 0,
+      forest: {
+        openWorld: {
+          weather: owW,
+          update(dt, g) { const sky = owW.update(dt, g); if (g?.U?.uMoonColor) g.U.uMoonColor.value.setRGB(...sky.moonColor); },
+        },
+      },
+    },
+    audio: { playUiTick() {}, setMusicLevelOverride() {}, setWeatherIntensity() {} },
+    hud: { banner() {}, logPanel: { add() {} } },
+  };
+  const owClockDir = new OpenWorldDirector(owClockGame, { storage: owSaveMem });
+  owClockGame.dragon = owClockDir;
+  owClockDir.setWorldTime('dawn');
+  const duskPanel = new BonfirePanel(owClockGame, el('div'));
+  duskPanel.open(OPEN_REGIONS[1]);
+  duskPanel._passTime('dusk'); // 18:30 Saved immediately!
+  const owMini = new Minimap(owClockGame, el('div'));
+  owMini.update(0.1);
+  assert(
+    Math.abs(owW.hour - 18.5) < 0.01
+      && owMini.clock.root.dataset.clockPhase === 'DUSK'
+      && owMini.questsBody.textContent.includes('Eleven Keepers')
+      && owMini.mapBtn.textContent.includes('[M]') && !owMini.mapBtn.textContent.includes('M / N'),
+    'Campfire Rest updates Open World time to DUSK (18:30), refreshes lighting, Gothic Clock & QUESTS [Y]',
+  );
+
+  // Reload OpenWorldDirector from saved localStorage and verify saved DUSK time restores seamlessly
+  const owW2 = new OpenWorldWeatherController(); // starts at 22.8 by default
+  const owClockDir2 = new OpenWorldDirector({ ...owClockGame, world: { ...owClockGame.world, forest: { openWorld: { weather: owW2, update() {} } } } }, { storage: owSaveMem });
+  assert(Math.abs((owClockDir2.weather?.hour ?? 0) - 18.5) < 0.05,
+    `Reloading OpenWorldDirector restores persisted world clock hour (${owClockDir2.weather?.hour?.toFixed(2)} === 18.50) across reloads & region travel`);
+  testMini.dispose();
+  mobileMini.dispose();
+  owMini.dispose();
+  tPanel.dispose();
 
   globalThis.localStorage = prevStorage;
 };

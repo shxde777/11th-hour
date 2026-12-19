@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clamp, wrapAngle } from '../../../core/math.js';
 import { TELL, TELL_STYLE, POSTURE } from '../../../combat/rules.js';
-import { buildSkeletonModel, SKELETON_SCALE } from './skeletonModel.js';
+import { buildSkeletonModel, SKELETON_SCALE, SKEL_DIM } from './skeletonModel.js';
 
 // Weak Skeleton Mob (`skirmisher` | `warrior` Shieldbearer):
 // Designed as a readable, shatterable enemy for combat, weapon, skill, and ability testing in the
@@ -43,13 +43,37 @@ const POISON_GLYPHS = ['·', '~', '*', '+'];
 const BONE_SHARDS = ['|', '/', '\\', '*', '+'];
 const fin = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
+const ease = t => t * t * (3 - 2 * t);
+const STRIDE = 1.48;
+
+// The leg sections have equal length. Solve toward a planted heel through
+// stance, then lift and pass. The trailing foot barely clears the dirt.
+function stepLeg(leg, phase, side, weight, height, broken) {
+  if (broken) {
+    leg.thigh.rotation.set(side < 0 ? -0.9 : -0.6, 0, 0);
+    leg.shin.rotation.set(side < 0 ? 1.5 : 1.1, 0, 0);
+    leg.foot.rotation.x = 0;
+    return;
+  }
+  const pass = phase > 0.5;
+  const u = pass ? phase * 2 - 1 : phase * 2;
+  const lift = pass ? Math.sin(Math.PI * u) * weight : 0;
+  const z = (pass ? ease(u) - 0.5 : 0.5 - u) * STRIDE * 0.5 * weight + side * 0.073 * (1 - weight);
+  const down = height - 0.058 - lift * (side < 0 ? 0.135 : 0.068);
+  const bend = Math.acos(clamp(Math.hypot(z, down) / (2 * SKEL_DIM.thigh), 0.01, 0.999));
+  const pitch = -Math.atan2(z, down);
+  leg.thigh.rotation.set(pitch - bend, 0, 0);
+  leg.shin.rotation.set(2 * bend, 0, 0);
+  leg.foot.rotation.set(-pitch - bend + lift * 0.19, side * 0.13, 0);
+}
+
 export class SkeletonMob {
   constructor(game, opts = {}) {
     this.game = game;
     this.variant = SKELETON_VARIANTS[opts.variant] ? opts.variant : 'skirmisher';
     const V = SKELETON_VARIANTS[this.variant];
     this.V = V;
-    this.level = clamp(Math.round(fin(opts.level, 1)), 1, 50);
+    this.level = clamp(Math.round(fin(opts.level, 1)), 1, 100);
     const hpMult = 1 + (this.level - 1) * 0.14;
     const postMult = 1 + (this.level - 1) * 0.08;
     this.dmgScale = 1 + (this.level - 1) * 0.06;
@@ -78,6 +102,9 @@ export class SkeletonMob {
     this.warnTell = TELL.NORMAL;
     this.jolt = 0;
     this._seed = (opts.seed ?? 0x4518a231) >>> 0;
+    this._stride = (this._seed % 1021) / 1021;
+    this._motionOffset = this._stride * 2 * Math.PI;
+    this._walking = 0;
     this.yaw = fin(opts.yaw, 0);
     this._act = null;
     this._cooldown = 1.1;
@@ -104,6 +131,7 @@ export class SkeletonMob {
     ];
     this.bodyCircles = [{ x: this.position.x, z: this.position.z, r: this.radius }];
     this._syncSpheres();
+    this._animate();
   }
 
   _rnd() {
@@ -317,7 +345,8 @@ export class SkeletonMob {
         this._enterMode('dead');
         this.object3d.visible = false;
       }
-      this._animate(dt);
+      this._animate();
+      this._syncMaterials();
       return;
     }
     if (this.mode === 'dead') return;
@@ -335,7 +364,16 @@ export class SkeletonMob {
       else this.posture = Math.max(0, this.posture - 10 * dt);
     }
 
+    const x = this.position.x, z = this.position.z;
     this._stepAi(dt);
+    // Use resolved travel, including reverse steps by the mage. Neither a
+    // blocked chase nor a lunge should keep cycling the legs on the spot.
+    const travel = this.mode === 'chase'
+      ? (this.position.x - x) * Math.sin(this.yaw) + (this.position.z - z) * Math.cos(this.yaw) : 0;
+    this._stride += travel / (STRIDE * this.V.scale);
+    this._stride -= Math.floor(this._stride);
+    const pace = clamp(Math.abs(travel) / (this.V.speed * dt), 0, 1);
+    this._walking += (pace - this._walking) * (1 - Math.exp(-17 * dt));
     const gyTarget = this.game?.world?.groundHeightAt?.(this.position.x, this.position.z, this.position.y ?? 0) ?? 0;
     const prevY = Number.isFinite(this.position.y) ? this.position.y : 0;
     this.position.y = Number.isFinite(gyTarget) ? prevY + (gyTarget - prevY) * Math.min(1, dt * 16) : 0;
@@ -531,62 +569,55 @@ export class SkeletonMob {
   }
 
   _animate() {
-    const r = this.rig, t = this.time;
-    const j = this.jolt;
-    const walk = this.mode === 'chase' ? Math.sin(t * 7.5) : 0;
-    const idleBob = Math.sin(t * 2.4) * 0.025;
-    // Gaunt hunched posture + death collapse
-    const deadDrop = this.mode === 'dying' ? clamp(this.stateT / 0.5, 0, 1) : 0;
-    const crouch = this.mode === 'broken' ? 0.34 : deadDrop * 0.85;
-    r.body.position.y = 0.94 - crouch + Math.abs(walk) * 0.03 + idleBob;
-    r.body.rotation.set(deadDrop * 1.35 + (this.mode === 'broken' ? 0.35 : 0), 0, deadDrop * 0.25 + walk * 0.05);
+    const r = this.rig, j = this.jolt, w = this._walking;
+    const t = this.time + this._motionOffset;
+    const phase = 2 * Math.PI * this._stride;
+    const swing = Math.cos(phase) * w, sway = Math.sin(phase) * w;
+    const breath = Math.sin(t * 1.85);
+    const broken = this.mode === 'broken';
+    const drop = this.mode === 'dying' ? ease(clamp(this.stateT / 0.5, 0, 1)) : 0;
+    const height = 0.875 - w * (0.027 + 0.021 * Math.cos(2 * phase)) - 0.009 * sway;
+    r.body.position.set(-sway * 0.031, height - (broken ? 0.34 : drop * 0.79), 0);
+    r.body.rotation.set(drop * 1.35 + (broken ? 0.35 : 0), 0, drop * 0.25);
+    stepLeg(r.legs.R, this._stride, -1, w, height, broken);
+    stepLeg(r.legs.L, (this._stride + 0.5) % 1, 1, w, height, broken);
 
-    r.spine.rotation.set(0.16 - j * 0.28 + Math.sin(t * 14) * j * 0.06, 0, 0);
-    r.chest.rotation.set(0.08 - j * 0.18, 0, 0);
-    r.head.rotation.set(-0.12 - j * 0.35, Math.sin(t * 1.7) * 0.09, Math.cos(t * 3.1) * 0.05);
-
-    // Legs walk cycle vs kneeling stagger
-    if (this.mode === 'broken') {
-      r.legs.R.thigh.rotation.set(-0.9, 0, 0);
-      r.legs.R.shin.rotation.set(1.5, 0, 0);
-      r.legs.L.thigh.rotation.set(-0.6, 0, 0);
-      r.legs.L.shin.rotation.set(1.1, 0, 0);
-    } else {
-      r.legs.R.thigh.rotation.set(walk * 0.42, 0, 0);
-      r.legs.R.shin.rotation.set(Math.max(0, -walk * 0.55) + 0.12, 0, 0);
-      r.legs.L.thigh.rotation.set(-walk * 0.42, 0, 0);
-      r.legs.L.shin.rotation.set(Math.max(0, walk * 0.55) + 0.12, 0, 0);
+    // Windup, contact and follow-through share endpoints. Pose the cut at
+    // 35% of the active window, when the combat simulation checks the hit.
+    let load = 0, cut = 0, follow = 0;
+    const move = this._act?.move;
+    if (move && this.mode === 'windup') {
+      load = ease(clamp(this.stateT / (move.windup * 0.86), 0, 1));
+    } else if (move && this.mode === 'active') {
+      const u = clamp(this.stateT / move.active, 0, 1);
+      load = 1 - ease(Math.min(1, u / 0.35));
+      follow = ease(Math.max(0, (u - 0.35) / 0.65));
+      cut = 1 - load - follow;
+    } else if (move && this.mode === 'recover') {
+      follow = 1 - ease(clamp(this.stateT / move.recover, 0, 1));
     }
+    const slash = move?.pose === 'slash', thrust = move?.pose === 'lunge' || move?.pose === 'cast';
+    const rest = 1 - load - cut - follow;
+    const twist = (slash ? -0.67 : -0.27) * load + 0.16 * cut + (slash ? 0.54 : 0.25) * follow;
+    const lurch = 0.12 * cut + 0.08 * follow - 0.09 * load;
+    r.spine.rotation.set(0.18 + 0.084 * w + lurch - j * 0.28, 0.12 * swing, 0.055 + 0.058 * sway);
+    r.chest.rotation.set(0.14 + 0.027 * breath - j * 0.18, twist + 0.09 * swing, -0.11 + 0.05 * swing);
+    r.head.rotation.set(-0.43 - 0.08 * w - j * 0.27 + 0.04 * Math.sin(t * 2.3) - 0.055 * sway,
+      -twist * 0.76 - swing * 0.16 + Math.sin(t * 1.3) * 0.11, 0.13 + 0.04 * breath);
+    r.jaw.rotation.x = 0.085 + 0.055 * breath + 0.08 * Math.abs(sway) + 0.24 * cut + j * 0.18;
+    r.cloth.rotation.set(0.045 * sway, -0.14 * swing - twist * 0.22, 0.12 * Math.sin(phase - 0.7) * w);
 
-    // Sword arm attack pose vs gaunt idle/walk
-    let rAx = -0.35 - walk * 0.28, rAz = -0.18, rAy = 0, rFx = -0.42;
-    let lAx = -0.25 + walk * 0.26, lAz = 0.22, lFx = -0.45;
-    if (this.V.hasShield) { lAx = -0.78; lAz = 0.38; lFx = -0.75; }
-
-    if ((this.mode === 'windup' || this.mode === 'active' || this.mode === 'recover') && this._act) {
-      const m = this._act.move;
-      const u = this.mode === 'windup' ? clamp(this.stateT / m.windup, 0, 1)
-        : this.mode === 'active' ? clamp(this.stateT / m.active, 0, 1)
-        : clamp(1 - this.stateT / m.recover, 0, 1);
-      if (this.mode === 'windup') {
-        if (m.pose === 'slash') { rAx = -0.8 * u; rAy = -1.2 * u; rAz = -0.7 * u; rFx = -0.5; }
-        else if (m.pose === 'lunge') { rAx = -0.2; rAy = 0.25 * u; rAz = -0.25; rFx = -1.1 * u; }
-        else { rAx = -2.2 * u; rAz = -0.35 * u; rFx = -0.55 * u; }
-      } else if (this.mode === 'active') {
-        if (m.pose === 'slash') { rAx = -0.8; rAy = -1.2 + 2.4 * u; rAz = -0.2; rFx = -0.2; }
-        else if (m.pose === 'lunge') { rAx = -1.35 * u; rFx = -0.1; }
-        else { rAx = -2.2 + 2.6 * u; rAz = -0.15; rFx = -0.2; }
-      } else {
-        rAx = 0.3 * u - 0.35 * (1 - u);
-      }
-    } else if (this.mode === 'stagger' || this.mode === 'broken') {
-      rAx = 0.25; rAz = -0.45; rFx = -0.3;
-    }
-
-    r.arms.R.upper.rotation.set(rAx, rAy, rAz);
-    r.arms.R.fore.rotation.set(rFx, 0, 0);
-    r.arms.L.upper.rotation.set(lAx, 0, lAz);
-    r.arms.L.fore.rotation.set(lFx, 0, 0);
+    const recoil = this.mode === 'stagger' || broken;
+    const shoulder = (-0.43 + 0.39 * swing) * rest + (slash ? -0.98 : thrust ? -0.63 : -2.45) * load
+      - 1.5 * cut - (slash ? 1.05 : thrust ? 1.42 : 0.57) * follow;
+    const elbow = -0.49 * rest - (thrust ? 1.3 : 0.67) * load - 0.23 * cut - 0.31 * follow;
+    const reach = slash ? -0.66 * load + 0.72 * follow : 0;
+    r.arms.R.upper.rotation.set(recoil ? 0.18 : shoulder, reach, -0.25 - 0.27 * load + 0.13 * cut, 'YXZ');
+    r.arms.R.fore.rotation.set(recoil ? -0.3 : elbow, 0, 0);
+    r.arms.L.upper.rotation.set(this.V.hasShield ? -1.02 : -0.55 - 0.44 * swing + 0.24 * cut,
+      0, 0.28 + 0.18 * load);
+    r.arms.L.fore.rotation.set(this.V.hasShield ? -0.75 : -0.33 - 0.18 * sway, 0, 0);
+    r.weapon.rotation.x = (this.V.ranged ? -0.49 : 0.97) * rest + 1.17 * load + 1.29 * cut + 1.16 * follow;
   }
 
   _syncMaterials() {

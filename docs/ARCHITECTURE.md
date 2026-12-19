@@ -6476,12 +6476,10 @@ Player → hud/audio/fx/flow:
   `player:subweapon {id, name, sigil, phase, uses, maxUses, guardRestore}`,
   `player:exp {gained, exp, next, level, source}` (EXP awarded from mob/boss kills or sandbox),
   `player:levelUp {level, levelsGained, statPoints, skillPoints}` (level threshold crossed; grants +1 Stat Point and +1 Skill Point),
-  `player:skillPoints {gained, skillPoints, source}` (skill points granted outside level-up, e.g. Remembrance consumption),
+  `player:skillPoints {gained, skillPoints, source}` (skill points granted outside level-up),
   `player:echoes {gained, echoes, source}` (Echoes resonance currency awarded or spent at Forge/Merchant),
   `player:weaponUpgrade {weaponLevel, spent, echoes}` (Blacksmith weapon forging upgrade +1..+10),
   `player:unlock {id, kind}` (milestone / unlock chime trigger in audio.js),
-  `player:stanceChange {id, name, short, desc, idx}` (Blade Stance cycled [B] between Still Ash, Pale Moon, Crimson Rift; `bladeStances.js` → `hud.js`),
-  `player:masteryUp {weaponId, family, weaponRank, familyRank, skillId, skillRank, kind}` (Weapon or Technique Mastery rank up in `mastery.js` → `hud.js`),
   `player:mount {mounted}` (Spectral Warhorse summon/dismount toggle `[G]`),
   `player:mountUnlock {mountUnlocked}` (Warhorse bridle unlocked by completing Fallen Knight quest),
   `player:mountHurt {damage, hp, maxHp}` (mounted damage applied to Warhorse health),
@@ -6628,12 +6626,8 @@ Dragon (any attacker; the BOSS SLOT: the wyrm or the level's boss, e.g. the Ash 
   = the hand sign, escape = the hero dodged through the closing wall, caught = he is held, void = the scene is
   the void, break = his death broke it). His set's scenes emit `world:scene` as the Hall's do.
 - Co-op / Sanctuary audio hooks: `coop:updated {roomId, connected, peerCount}` (`coopClient.js` -> `hud.js`), `world:bell {x, z, power}` and `dragon:bell {power}` (`audio.js` cathedral bell chimes), `dragon:voidFx {kind, name, x, z}` (`audio.js` void grip / dark star / void thunder cues).
-- Buildcraft, Codex & Living World relics:
-  `remembrance:obtained {id, isFirst, held, def}` (`remembrances.js`),
-  `relic:chime {kind, id, label, x, z}` (`remembrances.js`, `openWorldDirector.js`, `openWorldBounties.js`, `openWorldShrines.js`, `memoryEchoes.js` -> `audio.js`, `hud.js`),
-  `relic:equipped {action, slot, id, sealId}` (`talismans.js`),
-  `oath:changed {active, heat}` (`oaths.js`),
-  `codex:unlocked {id, tier, kills, kind}` (`codex.js` -> `hud.js`),
+- Living World relics & events:
+  `relic:chime {kind, id, label, x, z}` (`openWorldDirector.js`, `openWorldBounties.js`, `openWorldShrines.js`, `memoryEchoes.js` -> `audio.js`, `hud.js`),
   `world:event {id, name, sub, variant, kind}` (`openWorldWeather.js`, `openWorldBounties.js`, `openWorldShrines.js` -> `audio.js`, `hud.js`).
 Flow → hud/audio:
 - `state {from, to}`, `bonfire:rest`, `game:retry`, `game:victory`, `area {name}`, `subtitle {text, speaker, dur}`,
@@ -6659,6 +6653,11 @@ World → audio (destruction, ADR-107; see "Destruction" above):
   from x, z; audio a falling run of ticks)
 - A piece a boss felled emits combat:tell / combat:flash with source 'world', attack 'fallingDebris', tell 'red'
   and hazard: true (be out from under it; audio plays the hazard cue)
+
+## HUD Clock, Minimap, Keybinds & Armory Gating
+- `GothicClock` (`src/ui/gothicClock.js`) docks beside the live ASCII `Minimap` (`src/ui/minimap.js`) and collapsible `QUESTS [Y]` tracker in Open World & `TESTING`, reading world time exclusively from `game.dragon.weather` / `game.world.forest.openWorld.weather`.
+- `Bindings` (`src/core/bindings.js`) maps `worldMap` (`KeyM`), `spellCycle` (`KeyB`), and `mute` (`KeyN`), and exposes `hasKbCode(code)` for modal/hotkey conflict guards.
+- `main.js` passes `{ unlocks, free: !level?.isOpenWorld }` to `Cosmetics` so `FREE_ARMORY` stays progression-locked in Open World campaign while unlocked in `TESTING` (preserving the `FREE_ARMORY = true` preview default on Title/Boss Rush/Cinema and unit tests).
 
 ## Ownership (parallel work)
 Foundation (read-only for module authors unless their brief says otherwise): `src/core/**`,

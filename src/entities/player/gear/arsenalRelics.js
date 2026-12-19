@@ -239,7 +239,7 @@ export const RELIC_WEAPONS = Object.freeze({
     slot: 'weapon',
     name: 'Sleeping Blade',
     category: 'katana',
-    unlockHint: 'Playable Relic · Moonveil Iai Blade',
+    unlockHint: 'Playable Relic · Pale Crescent Sheath Blade',
     summary: 'High Crit & Poise · Transient Moon Wave on Heavy',
     dims: { gripBack: 0.14, guard: 0.055, bladeBase: 0.06, gem: 0.063, tip: 1.18, drawnTip: 1.18, width: 0.036 },
     weapon: {
@@ -263,10 +263,10 @@ export const RELIC_WEAPONS = Object.freeze({
     id: 'arsenal.sacredSeal',
     param: 'seal',
     slot: 'weapon',
-    name: 'Golden Order Seal',
+    name: 'Sovereign Chime Seal',
     category: 'faith',
-    unlockHint: 'Faith Relic · Lightning Spear & Wrath of Gold',
-    summary: 'Casts Lightning Spears · Wrath of Gold Nova on Heavy',
+    unlockHint: 'Faith Relic · Tempest Bolt & Radiant Burst',
+    summary: 'Calls Tempest Bolts · Radiant Burst Nova on Heavy',
     dims: { gripBack: 0.08, guard: 0.06, bladeBase: 0.12, gem: 0.34, tip: 0.56, drawnTip: 0.62, width: 0.05 },
     weapon: {
       category: 'faith',

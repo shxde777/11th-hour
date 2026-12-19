@@ -34,8 +34,8 @@ export const OPENWORLD = Object.freeze({
   text: Object.freeze({
     arrive: [
       'THE ELEVENTH HOUR · SYSTEM RESTORATION COMPLETE · COMPATIBILITY ESTABLISHED.',
-      'Initial Rewards: Wanderer’s Longsword · Minor Healing Flasks · Tarnished Ledger [C].',
-      'Chapter One: Speak to The Fallen Knight NE of Resurrection Wilds, break 3 Skeletons to earn your Spectral Warhorse [G], and check [M / N] World Map to set waypoint markers & travel to The Last Refuge.',
+      'Initial Rewards: Wanderer’s Longsword · Minor Healing Flasks · Conqueror’s Ledger [C].',
+      'Chapter One: Speak to The Fallen Knight NE of Resurrection Wilds, break 3 Skeletons to earn your Spectral Warhorse [G], and check [M] World Map to set waypoint markers & travel to The Last Refuge.',
     ],
     stir: 'The air thickens...',
     victory: 'KEEPER VANQUISHED',

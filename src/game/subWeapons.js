@@ -135,11 +135,11 @@ const LEVEL_ALIAS_TO_SUB = Object.freeze({
   throne: 'starless',
 });
 
-/** Reward tags & metadata for Keepers whose signature bounty is a Remembrance / Talisman / Seal rather than a Swap Sub-Weapon. */
+/** Reward tags for Keepers whose signature bounty is an unlockable Dominion Relic rather than a Swap Sub-Weapon. */
 export const KEEPER_NON_SUB_TAGS = Object.freeze({
-  ring: Object.freeze({ levelId: 'ring', tag: 'ascendantVow', talismanId: 'ascendantStormRing', relicId: 'grand.boltOfGransax' }),
-  foundry: Object.freeze({ levelId: 'foundry', tag: 'glassCovenant', talismanId: 'saintGlassCrucible', sealId: 'foundrySaintSeal' }),
-  interchange: Object.freeze({ levelId: 'interchange', tag: 'chronoOverride', talismanId: 'chronoHaulerGear', sealId: 'interchangeChronoSeal' }),
+  ring: Object.freeze({ levelId: 'ring', tag: 'ascendantVow', relicId: 'grand.skybreakLance' }),
+  foundry: Object.freeze({ levelId: 'foundry', tag: 'glassCovenant' }),
+  interchange: Object.freeze({ levelId: 'interchange', tag: 'chronoOverride' }),
 });
 
 export const getSubWeapon = (id) => (typeof id === 'string' && Object.hasOwn(SUB_WEAPON_BY_ID, id) ? SUB_WEAPON_BY_ID[id] : null);

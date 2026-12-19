@@ -585,7 +585,7 @@ export class GameFlow {
     const inp = g.input;
     if (!inp) return;
     if (inp.pressed('F2')) this.cycleQuality();
-    if (this._act('mute') && !g.level?.isOpenWorld) this.toggleMute();
+    if (this._act('mute')) this.toggleMute();
     if (inp.pressed('F3') && g.settings) this.toggleShowFps();
     if (this._act('help')) g.hud?.toggleHelp?.();
   }
@@ -705,7 +705,7 @@ export class GameFlow {
     const area = this._area();
     if (g.level?.isOpenWorld) {
       g.hud?.banner?.('THE ELEVENTH HOUR · AWAKENED', 'area', {
-        sub: "Wanderer's Longsword · Tarnished Ledger [C] · Chapter I: Echoes of the Fallen",
+        sub: "Wanderer's Longsword · Conqueror's Ledger [C] · Chapter I: Echoes of the Fallen",
       });
     } else {
       g.hud?.banner?.(area.name.toUpperCase(), 'area', { sub: area.sub });
@@ -745,7 +745,7 @@ export class GameFlow {
     const bf = nearBf ?? g.world?.bonfire;
     const near = !!bf && Math.hypot(pos.x - bf.x, pos.z - bf.z) < TUNE.restRadius;
     const npcPrompt = !near && (g.level?.id === 'testing' || g.level?.isOpenWorld) ? g.dragon?.interactPrompt?.(pos) : null;
-    if (g.hud?.npcDialogUi?.on || g.hud?.worldMapUi?.on || g.hud?.bonfireUi?.on || g.hud?.armorStandUi?.on || g.hud?.coopUi?.on || g.hud?.codexUi?.on || g.hud?.talismansUi?.on || g.hud?.oathsUi?.on) {
+    if (g.hud?.npcDialogUi?.on || g.hud?.worldMapUi?.on || g.hud?.bonfireUi?.on || g.hud?.armorStandUi?.on || g.hud?.coopUi?.on) {
       g.hud?.prompt?.(null);
     } else if (near) {
       const bfPrompt = g.level?.isOpenWorld && nearBf?.region

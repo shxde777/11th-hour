@@ -221,41 +221,41 @@ function buildCapeSet(ctx) {
 }
 
 export const ELDEN_ITEMS = [
-  // Carian Knight
-  { id: 'elden.carianHead', slot: 'head', name: 'Carian Knight Helm', set: 'Carian Knight', shadowsFace: true, hair: ['cap'], build: buildCarianHelm },
-  { id: 'elden.carianShoulders', slot: 'shoulders', name: 'Carian Fluted Pauldrons', set: 'Carian Knight', build: (c) => buildDualPauldrons(c, false) },
-  { id: 'elden.carianChest', slot: 'chest', name: 'Carian Royal Cuirass', set: 'Carian Knight', build: (c) => buildPlateChest(c, 'carian') },
-  { id: 'elden.carianArms', slot: 'arms', name: 'Carian Silver Gauntlets', set: 'Carian Knight', build: (c) => buildPlateArms(c, 'carian') },
-  { id: 'elden.carianWaist', slot: 'waist', name: 'Carian Surcoat Tassets', set: 'Carian Knight', build: (c) => panelSkirt(c, ELDEN_SKIRT, { seed: 601 }) },
-  { id: 'elden.carianLegs', slot: 'legs', name: 'Carian Plate Greaves', set: 'Carian Knight', build: (c) => buildPlateLegs(c, 'carian') },
-  { id: 'elden.carianBack', slot: 'back', name: 'Carian Royal Mantle', set: 'Carian Knight', build: buildCapeSet },
+  // Astral Sentinel
+  { id: 'elden.carianHead', slot: 'head', name: 'Astral Sentinel Helm', set: 'Astral Sentinel', shadowsFace: true, hair: ['cap'], build: buildCarianHelm },
+  { id: 'elden.carianShoulders', slot: 'shoulders', name: 'Astral Fluted Pauldrons', set: 'Astral Sentinel', build: (c) => buildDualPauldrons(c, false) },
+  { id: 'elden.carianChest', slot: 'chest', name: 'Astral Enamel Cuirass', set: 'Astral Sentinel', build: (c) => buildPlateChest(c, 'carian') },
+  { id: 'elden.carianArms', slot: 'arms', name: 'Astral Silver Gauntlets', set: 'Astral Sentinel', build: (c) => buildPlateArms(c, 'carian') },
+  { id: 'elden.carianWaist', slot: 'waist', name: 'Astral Surcoat Tassets', set: 'Astral Sentinel', build: (c) => panelSkirt(c, ELDEN_SKIRT, { seed: 601 }) },
+  { id: 'elden.carianLegs', slot: 'legs', name: 'Astral Plate Greaves', set: 'Astral Sentinel', build: (c) => buildPlateLegs(c, 'carian') },
+  { id: 'elden.carianBack', slot: 'back', name: 'Astral Ward Mantle', set: 'Astral Sentinel', build: buildCapeSet },
 
-  // Raging Wolf Nomad
-  { id: 'elden.wolfHead', slot: 'head', name: 'Raging Wolf Helm', set: 'Raging Wolf', shadowsFace: true, hair: ['cap'], build: buildWolfHelm },
-  { id: 'elden.wolfShoulders', slot: 'shoulders', name: 'Raging Wolf Pauldrons', set: 'Raging Wolf', build: (c) => buildDualPauldrons(c, false) },
-  { id: 'elden.wolfChest', slot: 'chest', name: 'Raging Wolf Mail', set: 'Raging Wolf', build: (c) => buildPlateChest(c, 'wolf') },
-  { id: 'elden.wolfArms', slot: 'arms', name: 'Nomad Iron Vambraces', set: 'Raging Wolf', build: (c) => buildPlateArms(c, 'wolf') },
-  { id: 'elden.wolfWaist', slot: 'waist', name: 'Nomad War-Tassets', set: 'Raging Wolf', build: (c) => panelSkirt(c, ELDEN_SKIRT, { seed: 605 }) },
-  { id: 'elden.wolfLegs', slot: 'legs', name: 'Wolf Iron Greaves', set: 'Raging Wolf', build: (c) => buildPlateLegs(c, 'wolf') },
-  { id: 'elden.wolfBack', slot: 'back', name: 'Ragged Wolf Pelt Cape', set: 'Raging Wolf', build: buildCapeSet },
+  // Ashfang Marauder
+  { id: 'elden.wolfHead', slot: 'head', name: 'Ashfang Mane Helm', set: 'Ashfang Marauder', shadowsFace: true, hair: ['cap'], build: buildWolfHelm },
+  { id: 'elden.wolfShoulders', slot: 'shoulders', name: 'Ashfang Pauldrons', set: 'Ashfang Marauder', build: (c) => buildDualPauldrons(c, false) },
+  { id: 'elden.wolfChest', slot: 'chest', name: 'Ashfang Riveted Mail', set: 'Ashfang Marauder', build: (c) => buildPlateChest(c, 'wolf') },
+  { id: 'elden.wolfArms', slot: 'arms', name: 'Ashfang Iron Vambraces', set: 'Ashfang Marauder', build: (c) => buildPlateArms(c, 'wolf') },
+  { id: 'elden.wolfWaist', slot: 'waist', name: 'Ashfang War-Tassets', set: 'Ashfang Marauder', build: (c) => panelSkirt(c, ELDEN_SKIRT, { seed: 605 }) },
+  { id: 'elden.wolfLegs', slot: 'legs', name: 'Ashfang Iron Greaves', set: 'Ashfang Marauder', build: (c) => buildPlateLegs(c, 'wolf') },
+  { id: 'elden.wolfBack', slot: 'back', name: 'Tattered Pelt Cape', set: 'Ashfang Marauder', build: buildCapeSet },
 
-  // Blackflame Confessor
-  { id: 'elden.confHead', slot: 'head', name: 'Confessor Pointed Hood', set: 'Confessor', shadowsFace: true, hair: ['cap'], build: buildConfessorHood },
-  { id: 'elden.confShoulders', slot: 'shoulders', name: 'Confessor Mantlet', set: 'Confessor', build: (c) => buildDualPauldrons(c, false) },
-  { id: 'elden.confChest', slot: 'chest', name: 'Blackflame Coat', set: 'Confessor', build: (c) => buildPlateChest(c, 'confessor') },
-  { id: 'elden.confArms', slot: 'arms', name: 'Confessor Dark Gloves', set: 'Confessor', build: (c) => buildPlateArms(c, 'confessor') },
-  { id: 'elden.confWaist', slot: 'waist', name: 'Censor Battle Sash', set: 'Confessor', build: (c) => panelSkirt(c, ELDEN_SKIRT, { seed: 609 }) },
-  { id: 'elden.confLegs', slot: 'legs', name: 'Confessor Shadow Boots', set: 'Confessor', build: (c) => buildPlateLegs(c, 'confessor') },
-  { id: 'elden.confBack', slot: 'back', name: 'Blackflame Cloak', set: 'Confessor', build: buildCapeSet },
+  // Umbral Penitent
+  { id: 'elden.confHead', slot: 'head', name: 'Penitent Pointed Hood', set: 'Umbral Penitent', shadowsFace: true, hair: ['cap'], build: buildConfessorHood },
+  { id: 'elden.confShoulders', slot: 'shoulders', name: 'Penitent Mantlet', set: 'Umbral Penitent', build: (c) => buildDualPauldrons(c, false) },
+  { id: 'elden.confChest', slot: 'chest', name: 'Umbral Votive Coat', set: 'Umbral Penitent', build: (c) => buildPlateChest(c, 'confessor') },
+  { id: 'elden.confArms', slot: 'arms', name: 'Penitent Dark Gloves', set: 'Umbral Penitent', build: (c) => buildPlateArms(c, 'confessor') },
+  { id: 'elden.confWaist', slot: 'waist', name: 'Thurible Battle Sash', set: 'Umbral Penitent', build: (c) => panelSkirt(c, ELDEN_SKIRT, { seed: 609 }) },
+  { id: 'elden.confLegs', slot: 'legs', name: 'Penitent Shadow Boots', set: 'Umbral Penitent', build: (c) => buildPlateLegs(c, 'confessor') },
+  { id: 'elden.confBack', slot: 'back', name: 'Votive Umbral Cloak', set: 'Umbral Penitent', build: buildCapeSet },
 
-  // Crucible Heavy Plate
-  { id: 'elden.crucibleHead', slot: 'head', name: 'Crucible Axe Greathelm', set: 'Crucible', shadowsFace: true, hair: ['cap'], build: buildCrucibleHelm },
-  { id: 'elden.crucibleShoulders', slot: 'shoulders', name: 'Crucible Winged Pauldrons', set: 'Crucible', build: (c) => buildDualPauldrons(c, true) },
-  { id: 'elden.crucibleChest', slot: 'chest', name: 'Crucible Heavy Plate', set: 'Crucible', build: (c) => buildPlateChest(c, 'crucible') },
-  { id: 'elden.crucibleArms', slot: 'arms', name: 'Crucible Plate Gauntlets', set: 'Crucible', build: (c) => buildPlateArms(c, 'crucible') },
-  { id: 'elden.crucibleWaist', slot: 'waist', name: 'Crucible Bronze Tassets', set: 'Crucible', build: (c) => panelSkirt(c, ELDEN_SKIRT, { seed: 613 }) },
-  { id: 'elden.crucibleLegs', slot: 'legs', name: 'Crucible Sabatons', set: 'Crucible', build: (c) => buildPlateLegs(c, 'crucible') },
-  { id: 'elden.crucibleBack', slot: 'back', name: 'Crucible Banner Cloak', set: 'Crucible', build: buildCapeSet },
+  // Foundry Ironclad
+  { id: 'elden.crucibleHead', slot: 'head', name: 'Foundry Horned Greathelm', set: 'Foundry Ironclad', shadowsFace: true, hair: ['cap'], build: buildCrucibleHelm },
+  { id: 'elden.crucibleShoulders', slot: 'shoulders', name: 'Foundry Winged Pauldrons', set: 'Foundry Ironclad', build: (c) => buildDualPauldrons(c, true) },
+  { id: 'elden.crucibleChest', slot: 'chest', name: 'Foundry Forged Cuirass', set: 'Foundry Ironclad', build: (c) => buildPlateChest(c, 'crucible') },
+  { id: 'elden.crucibleArms', slot: 'arms', name: 'Foundry Riveted Gauntlets', set: 'Foundry Ironclad', build: (c) => buildPlateArms(c, 'crucible') },
+  { id: 'elden.crucibleWaist', slot: 'waist', name: 'Foundry Battle Kilt', set: 'Foundry Ironclad', build: (c) => panelSkirt(c, ELDEN_SKIRT, { seed: 613 }) },
+  { id: 'elden.crucibleLegs', slot: 'legs', name: 'Foundry Greave Sabatons', set: 'Foundry Ironclad', build: (c) => buildPlateLegs(c, 'crucible') },
+  { id: 'elden.crucibleBack', slot: 'back', name: 'Foundry Cinder Cloak', set: 'Foundry Ironclad', build: buildCapeSet },
 ];
 
 export const ELDEN_LOADOUTS = Object.freeze({
@@ -278,10 +278,10 @@ export const ELDEN_LOADOUTS = Object.freeze({
 });
 
 export const ELDEN_LOOKS = Object.freeze({
-  carian: Object.freeze({ id: 'carian', name: 'Carian Knight', loadout: ELDEN_LOADOUTS.carian, tint: ELDEN_TINTS.carian }),
-  wolf: Object.freeze({ id: 'wolf', name: 'Raging Wolf', loadout: ELDEN_LOADOUTS.wolf, tint: ELDEN_TINTS.wolf }),
-  confessor: Object.freeze({ id: 'confessor', name: 'Confessor', loadout: ELDEN_LOADOUTS.confessor, tint: ELDEN_TINTS.confessor }),
-  crucible: Object.freeze({ id: 'crucible', name: 'Crucible Plate', loadout: ELDEN_LOADOUTS.crucible, tint: ELDEN_TINTS.crucible }),
+  carian: Object.freeze({ id: 'carian', name: 'Astral Sentinel', loadout: ELDEN_LOADOUTS.carian, tint: ELDEN_TINTS.carian }),
+  wolf: Object.freeze({ id: 'wolf', name: 'Ashfang Marauder', loadout: ELDEN_LOADOUTS.wolf, tint: ELDEN_TINTS.wolf }),
+  confessor: Object.freeze({ id: 'confessor', name: 'Umbral Penitent', loadout: ELDEN_LOADOUTS.confessor, tint: ELDEN_TINTS.confessor }),
+  crucible: Object.freeze({ id: 'crucible', name: 'Foundry Ironclad', loadout: ELDEN_LOADOUTS.crucible, tint: ELDEN_TINTS.crucible }),
 });
 
 export const ELDEN_LOOK_IDS = Object.freeze(Object.keys(ELDEN_LOOKS));

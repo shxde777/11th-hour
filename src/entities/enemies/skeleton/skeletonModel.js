@@ -4,13 +4,13 @@ import { ellipsoidGeometry, limbGeometry } from '../../../render/glyphGeometry.j
 import { markCaster } from '../../../render/pipeline.js';
 import { batchRigid } from '../../../render/rigidBatch.js';
 import {
-  boxGeometry, kiteGeometry, ring, spike, place,
-  mergeGeometries, sub, tatterStrip,
+  boxGeometry, kiteGeometry, ring, spike, place, limb, shellGeometry, gridGeometry,
+  mergeGeometries, sub as cleanPart, tatterStrip,
 } from '../../player/heroGeo.js';
 
 // Original sculpted 3D ASCII Skeleton Rig (`STYLE.md` house art path FLAG.ART).
 // Distinct skeletal anatomy (skull with hollow dark eye sockets & jawbone, exposed spinal vertebrae,
-// open arched ribcage around a recessed core cavity, flared pelvis, long-bone limbs with knobby condyles,
+// open arched ribcage, flared pelvis, paired lower limb bones,
 // grave-cloth tatters, and notched rusted bone-cleaver + optional cracked iron buckler) — never reusing
 // boss outfits or coats.
 
@@ -30,26 +30,10 @@ export const SKEL_DIM = Object.freeze({
   shin: 0.43,
 });
 
-function ensurePart(geo, p = 0) {
-  if (!geo) return geo;
-  let g = geo.index ? geo.toNonIndexed() : geo;
-  if (g.attributes.uv) g.deleteAttribute('uv');
-  if (!g.attributes.normal) g.computeVertexNormals();
-  if (!g.attributes.aGUV) {
-    const n = g.attributes.position?.count ?? 0;
-    g.setAttribute('aGUV', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
-  }
-  if (!g.attributes.aPart) {
-    const n = g.attributes.position?.count ?? 0;
-    g.setAttribute('aPart', new THREE.BufferAttribute(new Float32Array(n).fill(p), 1));
-  }
-  return g;
-}
-
-const cleanPart = (geo, p = 0) => ensurePart(sub(geo, p), p);
-
+// Keep indexed glyph geometry intact through merging and rigid batching.
 function addMesh(parent, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
-  const m = new THREE.Mesh(ensurePart(geo), mat);
+  if (geo && !geo.attributes.aPart) cleanPart(geo, 0);
+  const m = new THREE.Mesh(geo, mat);
   m.position.set(x, y, z);
   m.rotation.set(rx, ry, rz);
   m.castShadow = true;
@@ -100,7 +84,7 @@ function createSkeletonMaterials(U) {
     tatter: make('tatter', {
       seed: 57.5,
       side: THREE.DoubleSide,
-      ink: [0.15, 0.14, 0.18],
+      ink: [0.30, 0.105, 0.095],
       wyrm: { light: [1.0, 0.75, 0.35, 0.02], strokes: 'axis', strokeEdge: 0.38 },
     }),
     rust: make('rust', {
@@ -119,44 +103,66 @@ function createSkeletonMaterials(U) {
   };
 }
 
-/** Build a sculpted bone segment: slender fluted shaft with bulbous condyle ends along -Y. */
-function boneSegment(length, rShaft = 0.018, rJoint = 0.028) {
-  const shaft = limbGeometry({ length: Math.max(0.05, length - 0.02), r0: rShaft * 1.05, r1: rShaft * 0.92, radial: 7, rings: 2, capSegs: 1 });
-  shaft.rotateX(Math.PI / 2);
-  shaft.translate(0, -0.01, 0);
-  const topKnob = ellipsoidGeometry(rJoint, rJoint * 0.78, rJoint * 0.88, { widthSegs: 8, heightSegs: 5 });
-  const botKnob = ellipsoidGeometry(rJoint * 0.88, rJoint * 0.7, rJoint * 0.82, { widthSegs: 8, heightSegs: 5 }).translate(0, -length, 0);
-  return mergeGeometries([cleanPart(shaft, 0), cleanPart(topKnob, 1), cleanPart(botKnob, 1)]);
+// The radius/ulna and tibia/fibula diverge in the middle. Flare the
+// ends of the long bones instead of capping every joint with a ball.
+function boneSegment(length, radius, side = 0) {
+  const parts = [];
+  for (const outer of side ? [false, true] : [false]) {
+    const r = radius * (outer ? 0.48 : side ? 0.84 : 1);
+    const g = limb({ length, r0: r * 1.46, r1: r * 1.21, bulge: -r * 0.56, radial: 6, rings: 3, capSegs: 1 });
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const t = THREE.MathUtils.clamp(-p.getY(i) / length, 0, 1);
+      const bow = Math.sin(t * Math.PI);
+      p.setX(i, p.getX(i) + side * radius * (outer ? 0.74 + bow : -0.48 * bow));
+      p.setZ(i, p.getZ(i) + r * bow * (outer ? -0.68 : 0.51));
+    }
+    g.computeVertexNormals();
+    parts.push(cleanPart(g, outer));
+  }
+  return mergeGeometries(parts);
 }
 
-function buildSkull(head, M, variant = 'skirmisher') {
-  // Angular cranium + heavy brow ridge + sculpted zygomatic arches + mandible + hollow sockets
-  const cranium = cleanPart(ellipsoidGeometry(0.084, 0.092, 0.095, { widthSegs: 12, heightSegs: 8 }).translate(0, 0.155, -0.008), 0);
-  const brow = cleanPart(place(boxGeometry(0.142, 0.026, 0.044), 0, 0.168, 0.068, -0.14, 0, 0), 1);
-  const cheekL = cleanPart(place(boxGeometry(0.032, 0.04, 0.055), 0.054, 0.125, 0.052, 0.12, -0.25, 0), 1);
-  const cheekR = cleanPart(place(boxGeometry(0.032, 0.04, 0.055), -0.054, 0.125, 0.052, 0.12, 0.25, 0), 1);
-  const maxilla = cleanPart(place(boxGeometry(0.068, 0.036, 0.052), 0, 0.108, 0.062, 0.08, 0, 0), 1);
-  const jaw = cleanPart(place(boxGeometry(0.072, 0.032, 0.082), 0, 0.068, 0.034, 0.16, 0, 0), 0);
-  addMesh(head, mergeGeometries([cranium, brow, cheekL, cheekR, maxilla, jaw]), M.bone);
+function oval(x, y, z, rx, ry, rz, tilt = 0) {
+  return ellipsoidGeometry(rx, ry, rz, { widthSegs: 6, heightSegs: 4 })
+    .rotateZ(tilt).translate(x, y, z);
+}
 
-  // Dark hollow sockets (orbits + inverted nose triangle + open jaw cavity)
-  const cavities = [
-    cleanPart(place(ellipsoidGeometry(0.026, 0.022, 0.028, { widthSegs: 8, heightSegs: 6 }), -0.034, 0.148, 0.072), 0),
-    cleanPart(place(ellipsoidGeometry(0.026, 0.022, 0.028, { widthSegs: 8, heightSegs: 6 }), 0.034, 0.148, 0.072), 0),
-    cleanPart(place(kiteGeometry(0.016, 0.024, 0.026, { zNeg: 0.4 }), 0, 0.126, 0.082, 0.2, 0, 0), 0),
-    cleanPart(place(boxGeometry(0.058, 0.02, 0.045), 0, 0.088, 0.058, 0.1, 0, 0), 0),
-  ];
-  addMesh(head, mergeGeometries(cavities), M.cavity);
-
-  // Tooth slats & 3 cervical spine vertebrae
-  const teeth = [];
-  for (let i = -2; i <= 2; i++) teeth.push(cleanPart(place(boxGeometry(0.01, 0.016, 0.01), i * 0.013, 0.089, 0.085), 0));
+function buildSkull(head, M, variant) {
+  // Set the orbits under the brow. The eyes sit just proud of the dark
+  // backing so the old solid socket no longer hides them.
+  const skull = [shellGeometry([
+    { y: 0.085, rx: 0.039, rz: 0.04, cz: -0.019 },
+    { y: 0.137, rx: 0.084, rz: 0.078, cz: -0.023 },
+    { y: 0.18, rx: 0.096, rz: 0.10, cz: -0.01 },
+    { y: 0.218, rx: 0.087, rz: 0.09, cz: -0.012 },
+    { y: 0.25, rx: 0.052, rz: 0.057, cz: -0.019 },
+    { y: 0.261, rx: 0.001, rz: 0.001, cz: -0.02 },
+  ], { arc: [0, Math.PI * 2], cols: 12, sub: 1 }),
+  oval(0, 0.105, 0.063, 0.049, 0.023, 0.039),
+  oval(0, 0.145, 0.079, 0.014, 0.04, 0.021)];
+  const dark = [place(kiteGeometry(0.013, 0.019, 0.01), 0, 0.124, 0.099)];
+  const eyes = [];
+  const mandible = [oval(0, 0.051, 0.07, 0.046, 0.014, 0.025)];
+  for (const s of [-1, 1]) {
+    skull.push(cleanPart(oval(s * 0.042, 0.185, 0.066, 0.048, 0.016, 0.036, s * 0.24), 1),
+      oval(s * 0.068, 0.126, 0.055, 0.022, 0.018, 0.034, s * 0.45));
+    dark.push(oval(s * 0.043, 0.151, 0.065, 0.035, 0.031, 0.023, s * 0.21));
+    eyes.push(oval(s * 0.041, 0.15, 0.09, 0.01, 0.008, 0.008));
+    mandible.push(oval(0, 0, 0, 0.012, 0.014, 0.05).rotateX(0.46).translate(s * 0.047, 0.067, 0.037));
+  }
+  for (let i = -2; i <= 2; i++) {
+    const z = 0.094 - i * i * 0.002;
+    skull.push(boxGeometry(0.011, 0.014, 0.012, i * 0.014, 0.086, z));
+    if (i !== 1) mandible.push(boxGeometry(0.01, 0.013, 0.012, i * 0.014, 0.066, z - 0.007));
+  }
+  addMesh(head, mergeGeometries(skull), M.bone);
+  addMesh(head, mergeGeometries(dark), M.cavity);
+  addMesh(head, mergeGeometries(eyes), M.eye);
+  const jaw = addMesh(head, mergeGeometries(mandible).translate(0, -0.09, 0), M.boneShade, 0, 0.09);
   const neck = [];
-  for (let i = 0; i < 3; i++) neck.push(cleanPart(ring(0.034 - i * 0.002, 0.032 - i * 0.002, 0.018, 8).translate(0, 0.012 + i * 0.024, -0.015), 1));
-  addMesh(head, mergeGeometries([...teeth, ...neck]), M.boneShade);
-
-  const skullRing = cleanPart(ring(0.036, 0.038, 0.018, 10).translate(0, 0.165, -0.01), 1);
-  addMesh(head, skullRing, M.boneShade);
+  for (let i = 0; i < 4; i++) neck.push(ring(0.032, 0.031, 0.019, 5).translate(0, i * 0.026, -0.016));
+  addMesh(head, mergeGeometries(neck), M.boneShade);
   if (variant === 'champion') {
     // Horned Grave-Crown & heavy steel brow rim for Skeleton Champion
     const crown = [
@@ -174,61 +180,63 @@ function buildSkull(head, M, variant = 'skirmisher') {
     addMesh(head, mergeGeometries(diadem), M.eye);
   }
 
-  // Eerie soul-fire pinpoints inside the recessed dark eye sockets
-  const eyes = mergeGeometries([
-    cleanPart(place(ellipsoidGeometry(0.011, 0.009, 0.011, { widthSegs: 6, heightSegs: 4 }), -0.034, 0.148, 0.083), 0),
-    cleanPart(place(ellipsoidGeometry(0.011, 0.009, 0.011, { widthSegs: 6, heightSegs: 4 }), 0.034, 0.148, 0.083), 0),
-  ]);
-  addMesh(head, eyes, M.eye);
+  return jaw;
+}
+
+// Sweep a flattened rib from the spine around the flank. The lower pairs
+// float clear of the sternum, with a broken end on one side.
+function rib(side, row, y) {
+  const width = [0.118, 0.142, 0.153, 0.144, 0.116][row];
+  const reach = row === 0 && side < 0 ? 0.55 : row < 2 ? 0.77 + row * 0.09 : 1;
+  return gridGeometry(5, 7, (u, v, out) => {
+    const a = v * reach * Math.PI;
+    const b = u * Math.PI * 2;
+    const r = (0.014 - 0.005 * v) * (reach < 1 && v > 0.95 ? 0.18 : 1);
+    const x = Math.sin(a), z = -Math.cos(a);
+    out[0] = side * (0.012 + x * (width - 0.012 + r * Math.cos(b)));
+    out[1] = y - 0.034 * x - 0.014 * v + r * Math.sin(b);
+    out[2] = 0.013 + z * (0.098 + r * Math.cos(b));
+    out[3] = b * 0.012;
+    out[4] = a * 0.12;
+  }, side < 0);
 }
 
 function buildRibcageAndSpine(pelvis, spine, chest, M) {
-  // Pelvis: flared iliac bone wings + sacrum + tattered grave loincloth
-  const pelvisBones = [
-    cleanPart(place(boxGeometry(0.11, 0.085, 0.075), 0, 0.015, 0.0, 0.08, 0, 0), 0),
-    cleanPart(place(kiteGeometry(0.065, 0.09, 0.04, { zNeg: 0.6 }), -0.09, 0.055, 0.01, 0, -0.4, -0.35), 1),
-    cleanPart(place(kiteGeometry(0.065, 0.09, 0.04, { zNeg: 0.6 }), 0.09, 0.055, 0.01, 0, 0.4, 0.35), 1),
-  ];
-  addMesh(pelvis, mergeGeometries(pelvisBones), M.bone);
-  addMesh(pelvis, mergeGeometries([
-    cleanPart(tatterStrip(0.085, 0.26, 2, { curve: 0.06, flare: 0.04, slant: 0.04, seed: 3 }).translate(0, 0.01, 0.06), 0),
-    cleanPart(tatterStrip(0.075, 0.24, 2, { curve: -0.05, flare: 0.04, slant: -0.04, seed: 9 }).translate(0, 0.01, -0.065), 1),
+  const hips = [oval(0, 0.027, -0.024, 0.072, 0.054, 0.046)];
+  for (const s of [-1, 1]) {
+    hips.push(oval(0.084 * s, 0.035, 0, 0.045, 0.082, 0.047, -s * 0.51));
+  }
+  addMesh(pelvis, mergeGeometries(hips), M.bone);
+  const cloth = addMesh(pelvis, mergeGeometries([
+    tatterStrip(0.32, 0.118, { curl: 0.28, fork: true, seed: 3 }).translate(0, 0.02, 0.069),
+    cleanPart(tatterStrip(0.41, 0.134, { curl: -0.32, seed: 9 }).translate(-0.045, 0.01, -0.064), 1),
+    place(tatterStrip(0.23, 0.083, { curl: -0.4, seed: 13 }), 0.112, 0.038, -0.014, 0, -0.84, 0.17),
   ]), M.tatter);
 
-  // Lumbar spine vertebrae along spine joint (sharper spinous fin processes)
-  const spineVerts = [];
-  for (let i = 0; i < 4; i++) {
-    spineVerts.push(cleanPart(ring(0.036, 0.034, 0.026, 8).translate(0, 0.035 + i * 0.052, -0.028), 0));
-    spineVerts.push(cleanPart(place(boxGeometry(0.014, 0.030, 0.040), 0, 0.035 + i * 0.052, -0.064, -0.18, 0, 0), 1));
-    for (const s of [-1, 1]) {
-      spineVerts.push(cleanPart(place(boxGeometry(0.032, 0.012, 0.012), s * 0.032, 0.035 + i * 0.052, -0.038), 1));
-    }
-  }
-  addMesh(spine, mergeGeometries(spineVerts), M.boneShade);
-
-  // Thorax: dorsal spine + open arched ribs (5 pairs) + narrow sternum + clavicles + scapulae + recessed core cavity
-  const ribs = [];
-  const thorVerts = [];
+  const lumbar = [limb({ length: SKEL_DIM.spineH, r0: 0.017, r1: 0.021, radial: 6, rings: 1, capSegs: 1 })
+    .rotateX(-0.22).translate(0, SKEL_DIM.spineH, -0.082)];
   for (let i = 0; i < 5; i++) {
-    const y = 0.02 + i * 0.042;
-    const w = 0.112 + Math.sin((i / 4) * Math.PI) * 0.032;
-    const zSpan = 0.095 + Math.sin((i / 4) * Math.PI) * 0.025;
-    thorVerts.push(cleanPart(ring(0.034, 0.032, 0.022, 8).translate(0, y, -0.055), i & 1));
-    thorVerts.push(cleanPart(place(boxGeometry(0.012, 0.024, 0.034), 0, y + 0.005, -0.078, -0.22, 0, 0), 1));
-    for (const s of [-1, 1]) {
-      ribs.push(cleanPart(place(boxGeometry(0.022, 0.018, zSpan * 0.72), s * w * 0.72, y + 0.008, -0.02, 0.18, s * 0.42, 0), 0));
-      ribs.push(cleanPart(place(boxGeometry(w * 0.72, 0.017, 0.022), s * w * 0.46, y - 0.004, zSpan * 0.48, 0.16, -s * 0.25, s * 0.12), 1));
-    }
+    const y = 0.015 + i * 0.052;
+    lumbar.push(ring(0.035, 0.032, 0.018, 5).translate(0, y, -0.029 - y * 0.22));
   }
-  // Sternum & collarbones (clavicles) + sculpted shoulder blades (scapulae)
-  ribs.push(cleanPart(place(boxGeometry(0.042, 0.155, 0.024), 0, 0.115, 0.072, -0.1, 0, 0), 0));
+  addMesh(spine, mergeGeometries(lumbar), M.boneShade);
+  const ribs = [oval(0, 0.137, 0.106, 0.019, 0.085, 0.014)];
+  const vertebrae = [];
+  for (let i = 0; i < 5; i++) {
+    const y = 0.026 + i * 0.044;
+    vertebrae.push(ring(0.034, 0.032, 0.026, 5).translate(0, y, -0.085));
+    for (const s of [-1, 1]) ribs.push(cleanPart(rib(s, i, y), i & 1));
+  }
   for (const s of [-1, 1]) {
-    ribs.push(cleanPart(place(boxGeometry(0.165, 0.022, 0.024), s * 0.09, 0.205, 0.032, 0.15, -s * 0.22, s * 0.12), 0));
-    ribs.push(cleanPart(place(kiteGeometry(0.065, 0.115, 0.022), s * 0.095, 0.15, -0.068, 0.15, s * 0.25, -s * 0.18), 1));
+    ribs.push(oval(0, 0, 0, 0.102, 0.014, 0.016).rotateY(s * 0.43).translate(s * 0.085, 0.206, 0.05),
+      cleanPart(place(kiteGeometry(0.064, 0.09, 0.022), s * 0.097, 0.15, -0.055, 0.1, -s * 0.34, -s * 0.22), 1));
   }
   addMesh(chest, mergeGeometries(ribs), M.bone);
-  addMesh(chest, mergeGeometries(thorVerts), M.boneShade);
-  addMesh(chest, cleanPart(ellipsoidGeometry(0.085, 0.095, 0.062, { widthSegs: 10, heightSegs: 6 }).translate(0, 0.115, -0.005), 0), M.cavity);
+  addMesh(chest, mergeGeometries(vertebrae), M.boneShade);
+  // A scrap left over one shoulder widens the silhouette without filling the chest.
+  addMesh(chest, place(tatterStrip(0.29, 0.115, { fork: true, curl: -0.25, seed: 19 }),
+    -0.128, 0.218, -0.039, 0.12, 0.27, -0.21), M.tatter);
+  return cloth;
 }
 
 function buildLimbsAndWeapon(arms, legs, weapon, M, variant) {
@@ -236,27 +244,21 @@ function buildLimbsAndWeapon(arms, legs, weapon, M, variant) {
   for (const side of [-1, 1]) {
     const a = arms[side < 0 ? 'R' : 'L'];
     const lg = legs[side < 0 ? 'R' : 'L'];
-    addMesh(a.upper, boneSegment(D.upperArm, 0.017, 0.028), M.bone);
-    addMesh(a.fore, boneSegment(D.foreArm, 0.015, 0.024), M.bone);
+    addMesh(a.upper, boneSegment(D.upperArm, 0.022), M.bone);
+    addMesh(a.fore, boneSegment(D.foreArm, 0.02, side), M.bone);
 
-    // Skeletal claws / phalanges knuckles & sculpted knee patella caps
-    const handBones = [cleanPart(place(boxGeometry(0.046, 0.042, 0.024), 0, -0.02, 0.008), 0)];
-    for (let f = -1.5; f <= 1.5; f += 1) {
-      handBones.push(cleanPart(place(boxGeometry(0.009, 0.045, 0.01), f * 0.012, -0.058, 0.012, 0.22, 0, f * -0.08), 1));
+    const handBones = [oval(0, -0.019, 0.01, 0.032, 0.03, 0.02)];
+    const footBones = [oval(0, -0.012, -0.012, 0.033, 0.026, 0.049)];
+    for (let f = -1.5; f <= 1.5; f++) {
+      handBones.push(place(limb({ length: 0.05, r0: 0.008, r1: 0.005, radial: 5, rings: 1, capSegs: 1 }),
+        f * 0.014, -0.031, 0.017, side < 0 ? 0.83 : -0.32, 0, f * 0.09));
+      footBones.push(kiteGeometry(0.011, 0.015, 0.066 - side * f * 0.005).translate(f * 0.016, -0.021, 0.064));
     }
     addMesh(a.wrist, mergeGeometries(handBones), M.boneShade);
-
-    addMesh(lg.thigh, boneSegment(D.thigh, 0.022, 0.034), M.bone);
-    addMesh(lg.shin, boneSegment(D.shin, 0.018, 0.028), M.bone);
-    // Kneecap patella + tibial crest ridge
-    addMesh(lg.shin, mergeGeometries([
-      cleanPart(place(ellipsoidGeometry(0.022, 0.026, 0.018, { widthSegs: 8, heightSegs: 5 }), 0, 0.006, 0.030), 0),
-      cleanPart(place(boxGeometry(0.012, D.shin * 0.62, 0.014), 0, -D.shin * 0.36, 0.024), 1),
-    ]), M.boneShade);
-    addMesh(lg.foot, mergeGeometries([
-      cleanPart(place(boxGeometry(0.056, 0.028, 0.14), 0, -0.015, 0.045), 0),
-      cleanPart(place(boxGeometry(0.046, 0.022, 0.042), 0, -0.018, -0.028), 1),
-    ]), M.boneShade);
+    addMesh(lg.thigh, boneSegment(D.thigh, 0.027), M.bone);
+    addMesh(lg.shin, boneSegment(D.shin, 0.023, side), M.bone);
+    addMesh(lg.shin, oval(0, 0, 0.028, 0.023, 0.03, 0.018), M.boneShade);
+    addMesh(lg.foot, mergeGeometries(footBones), M.boneShade);
 
     if (variant === 'champion') {
       // Jagged graveyard iron pauldrons + ragged shoulder grave-mantle on Skeleton Champion
@@ -264,9 +266,9 @@ function buildLimbsAndWeapon(arms, legs, weapon, M, variant) {
         cleanPart(place(boxGeometry(0.115, 0.08, 0.11), side * 0.03, -0.02, 0, 0, 0, side * 0.32), 0),
         cleanPart(spike(0.12, 0.018, [side * 0.06, 0.02, 0], [side * 0.65, 0.72, 0], [0, 0, 1], 0.28, 5), 1),
       ]), M.rust);
-      addMesh(a.upper, cleanPart(tatterStrip(0.085, 0.30, 2, { curve: side * 0.04, flare: 0.06, seed: 83 + side }).translate(side * 0.02, -0.02, -0.05), 0), M.tatter);
+      addMesh(a.upper, cleanPart(tatterStrip(0.30, 0.085, { curl: -0.29, fork: true, seed: 83 + side }).translate(side * 0.02, -0.02, -0.05), 0), M.tatter);
     } else if (variant === 'caster') {
-      addMesh(a.upper, cleanPart(tatterStrip(0.065, 0.24, 2, { curve: side * 0.05, flare: 0.05, seed: 44 + side }), 0), M.tatter);
+      addMesh(a.upper, cleanPart(tatterStrip(0.24, 0.065, { curl: -0.29, fork: true, seed: 44 + side }), 0), M.tatter);
       // Orbiting necromantic shoulder sigil halo + emerald soul shard
       addMesh(a.upper, mergeGeometries([
         cleanPart(ring(0.065, 0.065, 0.010, 10).rotateX(Math.PI / 2).translate(side * 0.08, 0.06, -0.02), 0),
@@ -384,8 +386,8 @@ export function buildSkeletonModel(U, { variant = 'skirmisher', scale = SKELETON
   weapon.rotation.set(Math.PI * 0.44, 0, 0);
 
   const M = createSkeletonMaterials(U);
-  buildSkull(head, M, variant);
-  buildRibcageAndSpine(pelvis, spine, chest, M);
+  const jaw = buildSkull(head, M, variant);
+  const cloth = buildRibcageAndSpine(pelvis, spine, chest, M);
   const shield = buildLimbsAndWeapon(arms, legs, weapon, M, variant);
 
   root.scale.setScalar(scale);
@@ -402,7 +404,7 @@ export function buildSkeletonModel(U, { variant = 'skirmisher', scale = SKELETON
   };
 
   return {
-    root, body, pelvis, spine, chest, head, arms, legs, weapon, shield,
+    root, body, pelvis, spine, chest, head, jaw, cloth, arms, legs, weapon, shield,
     M, mats, batch, variant, scale, dispose,
   };
 }

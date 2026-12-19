@@ -25,7 +25,7 @@ export const SKILL_TREE = Object.freeze([
   { id: 'blade_tempest', branch: 'blade', tier: 4, req: 'blade_riposte', name: 'Lord of Ashes', desc: '+20% Heavy & Combo Finisher Damage' },
 
   // Branch 2: Sorcery & Sacred Arts
-  { id: 'arc_mind', branch: 'arcane', tier: 1, req: null, name: 'Glintstone Acuity', desc: '+18% Magic Bolt, Sacred Seal & Poison Damage' },
+  { id: 'arc_mind', branch: 'arcane', tier: 1, req: null, name: 'Starshard Acuity', desc: '+18% Magic Bolt, Sacred Seal & Poison Damage' },
   { id: 'arc_conduit', branch: 'arcane', tier: 2, req: 'arc_mind', name: 'Spirit Conduit', desc: '+28% Spirit Gain · +12% Cast/Swing Speed' },
   { id: 'arc_siphon', branch: 'arcane', tier: 3, req: 'arc_conduit', name: 'Crimson Vow', desc: 'Restore 4% Max HP on every Mob/Boss kill or Drain' },
   { id: 'arc_nova', branch: 'arcane', tier: 4, req: 'arc_siphon', name: 'Eldritch Resonance', desc: '+30% Spell Splash & Heavy Ability Power' },
@@ -100,7 +100,10 @@ export function scaledEnemyLevel(playerLevel, zoneBaseLevel = 1, tierOffset = 0)
   const plv = Math.max(1, Math.round(fin(playerLevel, 1)));
   const zlv = Math.max(1, Math.round(fin(zoneBaseLevel, 1)));
   const off = Math.round(fin(tierOffset, 0));
-  return clamp(Math.max(zlv + off, Math.round(zlv * 0.45 + plv * 0.90) + off), 1, 100);
+  // Match the area's floor, then follow five of every six levels earned
+  // above it. Apply rank and ascension only once, after the regional curve.
+  const aboveFloor = Math.max(0, plv - zlv);
+  return clamp(zlv + Math.round(aboveFloor * 5 / 6) + off, 1, 100);
 }
 
 /**

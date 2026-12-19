@@ -106,15 +106,14 @@ export class PlayerTechnique {
   gain(amount) {
     if (!(amount > 0) || !this.p.alive) return 0;
     const prev = this.spirit;
-    const mult = this.p?.isBuildcraftAllowed?.() ? (this.p?.buildMod?.spiritGainMult ?? this.p?.weaponFx?.spiritMult ?? 1) : (this.p?.weaponFx?.spiritMult ?? 1);
+    const mult = this.p?.weaponFx?.spiritMult ?? 1;
     this.setSpirit(prev + amount * mult);
     return this.spirit - prev;
   }
 
   costFor(def) {
     const base = fin(def?.cost, 0);
-    const mult = this.p?.isBuildcraftAllowed?.() ? (this.p?.buildMod?.techCostMult ?? 1) : 1;
-    return Math.max(1, Math.round(base * mult));
+    return Math.max(1, Math.round(base));
   }
 
   canTrigger() {
@@ -135,7 +134,6 @@ export class PlayerTechnique {
     if (!def) return false;
     this.setSpirit(this.spirit - this.costFor(def));
     this.cooldown = def.cooldown;
-    if (this.p?.isBuildcraftAllowed?.()) this.p.game?.mastery?.recordSkillUse?.(def.id, 18);
     this.p._emit?.('player:technique', { id: def.id, phase: 'start', name: def.name });
     if (def.id === 'paperDouble') return this._startPaperDouble(def);
     if (def.id === 'skybreakCut') return this._startSkybreakCut(def);

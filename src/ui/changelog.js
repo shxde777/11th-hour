@@ -27,12 +27,11 @@ export const RELEASES = [
       ...FROM_CHANGES,
       {
         date: '2026-12-17',
-        title: 'GOTY Buildcraft Expansion: Blade Stances, Remembrances, Talismans, Mastery, Cursed Oaths, Bestiary Codex & Living Open World',
+        title: 'Dark Fantasy RPG & Living World Systems: Bounties, Shrines, Memory Echoes & Audio SFX',
         notes: [
-          'Added live Blade Stances (Still Ash, Pale Moon, Crimson Rift via B, LB+Y, or touch STANCE) and post-deflect Counter-Cut ripostes with chromatic shockwaves.',
-          'Added Keeper Remembrances, Talismans, Sacred Seals, Armor Set Resonance, Weapon Mastery, Cursed Oaths, and the Bestiary Codex while keeping ranked Boss Rush strictly isolated at baseline stats.',
-          'Added Open World Bounty Contracts, Memory Echo Remnants, Ancient Echo Wisps, Shrines of Trial, biome-weighted weather, and seventeen deterministic combat and mount audio effects.',
-          'Fixed cross-input UI parity across Settings Controls, Pause Menu panels, Gamepad modal focus, side mouse buttons, optional orbit deathblow camera, lock-on ring, and cinema HUD mode.',
+          'Added post-deflect Counter-Cut ripostes alongside Open World Bounty Contracts, Memory Echo Remnants, Ancient Echo Wisps, Shrines of Trial, and biome-weighted weather.',
+          'Added seventeen deterministic combat and mount audio effects plus full 11-Keeper world progression.',
+          'Updated cross-input UI parity across Settings Controls, Pause Menu panels, Gamepad modal focus, side mouse buttons, optional orbit deathblow camera, lock-on ring, and cinema HUD mode.',
         ],
       },
       {
@@ -145,10 +144,10 @@ export const RELEASES = [
       },
       {
         date: '2026-11-29',
-        title: 'Elden RPG HUD & Visual Polish: Tarnished EXP Gauge, Floating Heal/EXP Callouts, Warhorse Cavalry Strikes & Skill Tree Connectors',
+        title: 'RPG HUD & Visual Polish: Conqueror EXP Gauge, Floating Heal/EXP Callouts, Warhorse Cavalry Strikes & Skill Tree Connectors',
         notes: [
           'Added an inline ASCII EXP bar and equipped weapon trait badge to the bottom player HUD, plus floating emerald heal and golden EXP callouts during combat.',
-          'Added overhead target HP bars in Testing Grounds, vertical link connectors inside the Tarnished Ledger skill tree, and a SKILLS (C) button directly on the classic title screen.',
+          "Added overhead target HP bars in Testing Grounds, vertical link connectors inside the Conqueror's Ledger skill tree, and a SKILLS (C) button directly on the classic title screen.",
           'Added bridle reins, chestplate crest barding, gallop hoof sparks, double-jump shockwave rings, and velocity-scaled cavalry strike damage to the Spectral Warhorse, alongside Bone Mage shoulder sigils and Skeleton Champion grave-mantles.',
         ],
       },
@@ -156,20 +155,20 @@ export const RELEASES = [
         date: '2026-11-29',
         title: 'Unique Combat Movesets, Stances, Procedural Animations & Signature VFX for Every Arsenal Weapon',
         notes: [
-          'Gave every Arsenal weapon its own distinct combat stance, procedural swing animations, and combo flow: Wuxia sword-finger Ashen Jian, low-sheath Iaijutsu Moonveil, serpentine Venomfang Viper Sword, savage Crimson Leech, regal Blade of Red Light, Fencing Sword and Main-Gauche Dagger, 5-hit Shadow Twin Daggers, two-handed Ashwind Odachi, Repeating Moonpiercer Spear, Colossus Greatsword, nimble Starcaller Wand, towering Astral Greatstaff, and prayer-cast Golden Order Seal.',
+          'Gave every Arsenal weapon its own distinct combat stance, procedural swing animations, and combo flow: Wuxia sword-finger Ashen Jian, low-sheath Iaijutsu Sleeping Blade, serpentine Venomfang Viper Sword, savage Crimson Leech, regal Blade of Red Light, Fencing Sword and Main-Gauche Dagger, 5-hit Shadow Twin Daggers, two-handed Ashwind Odachi, Repeating Moonpiercer Spear, Colossus Greatsword, nimble Starcaller Wand, towering Astral Greatstaff, and prayer-cast Sovereign Chime Seal.',
           'Added per-weapon slash line colors, weapon flames, and swing particle bursts so every attack paints its own elemental trail instead of sharing default sword blue.',
-          'Added new signature abilities inside weapon combos including Sacred Seal Discus of Light and vertical sky-striking Honed Bolt, Wand Glintblade Twin Flick, and Astral Greatstaff Gravity Well Pulse.',
+          'Added new signature abilities inside weapon combos including Sacred Seal Radiant Discus and vertical sky-striking Honed Bolt, Wand Starblade Twin Flick, and Astral Greatstaff Gravity Well Pulse.',
         ],
       },
       {
         date: '2026-11-29',
-        title: 'Elden-Inspired RPG Expansion: Weapon Stances & Abilities, 6-Stat Leveling & 3-Branch Skill Tree, Spectral Warhorse Mount, 4 Armor Sets & Boss Summoner',
+        title: 'Dark Fantasy RPG Expansion: Weapon Stances & Abilities, 6-Stat Leveling & 3-Branch Skill Tree, Spectral Warhorse Mount, 4 Armor Sets & Boss Summoner',
         notes: [
-          'Gave each weapon class its own combat stance, attack swings, and active abilities: Poison Sword Venom Miasma cloud, Blood Sucker Bloodflame wave, Moonveil Katana crescent waves, Greatsword Earthshatter slam nova, Spear Moonlight Lance, and Mage 3-bolt Wand salvos.',
-          'Added four new weapons including Ashwind Jian, Crimson Red Saber, Moonveil Katana, and Golden Order Sacred Seal casting Lightning Spear and Wrath of Gold.',
-          'Added full EXP leveling, six upgradable attributes (Vigor, Strength, Dexterity, Intelligence, Faith, Endurance), and a twelve-node three-branch Skill Tree in the Tarnished Ledger (press C).',
+          'Gave each weapon class its own combat stance, attack swings, and active abilities: Poison Sword Venom Miasma cloud, Blood Sucker Bloodflame wave, Sleeping Blade crescent waves, Greatsword Earthshatter slam nova, Spear Moonlight Lance, and Mage 3-bolt Wand salvos.',
+          'Added four new weapons including Ashen Jian, Blade of Red Light, Sleeping Blade, and Sovereign Chime Seal casting Lightning Spear and Radiant Burst.',
+          "Added full EXP leveling, six upgradable attributes (Vigor, Strength, Dexterity, Intelligence, Faith, Endurance), and a twelve-node three-branch Skill Tree in the Conqueror's Ledger (press C).",
           'Added a summonable Spectral Warhorse mount (press G) with gallop speed, spectral double jump, gallop trample damage, and full mounted weapon combat.',
-          'Added Skeleton Champions, Skull-Staff Bone Mages, foe level scaling (Lv 1 to 50), a nine-boss sandbox summoner in Testing Grounds, and four new full armor sets (Carian Knight, Raging Wolf, Confessor, and Crucible Knight).',
+          'Added Skeleton Champions, Skull-Staff Bone Mages, foe level scaling (Lv 1 to 50), a nine-boss sandbox summoner in Testing Grounds, and four new full armor sets (Astral Sentinel, Ashfang Marauder, Umbral Penitent, and Foundry Ironclad).',
         ],
       },
       {

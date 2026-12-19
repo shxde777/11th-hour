@@ -432,6 +432,6 @@ export function buildAstralLibraryInterior(rng, x, z, yaw, scale, out, {
   registerRoofZone(out, roofBucket, x, z, 9.8, 10.2, yaw, scale);
 
   if (lootId) b.chest(-7.8, 3.85, -8.5, 0.3, { id: lootId, label: 'Open Restricted Astral Codex Vault', echoes: 310, exp: 250 });
-  if (loreId) b.lorePlaque(0, 1.0, 2.4, 0, { id: loreId, title: 'CODEX OF FALLING SCRIPT', text: 'Every level carved into the Tarnished Ledger alters gravitys hold upon the Astral Sphere.' });
+  if (loreId) b.lorePlaque(0, 1.0, 2.4, 0, { id: loreId, title: 'CODEX OF FALLING SCRIPT', text: "Every level carved into the Conqueror's Ledger alters gravity's hold upon the Astral Sphere." });
   b.light(0, 5.2, 0, [1.18, 0.82, 0.34], 2.1, 15.0, 0.12);
 }

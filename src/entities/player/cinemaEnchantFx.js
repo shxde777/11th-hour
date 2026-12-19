@@ -41,7 +41,7 @@ export const ENCHANT_DEFS = Object.freeze({
     lightColor: [0.28, 0.95, 0.48], lightIntensity: 0.88,
   }),
   gold: Object.freeze({
-    id: 'gold', label: 'GOLDEN ORDER',
+    id: 'gold', label: 'SOLAR RADIANCE',
     runeColor: [1.42, 1.08, 0.36], strength: 1.0, glyph: '+*^o',
     flamePal: Object.freeze({ cool: [0.85, 0.56, 0.12], body: [1.55, 1.18, 0.38], hot: [2.15, 1.78, 0.82], alpha: [0.62, 0.90] }),
     lightColor: [1.0, 0.78, 0.28], lightIntensity: 0.92,

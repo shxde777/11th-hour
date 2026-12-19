@@ -22,7 +22,7 @@ export class CharacterPanel {
 
     this.panel = el('div', 'ab-char ab-panel', null, this.root);
     const head = el('div', 'ab-char-head', null, this.panel);
-    el('span', 'ab-char-title', 'TARNISHED LEDGER · ATTRIBUTES & SKILL TREE', head);
+    el('span', 'ab-char-title', "CONQUEROR'S LEDGER · ATTRIBUTES & SKILL TREE", head);
     const closeBtn = button(head, 'ab-sbx-close', () => this.close());
     closeBtn.textContent = 'CLOSE [C]';
     closeBtn.dataset.charAction = 'close';
@@ -55,20 +55,6 @@ export class CharacterPanel {
     });
     this.btnRespec.textContent = 'RESPEC POINTS';
     this.btnRespec.dataset.charAction = 'respec';
-
-    const btnTals = button(foot, 'ab-sbx-btn', () => {
-      this.close();
-      this.game?.hud?.talismansUi?.open?.();
-    });
-    btnTals.textContent = 'TALISMANS & STANCE';
-    btnTals.dataset.charAction = 'talismans';
-
-    const btnCodex = button(foot, 'ab-sbx-btn', () => {
-      this.close();
-      this.game?.hud?.codexUi?.open?.();
-    });
-    btnCodex.textContent = 'CODEX';
-    btnCodex.dataset.charAction = 'codex';
 
     if (this.game?.level?.isTesting) {
       const xp1 = button(foot, 'ab-sbx-btn', () => {
@@ -106,8 +92,12 @@ export class CharacterPanel {
         this.close();
         return;
       }
-      if (e.code !== 'KeyC') return;
-      if (this.game?.hud?.settingsUi?.on || this.game?.hud?.remapUi?.on || this.game?.hud?.newsUi?.on) return;
+      if (e.code !== 'KeyC' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      const g = this.game;
+      if (g?.input?.bindings?.hasKbCode?.(e.code)) return;
+      const h = g?.hud;
+      if (h?.settingsUi?.on || h?.remapUi?.on || h?.newsUi?.on || h?.movesUi?.on || h?.worldMapUi?.on || h?.bonfireUi?.on || h?.npcDialogUi?.on || h?.realmsUi?.on || h?.coopUi?.on) return;
+      if (h?.titleUi?.menu?.armoryOn || h?.titleUi?.menu?.drawerOn || h?.titleUi?.menu?.aboutOn || h?.titleUi?.menu?.loadOn) return;
       e.preventDefault();
       this.toggle();
     };
@@ -233,14 +223,10 @@ export class CharacterPanel {
       const wLvTag = (snap.weaponLevel ?? 0) > 0 ? ` +${snap.weaponLevel}` : '';
       const maxHp = Math.round(p?.maxHp ?? (160 + D.maxHpBonus));
       const maxGd = Math.round(p?.maxGuard ?? (100 + D.maxGuardBonus));
-      const bm = p?.buildMod;
-      const atkTotal = (D.meleeMult * (D.weaponMult ?? 1) * (bm?.dmgMult ?? 1)).toFixed(2);
-      const mp = this.game?.mastery?.weaponProgress?.(wItem?.id ?? 'today');
+      const atkTotal = (D.meleeMult * (D.weaponMult ?? 1)).toFixed(2);
       const rank = this.game?.progression?.rank ?? 'F';
-      const stanceName = p?.stances?.current?.name ?? 'Still Ash';
-      const mastTag = mp ? ` · MASTERY LV.${mp.rank}` : '';
       this.combatStatsEl.textContent =
-        `${wName}${wLvTag} · RANK ${rank} · STANCE ${stanceName}${mastTag} · HP ${maxHp} · GD ${maxGd} · ATK ×${atkTotal} (MELEE ×${D.meleeMult.toFixed(2)} · FORGE ×${(D.weaponMult ?? 1).toFixed(2)}) · SPELL ×${D.spellMult.toFixed(2)} · FAITH ×${D.faithMult.toFixed(2)} · MOUNT ×${(D.mountMult ?? 1).toFixed(2)} · FLASKS ${p?.maxFlasks ?? (5 + D.flaskBonus)}`;
+        `${wName}${wLvTag} · RANK ${rank} · HP ${maxHp} · GD ${maxGd} · ATK ×${atkTotal} (MELEE ×${D.meleeMult.toFixed(2)} · FORGE ×${(D.weaponMult ?? 1).toFixed(2)}) · SPELL ×${D.spellMult.toFixed(2)} · FAITH ×${D.faithMult.toFixed(2)} · MOUNT ×${(D.mountMult ?? 1).toFixed(2)} · FLASKS ${p?.maxFlasks ?? (5 + D.flaskBonus)}`;
     }
   }
 

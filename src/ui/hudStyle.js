@@ -35,6 +35,7 @@ const CSS = `
   position: absolute;
   inset: 0;
   overflow: hidden;
+  overflow: clip;
   pointer-events: none;
   font-family: var(--ab-mono);
   font-size: 11px;

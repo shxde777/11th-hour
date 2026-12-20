@@ -349,6 +349,9 @@ export function createAsciiObjectMaterial(U, { fadeNearPlayer = false, side = TH
       varying float vAO;
       void main() {
         mat4 mm = rigidMatrix();
+        #ifdef USE_INSTANCING
+        mm = mm * instanceMatrix;
+        #endif
         vec4 wp = mm * vec4(position, 1.0);
         float s = aSway;
         if (s > 0.001) {
@@ -1609,6 +1612,9 @@ export function createPropArtMaterial(U, o = {}) {
       varying float vEdge;${DP ? DP_VARYINGS : ''}
       void main() {
         mat4 mm = rigidMatrix();
+        #ifdef USE_INSTANCING
+        mm = mm * instanceMatrix;
+        #endif
         vec4 wp = mm * vec4(position, 1.0);${hang ? HANG_MAIN_GLSL : ''}
         vW = wp.xyz;
         vN = normalize(mat3(mm) * normal);${hang ? HANG_NORMAL_GLSL : ''}

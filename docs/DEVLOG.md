@@ -5,6 +5,25 @@ verification, open issues / next steps. Keep entries short; link commits/PRs whe
 
 ---
 
+## 2026-12-19 — #2 Lightweight Web Optimization, Open World Tree Instancing & Mobile Landscape / Scroll Lock Fixes
+
+**Goal:** keep the web build lightweight and playable (well below the `4 GB` total-system-RAM target reserved for future `.exe`/`.apk` builds), fix mobile `844×390` title and quick-bar overlaps, and stop Sandbox programmatic scrolling from shifting `.ab-root`.
+
+- **Clarified memory split (`AGENTS.md`):** documented that the Web build stays lightweight and fast to play, while `4 GB` total system RAM is the minimum target for eventual standalone `.exe`/`.apk` builds.
+- **Open World `InstancedMesh` forest (`src/render/materials.js`, `src/world/openWorld.js`):**
+  - Headless Chrome profiling on Intel UHD Graphics (`1280×720`, `quality: 2`) pinpointed non-instanced merged woodland chunks (`eco_*_woods_p`, up to `304k` tris each) holding `1,120.3 MB` of geometry (`2,548 MB` JS heap, `68 s` boot, `79.58 ms` GPU-synced frame time).
+  - Added `#ifdef USE_INSTANCING` (`mm = mm * instanceMatrix`) to both `createAsciiObjectMaterial` and `createPropArtMaterial` (preserving world-space sway, `vW`, `vN`, `vO`, `vR`, `fadeNearPlayer`, and shadow depth).
+  - Converted all woodland species (`oak`, `pine`, `twistedOak`, `cypress`, `broadleaf`, `blackwood`, `bamboo`, `moss_woodland`, `tall_fir`, `autumn_orange`, `willow`, `silverleaf`, `cinder`) to chunked `THREE.InstancedMesh` prototypes (`549` meshes / `13,568` live tree instances) with `computeBoundingSphere()`, and added `disposeGeos` / `mergeAndFree` cleanup.
+  - **Measured gains (headless Chrome, Intel UHD):** Open World JS heap **`2,548 MB → 196.4 MB` (-92.3%, 13× smaller)**, total heap **`2,557 MB → 279.1 MB`**, boot **`68 s → 20 s` (mobile `39 s → 4 s`)**, GPU-synced frame **`79.58 ms → 55.87 ms` (-30%)**, and `records.mjs` **`84 s → 25 s` (3.4× faster)**. Testing Grounds baseline heap isolated cleanly at `119.2 MB` (`geoMB 27.1 MB`).
+- **UI & Mobile Landscape fixes:**
+  - `src/ui/hudStyle.js`: added `overflow: clip` (after `overflow: hidden` fallback) on `.ab-root` so `scrollIntoView` inside Sandbox keeps `rootScrollTop = 0`, `pfTop = 12`, `mapTop = 12` (previously `33 / -21 / -21`).
+  - `src/ui/touchStyle.js`: shifted `.tc-ow-bar` below `.ab-pf` (`top: max(96px, calc(env(safe-area-inset-top) + 92px))` on phone landscape, `max(126px, ...)` on larger touch screens) — `pf.b=89`, `owBar.t=96`, `pfOwOverlap: false`.
+  - `src/ui/titleMenuStyle.js`: added `@media (max-height: 500px)` compact rules for `.gm-home` with a smaller lockup and 2-column nav grid (full-width `START`) — `homeScrollH: 390`, `overflowBtns: []`, footer bottom `382 / 390`.
+- **Verification:** `node --check` passed on all edited modules; static checks (`glyphcheck`, `changelogcheck`, `changedcheck`, `servecheck`) `ALL 4 PASSED` (`4.1 s`); `records.mjs` passed (`25 s`, `0` console errors/warnings); `cost.mjs . all` passed (`COST OK`, all 11 realms desktop + `@phone`); `npm run build` succeeded; headless Chrome screenshots verified the instanced oak/bamboo canopy, `844×390` title screen, and clean `844×390` HUD (`QUESTS [Y]` auto-collapsed at `h=24`, `0` console errors/warnings). Testing planar reflection quality left untouched as requested.
+- **Open follow-up:** `1280×720` Open World/Testing at `quality: 2` (`260k` grass blades + planar water reflection in Testing) still takes `~56–62 ms` GPU-synced on Intel UHD (`~16–18 FPS`); further FPS headroom can come from optional graphics-preset/reflection tuning whenever desired. No commit made yet.
+
+---
+
 ## 2026-12-19 — Handover Audit: `FREE_ARMORY` Open World Gating, Skeleton `aPart` Fix, Gothic Clock & Stale Ref Cleanup
 
 **Goal:** audit and finish the existing uncommitted working tree (68 tracked files + `src/ui/gothicClock.js`) without discarding edits or committing, verify invariants (`Player.isBuildcraftAllowed()`, `FREE_ARMORY`, protected Vaelgrim files, deleted RPG systems), visually inspect the Gothic clock / minimap / Open World UI in a live browser, and sync stale docs.

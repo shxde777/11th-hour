@@ -6,4 +6,4 @@
 4. **Non-Negotiable Preservation:**
    - Never alter **Vaelgrim, the Cinder Wyrm**'s look/design (`src/entities/dragon/**`, `src/levels/cinderwood.js`, `src/world/forest.js`), the 11 Boss Rush realms, the 3 intro music tracks, Co-op, PC/Controller/Mobile controls, or the hybrid ASCII visual identity.
    - Keep ranked Boss Rush isolated (`Player.isBuildcraftAllowed()`) and keep `FREE_ARMORY` progression-locked in Open World campaign while unlocked in `TESTING`.
-5. **No Premature Packaging or Bloat:** Remain Web-first (do NOT build EXE/APK/installers, handover ZIPs, or duplicate folders unless explicitly authorized). Respect low-end 4 GB RAM targets and PC safety caps.
+5. **No Premature Packaging or Bloat:** Remain Web-first (do NOT build EXE/APK/installers, handover ZIPs, or duplicate folders unless explicitly authorized). Keep the **Web build lightweight and playable** (low memory/bundle/draw cost — `4 GB` total system RAM is the minimum target for eventual standalone `.exe`/`.apk`/packaged builds, not the web app's budget) and respect PC safety caps.

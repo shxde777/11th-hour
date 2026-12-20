@@ -968,6 +968,55 @@ const CSS = `
   .gm-wmap-body { grid-template-columns: minmax(0, 1fr); }
   .ab-title.gm.gm-home { padding: 18px 18px 14px; }
 }
+
+/* Mobile landscape (~390px tall): compact brand lockup + 2-col nav so all 7 actions & footer fit cleanly */
+@media (max-height: 500px) {
+  .ab-title.gm.gm-home {
+    padding: max(10px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+  }
+  .gm-home .gm-home-left {
+    gap: 10px;
+    max-width: min(460px, 64vw);
+    padding-top: 0;
+    padding-left: 4px;
+  }
+  .gm-lockup-svg,
+  .gm-lockup-img {
+    width: min(230px, 34vw);
+  }
+  .gm-home-nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 8px;
+    width: min(430px, 58vw);
+    padding-left: 0;
+  }
+  .gm .gm-e.gm-hbtn {
+    min-height: 30px;
+    padding: 0 12px;
+    gap: 10px;
+    font-size: 11px;
+    letter-spacing: 0.2em;
+  }
+  .gm .gm-e.gm-hbtn:first-child {
+    grid-column: span 2;
+  }
+  .gm-hicon {
+    width: 14px;
+    height: 14px;
+  }
+  .gm-home-foot {
+    padding-top: 4px;
+    gap: 4px 12px;
+  }
+  .gm-home-ver {
+    font-size: 9px;
+  }
+  .gm-home-device {
+    padding: 3px 8px;
+    font-size: 9px;
+  }
+}
 `;
 
 export function injectTitleMenuStyle() {

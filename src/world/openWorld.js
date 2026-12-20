@@ -498,6 +498,7 @@ export function createOpenWorld(U, colliders) {
       stones: [],
       woods: [],
       glow: [],
+      instTrees: new Map(),
     };
   });
   const bucketFor = (x, z) => {
@@ -625,75 +626,119 @@ export function createOpenWorld(U, colliders) {
     return false;
   };
 
+  // Reusable origin-centered prototypes for chunked InstancedMesh forest (keeps all species & ASCII
+  // shaders while cutting Open World geometry RAM from >1.1 GB merged buffers down to a few MB).
+  const disposeGeos = (list) => {
+    if (!list) return;
+    for (let i = 0; i < list.length; i++) list[i]?.dispose?.();
+  };
+  const mergeAndFree = (list) => {
+    if (!list?.length) return null;
+    const gm = mergeGeometries(list);
+    disposeGeos(list);
+    return gm;
+  };
+  const treeProtos = new Map();
   const gr = mulberry32(CONFIG.seed + 5023);
-  const placeBossVarietyTree = (tx, tz, sc, roll, regionId, waterSample) => {
-    const outB = mkOutFor(tx, tz);
+  const buildTreeProto = (key) => {
+    const prng = mulberry32((CONFIG.seed + 9173 + key.length * 131) ^ [...key].reduce((h, c) => ((h * 31) + c.charCodeAt(0)) >>> 0, 0));
     let geos = null;
-    let spotR = 2.7 * sc;
-    let colR = 0.45 * sc;
+    let spotR = 2.7;
+    let colR = 0.45;
+    if (key === 'willow') {
+      geos = buildMoonlitWillow(prng, 0, 0, 1.0);
+      spotR = 3.1;
+    } else if (key === 'bamboo') {
+      geos = buildBambooClump(prng, 0, 0, 1.0);
+      spotR = 2.0;
+      colR = 0.55;
+    } else if (key === 'oak') {
+      geos = buildOak(prng, 0, 0, 1.0);
+      growOn(gr, { x: 0, z: 0, s: 1.0 }, geos);
+      spotR = 3.1;
+    } else if (key === 'pine') {
+      geos = buildPine(prng, 0, 0, 1.0);
+      spotR = 2.3;
+    } else if (key === 'twistedOak') {
+      geos = buildTwistedOak(prng, 0, 0, 1.0);
+      spotR = 3.0;
+    } else if (key === 'cypress') {
+      geos = buildCypressTree(prng, 0, 0, 1.0);
+      spotR = 2.1;
+    } else if (key === 'broadleaf') {
+      geos = buildInterchangeBroadleaf(prng, 0, 0, 1.0);
+      spotR = 2.8;
+    } else if (key === 'blackwood') {
+      geos = buildBlackwoodPine(prng, 0, 0, 1.0);
+      spotR = 2.2;
+    } else if (key === 'moss_woodland' || key === 'tall_fir' || key === 'autumn_orange') {
+      geos = buildTreeByType(key, prng, 0, 0, { scale: 1.0 }).woods;
+      spotR = 2.5;
+    } else if (key === 'silverleaf') {
+      geos = buildSilverleafTree(prng, 0, 0, 1.0);
+      spotR = 2.8;
+    } else {
+      geos = buildCinderTree(prng, 0, 0, 0, 0.40);
+      spotR = 3.0;
+      colR = 0.85;
+    }
+    const painted = geos?.filter((g) => !!g?.attributes?.aFlag) ?? [];
+    const carved = geos?.filter((g) => g && !g.attributes?.aFlag) ?? [];
+    const rec = {
+      painted: mergeAndFree(painted),
+      carved: mergeAndFree(carved),
+      spotR,
+      colR,
+    };
+    treeProtos.set(key, rec);
+    return rec;
+  };
+  const getTreeProto = (key) => treeProtos.get(key) ?? buildTreeProto(key);
 
+  const placeBossVarietyTree = (tx, tz, sc, roll, regionId, waterSample) => {
+    const bk = bucketFor(tx, tz);
     // Regional affinity bias blends neighboring boss realm trees organically while keeping every corner diverse
     const nearWater = (waterSample?.water ?? 0) > 0.005 || OPEN_PONDS.some((p) => Math.hypot(tx - p.x, tz - p.z) < p.r + 22);
     const isEastBamboo = regionId === 'grove' || regionId === 'code' || regionId === 'fox' || regionId === 'veil';
     const isNorthAlpine = regionId === 'ring' || regionId === 'starless' || regionId === 'foundry';
 
+    let key = 'cinder';
+    let effSc = sc;
     if (nearWater && roll < 0.34) {
-      geos = buildMoonlitWillow(rng, tx, tz, sc * 1.05);
-      spotR = 3.1 * sc;
+      key = 'willow';
+      effSc = sc * 1.05;
     } else if (isEastBamboo && roll < 0.24) {
-      geos = buildBambooClump(rng, tx, tz, sc);
-      spotR = 2.0 * sc;
-      colR = 0.55 * sc;
+      key = 'bamboo';
     } else if (roll < 0.22) {
-      // Cinderwood Signature Oak + Mossy Surface Roots
-      geos = buildOak(rng, tx, tz, sc);
-      growOn(gr, { x: tx, z: tz, s: sc }, geos);
-      spotR = 3.1 * sc;
+      key = 'oak';
     } else if (roll < 0.38) {
-      // Cinderwood Evergreen Pine
-      geos = buildPine(rng, tx, tz, sc);
-      spotR = 2.3 * sc;
+      key = 'pine';
     } else if (roll < 0.48) {
-      // Dark-Fantasy Sanctuary Twisted Oak (`cinemaAssets.js`)
-      geos = buildTwistedOak(rng, tx, tz, sc);
-      spotR = 3.0 * sc;
+      key = 'twistedOak';
     } else if (roll < 0.58) {
-      // Fluted Alpine Cypress (`cinemaArena.js`)
-      geos = buildCypressTree(rng, tx, tz, sc * (isNorthAlpine ? 1.12 : 0.96));
-      spotR = 2.1 * sc;
+      key = 'cypress';
+      effSc = sc * (isNorthAlpine ? 1.12 : 0.96);
     } else if (roll < 0.67) {
-      // Interchange / Town Broadleaf Park Tree (`townProps.js` silhouette)
-      geos = buildInterchangeBroadleaf(rng, tx, tz, sc);
-      spotR = 2.8 * sc;
+      key = 'broadleaf';
     } else if (roll < 0.76) {
-      // Blackwood Alpine Pine (`cinemaAssets.js`)
-      geos = buildBlackwoodPine(rng, tx, tz, sc);
-      spotR = 2.2 * sc;
+      key = 'blackwood';
     } else if (roll < 0.84) {
-      // Windless Grove Bamboo Clump (`windlessGrove.js`)
-      geos = buildBambooClump(rng, tx, tz, sc);
-      spotR = 2.0 * sc;
-      colR = 0.55 * sc;
+      key = 'bamboo';
     } else if (roll < 0.90) {
-      // Moss Woodland or Leafy Autumn / Fir (`nature/trees.js`)
-      const nKind = roll < 0.86 ? 'moss_woodland' : roll < 0.88 ? 'tall_fir' : 'autumn_orange';
-      const built = buildTreeByType(nKind, rng, tx, tz, { scale: sc });
-      geos = built.woods;
-      spotR = 2.5 * sc;
+      key = roll < 0.86 ? 'moss_woodland' : roll < 0.88 ? 'tall_fir' : 'autumn_orange';
     } else if (roll < 0.95) {
-      // Moonlit Willow / Silverleaf Sanctuary (`cinemaAssets.js`)
-      geos = roll < 0.925 ? buildMoonlitWillow(rng, tx, tz, sc) : buildSilverleafTree(rng, tx, tz, sc);
-      spotR = 2.8 * sc;
-    } else {
-      // Compact Amber-Leaf Cinderwood Sentinel (`landmarks.js buildCinderTree`)
-      geos = buildCinderTree(rng, tx, tz, rng() * TAU, sc * 0.40);
-      spotR = 3.0 * sc;
-      colR = 0.85 * sc;
+      key = roll < 0.925 ? 'willow' : 'silverleaf';
     }
 
-    if (geos?.length) outB.woodGeos.push(...geos);
-    colliders.add(tx, tz, colR, 'trunk');
-    treeSpots.push({ x: tx, z: tz, r: spotR });
+    const proto = getTreeProto(key);
+    let list = bk.instTrees.get(key);
+    if (!list) {
+      list = [];
+      bk.instTrees.set(key, list);
+    }
+    list.push([tx, tz, rng() * TAU, effSc]);
+    colliders.add(tx, tz, proto.colR * effSc, 'trunk');
+    treeSpots.push({ x: tx, z: tz, r: proto.spotR * effSc });
     const k = tCell(tx, tz);
     if (!treeBuckets.has(k)) treeBuckets.set(k, []);
     treeBuckets.get(k).push([tx, tz]);
@@ -748,34 +793,60 @@ export function createOpenWorld(U, colliders) {
     }
   }
 
+  const tmpMat4 = new THREE.Matrix4();
+  const tmpPos = new THREE.Vector3();
+  const tmpQuat = new THREE.Quaternion();
+  const tmpScale = new THREE.Vector3();
+  const yAxis = new THREE.Vector3(0, 1, 0);
+
   for (const bk of ecoChunks) {
     const wg = new THREE.Group();
     wg.name = bk.name;
     const addBucket = (geos, name, cast = true) => {
       const painted = geos.filter((g) => !!g?.attributes?.aFlag);
       const carved = geos.filter((g) => g && !g.attributes?.aFlag);
-      if (painted.length) {
-        const gm = mergeGeometries(painted);
-        if (gm) {
-          const m = new THREE.Mesh(gm, treeMat);
-          m.name = `${name}_p`;
-          if (cast) markCaster(m);
-          wg.add(m);
-        }
+      const gmP = mergeAndFree(painted);
+      if (gmP) {
+        const m = new THREE.Mesh(gmP, treeMat);
+        m.name = `${name}_p`;
+        if (cast) markCaster(m);
+        wg.add(m);
       }
-      if (carved.length) {
-        const gm = mergeGeometries(carved);
-        if (gm) {
-          const m = new THREE.Mesh(gm, stoneMat);
-          m.name = `${name}_c`;
-          if (cast) markCaster(m);
-          wg.add(m);
-        }
+      const gmC = mergeAndFree(carved);
+      if (gmC) {
+        const m = new THREE.Mesh(gmC, stoneMat);
+        m.name = `${name}_c`;
+        if (cast) markCaster(m);
+        wg.add(m);
       }
     };
     if (bk.stones.length) addBucket(bk.stones, `${bk.name}_stones`, true);
     if (bk.woods.length) addBucket(bk.woods, `${bk.name}_woods`, true);
     if (bk.glow.length) addBucket(bk.glow, `${bk.name}_glow`, false);
+    for (const [key, list] of bk.instTrees.entries()) {
+      if (!list.length) continue;
+      const proto = treeProtos.get(key);
+      if (!proto) continue;
+      const mountInst = (geo, mat, suffix) => {
+        if (!geo) return;
+        const im = new THREE.InstancedMesh(geo, mat, list.length);
+        im.name = `${bk.name}_t_${key}_${suffix}`;
+        for (let i = 0; i < list.length; i++) {
+          const [tx, tz, yaw, sc] = list[i];
+          tmpPos.set(tx, 0, tz);
+          tmpQuat.setFromAxisAngle(yAxis, yaw);
+          tmpScale.setScalar(sc);
+          tmpMat4.compose(tmpPos, tmpQuat, tmpScale);
+          im.setMatrixAt(i, tmpMat4);
+        }
+        im.instanceMatrix.needsUpdate = true;
+        im.computeBoundingSphere();
+        markCaster(im);
+        wg.add(im);
+      };
+      mountInst(proto.painted, treeMat, 'p');
+      mountInst(proto.carved, stoneMat, 'c');
+    }
     group.add(wg);
     chunks.push({ id: bk.name, x: bk.cx, z: bk.cz, r: 205, group: wg });
   }

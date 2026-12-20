@@ -347,14 +347,21 @@ html.gcd-touch #game { cursor: default; image-rendering: pixelated; }
 /* Mobile utility quick-action rail (Jump, Sub-Weapon, Interact, Mount, World Map, RPG Ledger) */
 .tc-ow-bar {
   position: absolute;
-  left: max(10px, env(safe-area-inset-left));
-  top: max(48px, calc(env(safe-area-inset-top) + 40px));
+  left: max(8px, env(safe-area-inset-left));
+  top: max(96px, calc(env(safe-area-inset-top) + 92px));
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 4px;
   max-width: 52vw;
   pointer-events: none;
   z-index: 3;
+}
+@media (min-height: 561px) and (min-width: 561px) {
+  .tc-ow-bar {
+    left: max(14px, env(safe-area-inset-left));
+    top: max(126px, calc(env(safe-area-inset-top) + 120px));
+    gap: 5px;
+  }
 }
 .tc-ow-btn {
   pointer-events: auto;
